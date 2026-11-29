@@ -1,0 +1,150 @@
+"""auto-runner plugin: the watch service (central task #31). A systemd unit or launchd agent that starts the watcher again
+after a failure, never after a clean stop, carrying no secret. Fake home folders and a fake command runner only."""
+import importlib.util
+import plistlib
+import sys
+from pathlib import Path
+
+import pytest
+
+BIN = Path(__file__).resolve().parent.parent.parent / 'auto-runner' / 'bin'
+spec = importlib.util.spec_from_file_location('autorunner_service_t', BIN / 'autoservice.py')
+sv = importlib.util.module_from_spec(spec)
+sys.modules['autorunner_service_t'] = sv
+spec.loader.exec_module(sv)
+
+ENV = {'PATH': '/home/a/.local/bin:/usr/bin', 'AUTO_RUNNER_USER': 'alok', 'AUTO_RUNNER_ACCOUNT': 'bhawish',
+       'GITHUB_TOKEN': 'ghp_secret_value', 'AUTO_CENTRAL_TOKEN': 'arp_secret', 'HOME': '/home/a'}
+
+
+class Runner:
+    def __init__(self, replies=None):
+        self.calls, self.replies = [], dict(replies or {})
+
+    def __call__(self, argv):
+        self.calls.append(argv)
+        return self.replies.get(tuple(argv[:3]), (0, ''))
+
+
+@pytest.fixture
+def project(tmp_path):
+    p = tmp_path / 'My Project'
+    p.mkdir()
+    return p
+
+
+def linux(project, tmp_path, env=ENV):
+    return sv.plan(project, platform='linux', home=tmp_path / 'home', python='/usr/bin/python3', env=env)
+
+
+def mac(project, tmp_path):
+    return sv.plan(project, platform='darwin', home=tmp_path / 'home', python='/usr/bin/python3', env=ENV, uid=501)
+
+
+def test_systemd_unit_restarts_only_on_failure_and_never_a_watcher_that_could_not_start(project, tmp_path):
+    p = linux(project, tmp_path)
+    assert p['path'] == tmp_path / 'home' / '.config' / 'systemd' / 'user' / (p['name'] + '.service')
+    text = p['text']
+    assert 'Restart=on-failure' in text and 'Restart=always' not in text
+    assert 'RestartPreventExitStatus=2' in text and 'RestartSec=60' in text and 'StartLimitBurst=5' in text
+    assert f'WorkingDirectory={project.resolve()}' in text
+    assert f'"{BIN / "autowatch.py"}" --project "{project.resolve()}"' in text and '"/usr/bin/python3"' in text
+    assert 'EnvironmentFile=-%h/.config/auto-runner/watch.env' in text
+    assert 'WantedBy=default.target' in text and sv.MARK in text
+
+
+def test_no_secret_reaches_the_file_only_path_and_the_identity(project, tmp_path):
+    for p in (linux(project, tmp_path), mac(project, tmp_path)):
+        assert 'ghp_secret_value' not in p['text'] and 'arp_secret' not in p['text'] and 'GITHUB_TOKEN' not in p['text']
+        assert 'AUTO_RUNNER_USER' in p['text'] and 'bhawish' in p['text'] and '/home/a/.local/bin' in p['text']
+    bare = linux(project, tmp_path, env={})
+    assert 'AUTO_RUNNER_USER' not in bare['text'] and 'PATH=/usr/local/bin:/usr/bin:/bin' in bare['text']
+
+
+def test_launchd_agent_keeps_alive_only_after_a_non_zero_exit(project, tmp_path):
+    p = mac(project, tmp_path)
+    assert p['path'].parent == tmp_path / 'home' / 'Library' / 'LaunchAgents' and p['path'].suffix == '.plist'
+    data = plistlib.loads(p['text'].encode('utf-8'))
+    assert data['KeepAlive'] == {'SuccessfulExit': False} and data['ThrottleInterval'] == 60 and data['RunAtLoad']
+    assert data['ProgramArguments'] == ['/usr/bin/python3', str(BIN / 'autowatch.py'), '--project', str(project.resolve())]
+    assert data['Label'] == p['path'].stem and data['StandardOutPath'].endswith('watch-service.log')
+    assert p['start'] == [['launchctl', 'bootstrap', 'gui/501', str(p['path'])]]
+
+
+def test_name_is_stable_per_checkout_and_differs_between_clones(project, tmp_path):
+    other = tmp_path / 'b' / 'My Project'
+    other.mkdir(parents=True)
+    assert sv.service_name(project) == sv.service_name(project)
+    assert sv.service_name(project) != sv.service_name(other)
+    assert sv.service_name(project).startswith('auto-runner-watch-my-project-')
+
+
+def test_windows_is_refused_with_a_reason(project, tmp_path):
+    with pytest.raises(sv.ServiceError, match='WSL'):
+        sv.plan(project, platform='win32', home=tmp_path, env=ENV)
+
+
+def test_install_writes_starts_and_a_second_install_changes_nothing(project, tmp_path):
+    p, run = linux(project, tmp_path), Runner()
+    done = sv.install(p, run, project)
+    assert p['path'].read_text(encoding='utf-8') == p['text'] and done[0].startswith('wrote ')
+    assert run.calls == [['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'enable', '--now', p['name'] + '.service']]
+    assert (project / '.auto' / 'run').is_dir()
+    again = sv.install(p, Runner(), project)
+    assert 'already current' in again[0]
+
+
+def test_install_never_overwrites_a_file_it_did_not_write(project, tmp_path):
+    p = linux(project, tmp_path)
+    p['path'].parent.mkdir(parents=True)
+    p['path'].write_text('[Service]\nExecStart=/bin/true\n', encoding='utf-8')
+    with pytest.raises(sv.ServiceError, match='not overwritten'):
+        sv.install(p, Runner())
+    with pytest.raises(sv.ServiceError, match='left alone'):
+        sv.remove(p, Runner())
+    assert p['path'].read_text(encoding='utf-8') == '[Service]\nExecStart=/bin/true\n'
+
+
+def test_a_failed_start_is_reported(project, tmp_path):
+    p = linux(project, tmp_path)
+    run = Runner({('systemctl', '--user', 'enable'): (1, 'Failed to connect to bus')})
+    with pytest.raises(sv.ServiceError, match='Failed to connect to bus'):
+        sv.install(p, run)
+
+
+def test_status_reports_not_installed_installed_and_running(project, tmp_path):
+    p = linux(project, tmp_path)
+    s = sv.status(p, Runner())
+    assert not s['installed'] and not s['running']
+    sv.install(p, Runner(), project)
+    s = sv.status(p, Runner({('systemctl', '--user', 'is-active'): (3, 'inactive')}))
+    assert s['installed'] and s['current'] and not s['running']
+    assert sv.status(p, Runner({('systemctl', '--user', 'is-active'): (0, 'active')}))['running']
+    p['path'].write_text(p['text'] + '# edited\n', encoding='utf-8')
+    assert not sv.status(p, Runner())['current']
+
+
+def test_remove_stops_and_deletes(project, tmp_path):
+    p = linux(project, tmp_path)
+    sv.install(p, Runner(), project)
+    run = Runner()
+    done = sv.remove(p, run)
+    assert run.calls == [['systemctl', '--user', 'disable', '--now', p['name'] + '.service']]
+    assert not p['path'].exists() and done[-1].startswith('deleted ')
+    assert sv.remove(p, Runner()) == [f'nothing installed at {p["path"]}']
+
+
+def test_cli_previews_without_apply_and_exit_codes(project, tmp_path, capsys):
+    home = tmp_path / 'home'
+    run = Runner()
+    assert sv.main(['install', '--project', str(project)], run, 'linux', home, ENV) == 0
+    out = capsys.readouterr().out
+    assert 'Preview only' in out and 'Restart=on-failure' in out and 'loginctl enable-linger' in out
+    assert run.calls == [] and not list(home.rglob('*.service'))
+    assert sv.main(['status', '--project', str(project)], run, 'linux', home, ENV) == 1
+    assert 'not installed' in capsys.readouterr().out
+    assert sv.main(['install', '--project', str(project), '--apply'], run, 'linux', home, ENV) == 0
+    assert sv.main(['status', '--project', str(project)], Runner({('systemctl', '--user', 'is-active'): (0, 'active')}),
+                   'linux', home, ENV) == 0
+    assert 'watch service: running' in capsys.readouterr().out
+    assert sv.main(['status', '--project', str(project)], run, 'win32', home, ENV) == 2

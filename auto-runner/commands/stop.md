@@ -8,3 +8,7 @@ progress stays on its branch, already pushed.
 
 Then say in one line what was stopped and that deleting `.auto/STOP` is needed before `/auto-runner:start` starts again.
 If the user runs `/loop 15m /auto-runner:tick`, tell them to end that loop too.
+If `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"` says the watch service is
+installed, the watcher stops cleanly and the service does not start it again (a clean stop is not a failure); to start
+it again later, delete `.auto/STOP` and run `systemctl --user restart <name>` (Linux) or log out and in (macOS), or
+`autoservice.py remove --apply` to take the service away for good.

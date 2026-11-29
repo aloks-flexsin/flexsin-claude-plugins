@@ -26,9 +26,15 @@ and the command that fixes it.
 5. **Sandbox.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/auto_run.py" --project "${CLAUDE_PROJECT_DIR}" --dry-run` and
    report its sandbox line. Item agents run in Claude Code's sandbox where it works (macOS, Linux, WSL2); on native
    Windows say that WSL is needed for it.
-6. **Deploy.** Say whether `.claude/auto.json` has a `deploy` section. Without one, nothing is deployed after a merge;
+6. **Keep the watcher running** (Linux and macOS). Run
+   `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"`. When it says "not
+   installed" or "out of date" and this is not `check`, show the preview (`... install --project "${CLAUDE_PROJECT_DIR}"`)
+   and offer a service that starts the watcher at sign-in and again after a failure (never after a clean stop). Only
+   after a clear yes run it again with `--apply`. Mention `loginctl enable-linger $USER` (Linux, run by the person) to
+   keep it running while signed out. On Windows say that WSL is needed.
+7. **Deploy.** Say whether `.claude/auto.json` has a `deploy` section. Without one, nothing is deployed after a merge;
    offer to add `command`, `smoke_url` and `rollback_command` (never a secret: those come from the environment) and add
    them only after a clear yes, on a branch, like any change.
-7. Finish with the next step: `/auto-runner:start` to work hands-free, or `/auto-runner:add <what>` to add a task.
+8. Finish with the next step: `/auto-runner:start` to work hands-free, or `/auto-runner:add <what>` to add a task.
 
 Never print or ask for a token, and never remove a deny rule.

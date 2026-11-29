@@ -365,6 +365,7 @@ def watch(project, claude=None, env=None, send=None, build=None, clock=time.time
 
 def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, sleep, out, max_steps, check_setup=None):
     last, steps, paused, over_budget, beat_problem = None, 0, False, False, None
+    reported = False        # beat the service at least once: a clean stop then says so (task #31)
     blocked = None          # a setup problem: no claim until this watcher is restarted (decision 0012, from task #20)
     check_setup = check_setup or setup_problem
     pending = None          # a control the idle wait's beat received; the next turn of the loop obeys it
@@ -374,7 +375,8 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
 
     def report(state, task=None):
         """Beat the service -> its control (None when the beat failed: carry on). A failure is said once."""
-        nonlocal beat_problem
+        nonlocal beat_problem, reported
+        reported = True
         try:
             control = beat(project, state, task, spent_today(project, clock()), env, send)
         except (autotasks.TaskError, autodeliver.TransportUnavailable, autocfg.ConfigError, OSError) as e:
@@ -387,6 +389,8 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
 
     def stopped(why):
         heartbeat(project, 'stopped', clock(), last)
+        if reported and max_steps is None:
+            report('stopped')       # the service then knows this was a clean stop, not a runner gone silent (task #31)
         say(why)
         return 0
 

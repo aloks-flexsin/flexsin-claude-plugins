@@ -25,6 +25,16 @@ Keys used by the service:
   changes  task:<project id>:<number>:changes    resolved when the next plan is posted, or a reassignment
   assigned task:<project id>:<number>:assigned
   blocker  blocker:<project id>:<blocker id>     resolved by an answer (deliveries.record_decision)
+  run_stopped   task:<project id>:<number>:stopped (or run:<project id>:<run>:stopped for a run without a task)
+                resolved when a new run starts on the task (task #31)
+  runner_silent runner:<project id>:<runner id>:silent  resolved when the runner beats again (task #31)
+
+Failures (central task #31): `run_stopped` goes to the task's assignee (else the person whose token sent the events)
+when a run ends with a non-zero exit for a reason that needs someone (not a usage limit, a person's own stop or an admin
+taking the task back; QUIET_REASONS); `runner_silent` goes to a runner's person once its beats stop for
+runners.SILENT_AFTER without a clean stop (`runners.notify_silent`). The service has no scheduler, so a silence is
+noticed at the next contact with the project: another runner's beat, the Supervisor's state request, or someone
+opening the board, Runs or My work.
 """
 import secrets
 
@@ -35,7 +45,8 @@ from .db import get_db
 
 bp = Blueprint("notifications", __name__)
 
-KINDS = ("plan", "changes", "assigned", "blocker")
+KINDS = ("plan", "changes", "assigned", "blocker", "run_stopped", "runner_silent")
+QUIET_REASONS = ("queue_empty", "max_iterations", "usage_limit", "usage_threshold", "stop_file", "claim_lost")
 MAX_TEXT, MAX_LINK = 500, 500
 
 
@@ -58,6 +69,32 @@ def task_link(project, number):
 
 def blocker_link(project, blocker_id):
     return "/projects/%s/blockers/%s" % (project["slug"], blocker_id)
+
+
+def run_key(project, event):
+    task = event["detail"].get("task") if isinstance(event.get("detail"), dict) else None
+    if isinstance(task, int) and not isinstance(task, bool):
+        return task_key(project, task, "stopped")
+    return "run:%s:%s:stopped" % (project["id"], event.get("run"))
+
+
+def run_stopped(db, project, event, account, at):
+    """A `run_end` that needs someone -> notify the task's assignee (else the run's person). Does not commit."""
+    detail = event["detail"] if isinstance(event.get("detail"), dict) else {}
+    exit_code, reason = detail.get("exit"), detail.get("reason")
+    if exit_code in (0, None) or reason in QUIET_REASONS:
+        return []
+    task = detail.get("task") if isinstance(detail.get("task"), int) and not isinstance(detail.get("task"), bool) else None
+    row = db.query_one("SELECT number, title, assignee_id FROM project_task WHERE project_id = ? AND number = ?",
+                       (project["id"], task)) if task else None
+    who = [row["assignee_id"]] if row and row["assignee_id"] else []
+    if not who and account:
+        who = [account["id"]]
+    what = ("#%d %s" % (row["number"], row["title"])) if row else ("task #%d" % task if task else "a run")
+    step = ui.next_step(reason)
+    text = "Run stopped on %s: %s.%s" % (what, ui.reason_text(reason) or "exit %s" % exit_code, (" Next: " + step) if step else "")
+    link = task_link(project, task) if task else "/projects/%s/runs" % project["slug"]
+    return notify(db, who, project, "run_stopped", text, link, run_key(project, event), at)
 
 
 def task_text(kind, row):

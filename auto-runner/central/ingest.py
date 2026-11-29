@@ -289,6 +289,10 @@ def store(db, project, events, at):
             if clean["type"] == "run_start" and account:
                 detail = clean["detail"] if isinstance(clean["detail"], dict) else {}
                 identities.record(db, account["id"], detail.get("user"), detail.get("account"), at, "auto-runner")
+            if clean["type"] == "run_start":
+                notifications.resolve(db, notifications.run_key(project, clean), at)     # a new run: no longer stopped
+            elif clean["type"] == "run_end":
+                notifications.run_stopped(db, project, clean, account, at)
             if _raised_blocker(clean):
                 _upsert_blocker(db, project, clean, body, at)
             elif _resumed_blocker(clean):

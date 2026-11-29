@@ -7,6 +7,9 @@ Start hands-free work on this computer (decision record 0012). Arguments: **$ARG
 
 **No arguments: the runner.** Read `${CLAUDE_PLUGIN_ROOT}/commands/auto.md` and follow its section "W. Watch mode": the
 watcher takes this person's tasks and the pool's, plans them, and builds approved ones until `.auto/STOP` exists.
+If `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"` says the watch service is
+running, the watcher already runs as a service: say so and do not start a second one. Otherwise, after starting it,
+mention in one line that `/auto-runner:setup` can install it as a service that survives a crash or a reboot.
 
 **`supervisor`: the supervisor loop.** Start it in the background (Bash tool with `run_in_background: true`):
 `python "${CLAUDE_PLUGIN_ROOT}/bin/autosupervisor.py" watch`. It decides plans, merges green pull requests, deploys and

@@ -394,7 +394,7 @@ def test_stop_from_the_service_ends_the_loop_cleanly(watched, central, team, env
     runners = presence(central)
     runners.control = 'stop'
     assert watch_via(watched, runners, env, Clock()) == 0                   # no max_steps: the stop ends it
-    assert claims(runners) == 0 and runners.states() == ['watching']
+    assert claims(runners) == 0 and runners.states() == ['watching', 'stopped']     # a clean stop says so
     assert watch_file(watched)['state'] == 'stopped' and 'stopped from the service' in capsys.readouterr().out
     assert not (watched / aw.LOCK_FILE).exists()                            # the checkout lock is released
 
@@ -410,7 +410,7 @@ def test_stop_during_a_step_lets_the_step_finish_first(watched, central, team, e
 
     assert watch_via(watched, runners, env, Clock(), StopWhilePlanning()) == 0
     assert server_task(central, n)['status'] == 'plan_review'               # the plan was still posted
-    assert claims(runners) == 1 and runners.states() == ['watching', f'planning #{n}', 'watching']
+    assert claims(runners) == 1 and runners.states() == ['watching', f'planning #{n}', 'watching', 'stopped']
     assert watch_file(watched)['state'] == 'stopped' and watch_file(watched)['last']['ok'] is True
 
 
@@ -419,7 +419,7 @@ def test_stop_is_obeyed_during_the_daily_budget_pause(watched, central, env):
     aw.add_spend(watched, clock.now, 20.0)
     runners.control = 'stop'
     assert watch_via(watched, runners, env, clock) == 0
-    assert runners.states() == ['paused: daily budget reached'] and claims(runners) == 0
+    assert runners.states() == ['paused: daily budget reached', 'stopped'] and claims(runners) == 0
     assert clock.slept == [] and watch_file(watched)['state'] == 'stopped'
 
 
@@ -446,8 +446,9 @@ def test_presence_and_stop_through_the_real_service(watched, central, team, env)
     central.conn.commit()
     before = len(central.calls)
     assert watch(watched, central, env, clock) == 0                         # a person pressed Stop on the pages
-    assert [c[1].split('?')[0] for c in central.calls[before:]] == ['https://central.test/api/v1/runners/beat']
+    assert [c[1].split('?')[0] for c in central.calls[before:]] == ['https://central.test/api/v1/runners/beat'] * 2
     assert watch_file(watched)['state'] == 'stopped'
+    assert central.conn.query_one('SELECT state FROM runner WHERE label = ?', (LABEL,))['state'] == 'stopped'
 
 
 def test_wake_polls_at_once(watched, central, team, env, capsys):
