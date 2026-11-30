@@ -137,8 +137,8 @@ class Meter:
         self.project, self.clock, self.limit = project, clock, None
 
     def wrap(self, claude, task, action):
-        def counted(cmd, cwd):
-            code, out = claude(cmd, cwd)
+        def counted(cmd, cwd, on_line=None):
+            code, out = _runner().call_claude(claude, cmd, cwd, on_line)    # live step labels pass through (task #37)
             cost = autoplan.parse_cost(out)
             if cost:
                 add_spend(self.project, self.clock(), cost, task, action)

@@ -4,6 +4,12 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- Live progress of a task being built (central task #37): the runner sends its latest step with the task heartbeat
+  (the phase: starting, agent, tests, checks, push, pull request; and what the agent is doing, read from its stream as
+  labels without contents or arguments), and the task page updates the bar in place every 8 seconds instead of
+  reloading. Needs `python -m central init-db` (two columns).
+
 ## [0.25.0] - 2026-11-30
 
 ### Added

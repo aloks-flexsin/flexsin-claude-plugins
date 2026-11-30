@@ -285,11 +285,62 @@ def _held(db, project, number, claim, moment):
 MAX_WAIT_NOTE = 300
 
 
-def beat(db, project, number, claim, moment, state=None, note=None):
+PHASES = ("starting", "agent", "tests", "checks", "push", "pr", "done")
+PHASE_LABELS = (("starting", "Starting"), ("agent", "Agent working"), ("tests", "Tests"), ("checks", "Checks"),
+                ("push", "Push"), ("pr", "Pull request"), ("done", "Done"))
+PROGRESS_ITEM = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,39}$")
+MAX_STEP = 120
+
+
+def clean_progress(value):
+    """The live step a runner sends with its heartbeat (task #37) -> {item, phase, step, step_at} or raise TaskError.
+    `phase` is one of PHASES; `step` is a short label (at most MAX_STEP characters, control characters removed and
+    secret-looking strings redacted, like events); `item` a queue item id or empty; `step_at` an ISO time or empty."""
+    if not isinstance(value, dict):
+        raise TaskError("progress must be an object")
+    phase = value.get("phase")
+    if phase not in PHASES:
+        raise TaskError("progress.phase is one of %s" % ", ".join(PHASES))
+    item = value.get("item") or ""
+    if not isinstance(item, str) or (item and not PROGRESS_ITEM.match(item)):
+        raise TaskError("progress.item must be a queue item id")
+    step = value.get("step") or ""
+    if not isinstance(step, str):
+        raise TaskError("progress.step must be text")
+    from .ingest import redact_text
+    step = redact_text(re.sub(r"[\x00-\x1f\x7f]+", " ", step)).strip()[:MAX_STEP]
+    step_at = value.get("step_at") or ""
+    if not isinstance(step_at, str) or len(step_at) > 40:
+        raise TaskError("progress.step_at must be an ISO time")
+    if step_at:
+        try:
+            parsed = datetime.datetime.fromisoformat(step_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise TaskError("progress.step_at must be an ISO time") from None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        step_at = sessions.iso(parsed)                    # one format, so the page's times always read it
+    return {"item": item, "phase": phase, "step": step, "step_at": step_at}
+
+
+def progress_of(row):
+    """The task's latest live step as stored, or None."""
+    try:
+        data = json.loads(row["progress"]) if row["progress"] else None
+    except (ValueError, TypeError, KeyError, IndexError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return dict(data, at=row["progress_at"])
+
+
+def beat(db, project, number, claim, moment, state=None, note=None, progress=None):
     """Keep the claim alive. `state` "queued" moves an approved or building task to queued; "building" (or no state on
     a queued task) moves queued to building. `note` (at most MAX_WAIT_NOTE characters) says why a queued task waits; it is
-    kept only while the task is queued and cleared when it moves to building."""
+    kept only while the task is queued and cleared when it moves to building. `progress` (task #37): the run's latest
+    live step (`clean_progress`); only the latest is kept."""
     row = _held(db, project, number, claim, moment)
+    live_step = clean_progress(progress) if progress is not None else None
     if state not in (None, "queued", "building"):
         raise TaskError('state is "queued" or "building"')
     if note is not None and not isinstance(note, str):
@@ -309,6 +360,9 @@ def beat(db, project, number, claim, moment, state=None, note=None):
         kept = note
     db.execute("UPDATE project_task SET heartbeat_at = ?, status = ?, note = ?, updated_at = ? WHERE id = ?",
                (_at(moment), status, kept, _at(moment) if status != row["status"] else row["updated_at"], row["id"]))
+    if live_step is not None:
+        db.execute("UPDATE project_task SET progress = ?, progress_at = ? WHERE id = ?",
+                   (json.dumps(live_step, sort_keys=True), _at(moment), row["id"]))
     db.commit()
     return get(db, project["id"], number)
 
@@ -521,7 +575,7 @@ def public(row, moment, full=False):
     out = {"number": row["number"], "title": row["title"], "status": row["status"], "assignee": row["assignee_email"],
            "runner": row["claim_runner"] if claim_live(row, moment) else None, "branch": row["branch"],
            "pr_url": row["pr_url"], "updated_at": row["updated_at"], "priority": row["priority"],
-           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row)}
+           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row), "progress": progress_of(row)}
     if full:
         out.update(description=row["description"] or "", plan=row["plan"] or "", items=row["items"] or "",
                    comment=row["decision_comment"] or "", note=row["note"] or "")
@@ -683,7 +737,7 @@ def api_beat(number):
     _api_account()
     body = _body()
     return _api(lambda: jsonify(task=public(beat(get_db(), g.token_project, number, body.get("claim"), auth.now(),
-                                                 body.get("state"), body.get("note")), auth.now())))
+                                                 body.get("state"), body.get("note"), body.get("progress")), auth.now())))
 
 
 @bp.post("/api/v1/tasks/<int:number>/report")
@@ -932,14 +986,22 @@ def _closed(db, project, number):
     return None
 
 
+def _live(db, row, moment):
+    """What the live part of a task page shows (templates/_task_live.html): -> (runs, context)."""
+    from . import runs as _runs
+    task_runs = _runs.for_task(db, g.project["id"], row["number"], moment)
+    return task_runs, {"progress": _runs.task_progress(task_runs, row["items"]), "live_step": progress_of(row),
+                       "phases": list(PHASES), "phase_labels": PHASE_LABELS}
+
+
 def _detail(number, error=None, status=200):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
     if row is None:
         abort(404)
     from . import runs as _runs
-    task_runs = _runs.for_task(db, g.project["id"], number, moment)
-    progress = _runs.task_progress(task_runs, row["items"])
+    task_runs, live_ctx = _live(db, row, moment)
+    progress = live_ctx["progress"]
     states = (progress or {}).get("states", {})
     items = [dict(i, state="done" if i["ticked"] and i["id"] not in states else states.get(i["id"], "queued"),
                   show_state=row["status"] != "done" or i["id"] in states)
@@ -949,7 +1011,7 @@ def _detail(number, error=None, status=200):
     from . import attachments as _att
     shots = [dict(a, can_delete=_att.can_delete(a, g.account)) for a in _att.for_task(db, g.project["id"], number)]
     page = render_template("task.html", project=g.project, task=row, describe=DESCRIBE.get(row["status"], row["status"]),
-                           runs=task_runs, progress=progress, items=items, steps=STEPS, closed=closed,
+                           runs=task_runs, items=items, steps=STEPS, closed=closed, **live_ctx,
                            step=STEP_OF.get(row["status"]), stale_hours=int(_runs.STALE.total_seconds() // 3600),
                            live=live, quiet=bool(row["claim_id"]) and not live and row["status"] in RUNNER_SIDE,
                            can_decide=row["status"] == "plan_review" and can_decide(db, g.project, row, g.account),
@@ -970,6 +1032,22 @@ def _detail(number, error=None, status=200):
 def task_page(slug, number):
     from . import attachments as _att
     return _detail(number, error=_att.read_refused(g.project["id"], number, request.args.get("refused")))
+
+
+@bp.get("/projects/<slug>/tasks/<int:number>/progress")
+@project_access("viewer")
+def task_progress(slug, number):
+    """The live part of the task page alone (task #37), fetched by the page's script every few seconds while the task is
+    being built. `X-Live: off` tells the script to stop polling once the task is no longer building or queued."""
+    db, moment = get_db(), auth.now()
+    row = get(db, g.project["id"], number)
+    if row is None:
+        abort(404)
+    _, live_ctx = _live(db, row, moment)
+    response = make_response(render_template("_task_live.html", project=g.project, task=row, **live_ctx))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Live"] = "on" if row["status"] in ("building", "queued") else "off"
+    return response
 
 
 @bp.post("/projects/<slug>/tasks/<int:number>/decide")
