@@ -1143,6 +1143,24 @@ def _live(db, row, moment):
                        "phases": list(PHASES), "phase_labels": PHASE_LABELS}
 
 
+SUMMARY_VIEWS = (("developer", "Developer"), ("project", "Project"), ("product", "Product"), ("client", "Client"))
+
+
+def _summary_ctx(db, row, moment):
+    """A done task's summary tabs (central task #35): links to `?view=developer|project|product|client`."""
+    if row["status"] != "done":
+        return {"summary": None}
+    from . import reports, summary
+    chosen = request.args.get("view")
+    chosen = chosen if chosen in dict(SUMMARY_VIEWS) else "developer"
+    out = summary.views(db, g.project, row, moment)
+    can_share = reports.can_share(g.project_role)
+    return {"summary": out, "summary_view": chosen, "summary_views": SUMMARY_VIEWS, "span": summary.span,
+            "client_md": summary.client_markdown(out["client"]) if chosen == "client" else "",
+            "can_share": can_share, "client_links": bool(g.project.get("client_links")),
+            "live_links": len(reports.live_shares(db, g.project["id"], row["id"])) if can_share else 0}
+
+
 def _estimate(db, project, row, moment):
     if row["status"] not in TAKE_ORDER:
         return None
@@ -1178,6 +1196,7 @@ def _detail(number, error=None, status=200):
                            can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in ("done", "rejected"),
                            activity=_activity(db, g.project, number, task_runs), error=error,
                            cost=cost_view(db, g.project, row), estimate=_estimate(db, g.project, row, moment),
+                           **_summary_ctx(db, row, moment),
                            ttl_hours=int(CLAIM_TTL.total_seconds() // 3600), shots=shots,
                            can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE) and row["status"] not in ("done", "rejected"),
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE})

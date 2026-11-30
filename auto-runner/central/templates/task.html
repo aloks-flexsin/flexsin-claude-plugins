@@ -40,6 +40,7 @@
   {% endfor %}
 </ol>
 {% if cost %}<p class="muted cost-line" data-cost>What it cost: {{ cost.text }}{% if cost.similar %}<br>{{ cost.similar }}{% endif %}</p>{% endif %}
+{% if summary %}{% include "_summary.html" %}{% endif %}
 {% endif %}
 
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}

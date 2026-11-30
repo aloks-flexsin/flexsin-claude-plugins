@@ -313,6 +313,45 @@ may not stick over plain http. The API endpoints do not use the cookie.
   waiting task's page shows its label under the status. They are estimates from the last beats only: a runner that
   stops, a task added ahead or a priority change moves them. Unverified on the live service.
 
+### What a finished task did (central task #35; `summary.py`, `reports.py`)
+
+- **Facts:** the runner's report carries what `autopr.task_facts` gathered (items with their tests, flagged files,
+  commits, blocker answers, items set aside, browser evidence, follow-ups, the release); they are kept in
+  `project_task.facts` with the cost (#34), the newest run's replacing the older.
+- **Phases** (`summary.phases`), from the task's audit rows in order, adding up to the total: waiting to be picked
+  (`task.create` to the first claim), planning (a claim that leads to a plan, and each `task.plan.changes`, to the next
+  `task.plan.post`), waiting for approval (each post to the next approve or changes; the Supervisor's
+  `supervisor.plan.*` count too), waiting to build (approve to the next claim), building (that claim to `task.report`
+  done), waiting for merge (that report to `task.done`) and waiting for deploy (`task.done` to the first
+  `supervisor.deploy.done` after it, else "not deployed"). A gap counts in the phase before it.
+- **The views** (`summary.views`), as tabs on a done task's page (`?view=developer|project|product|client`, plain
+  links): **Developer** (pull request and the merge record's evidence, commits, flagged files, tests per item, blocker
+  answers, how to verify = each acceptance line, follow-ups); **Project** (the phases, attempts, retries = stopped
+  reports, plan rounds = changes requested, cost, runner time, 5-hour points, size, who approved and who merged);
+  **Product** (intent, out of scope, the change sentences of feature, fix and breaking items, pass or fail per item,
+  browser evidence, the task's screenshots, decisions, release, live or not, limitations = items set aside,
+  follow-ups); **Client** (an allow-list: title, the user-facing sentences, browser evidence captions, status, delivery
+  date, what the client needs to do). Client status, the first that applies: an item set aside: "waiting for you"; a
+  deploy after the merge: "live"; else "in testing". Every client sentence goes through `clean_for_client`, which drops
+  anything with a path, link, email address, branch name or `$`. A fact nobody recorded reads "not recorded".
+- **Client summary:** the Client tab has the same text in a read-only field with a Copy button (`_ui.copy_area`), and
+  `GET /projects/<slug>/tasks/<n>/client-summary.md` (viewers, done tasks) serves it as text/markdown. Owners and admins
+  switch `project.client_shows_cost` (Settings › Repository, `POST /projects/<slug>/client-shows-cost`, audited
+  `project.client_shows_cost`); when on, the Client view adds the time taken and the cost.
+- **Client links:** owners and admins switch `project.client_links` (`POST /projects/<slug>/client-links`, audited).
+  On a done task, managers and above make a link (`POST .../tasks/<n>/share`, asks first, audited `task.share`; 403
+  while client links are off, 404 for viewers), shown once in a copy field; only its SHA-256 is kept (table
+  `task_share`). `POST .../share/revoke` (asks first, audited `task.share.revoke`) ends every live link of the task.
+  `GET /share/<token>` needs no sign-in, shows only the Client view (`no-store`, `no-referrer`, `noindex`), answers 404
+  for an unknown or revoked link or a project with client links off, and 429 beyond 30 requests a minute from one address
+  (`ingest.RateLimiter`, in memory).
+- **Report** (`GET /projects/<slug>/report`, viewers; the Report button on the board): tasks done per ISO week over 12
+  weeks, the median cycle time and the median of each phase, the median cost and runner time per size (S, M, L), the
+  rework rate (done tasks with a changes round or a stopped run) and the blockers' median answer time (`created_at` to
+  `updated_at` of blockers past OPEN and ESCALATED). From stored rows only.
+- init-db adds `project.client_shows_cost`, `project.client_links` and the `task_share` table. Unverified on the live
+  service.
+
 ## Task screenshots (`attachments.py`)
 
 - Images attached to a task, stored in the database (table `task_attachment`, data as `BYTEA`; init-db adds the table to

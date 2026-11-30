@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS project (
     repo_key VARCHAR(500),
     created_at VARCHAR(32) NOT NULL,
     share_frictions INTEGER NOT NULL DEFAULT 1,
-    autonomy VARCHAR(8) NOT NULL DEFAULT 'auto'   -- 'auto' (the supervisor decides) or 'manual' (a person decides)
+    autonomy VARCHAR(8) NOT NULL DEFAULT 'auto',  -- 'auto' (the supervisor decides) or 'manual' (a person decides)
+    client_shows_cost INTEGER NOT NULL DEFAULT 0,  -- 1: a task's Client view shows its time and cost (task #35)
+    client_links INTEGER NOT NULL DEFAULT 0        -- 1: managers may share a done task's Client view by link (task #35)
 );
 
 CREATE TABLE IF NOT EXISTS member (
@@ -332,4 +334,16 @@ CREATE TABLE IF NOT EXISTS friction_signature (
     changed_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
     changed_at VARCHAR(32),
     reason VARCHAR(500)
+);
+
+-- A revocable link to one done task's Client view (central task #35, Y7): only the token's SHA-256 is kept; the link
+-- works while revoked_at is NULL and the project allows client links.
+CREATE TABLE IF NOT EXISTS task_share (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    task_id VARCHAR(64) NOT NULL REFERENCES project_task (id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    created_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    created_at VARCHAR(32) NOT NULL,
+    revoked_at VARCHAR(32)
 );

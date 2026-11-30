@@ -4,6 +4,14 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- What a finished task did (central task #35): a done task's page has Developer, Project, Product and Client tabs
+  made only from recorded facts (tests per item, flagged files, where the time went, cost, what users get, pass or
+  fail per item, status for the client); the client summary can be copied or downloaded, owners can show cost to
+  clients, managers can share a task's Client view by a revocable link, and each project has a Report page (tasks per
+  week, cycle time and its phases, cost by size, rework rate, blocker answer time). Needs `python -m central init-db`.
+  Unverified against the live service.
+
 ## [0.26.0] - 2026-11-30
 
 ### Added
