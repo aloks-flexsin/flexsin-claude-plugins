@@ -18,9 +18,9 @@
 </form>
 {%- endmacro %}
 {%- macro marker(m) %}
-{%- if m == "blocked" %}<svg class="mk mk-bad" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Blocked"><path d="M6 1l5.5 10H.5z" fill="currentColor"/></svg>
-{%- elif m == "waits" %}<svg class="mk mk-attn" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Waits for you"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>
-{%- elif m == "running" %}<svg class="mk mk-run" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Running"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor"/></svg>{% endif %}
+{%- if m == "blocked" %}<svg class="mk mk-bad" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Blocked"><title>Blocked</title><path d="M6 1l5.5 10H.5z" fill="currentColor"/></svg>
+{%- elif m == "waits" %}<svg class="mk mk-attn" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Waits for you"><title>Waits for you</title><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>
+{%- elif m == "running" %}<svg class="mk mk-run" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Running"><title>Running</title><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor"/></svg>{% endif %}
 {%- endmacro %}
 <header class="topbar"><div class="topbar-in">
   <a class="brand" href="{{ url_for('auth.home') }}">auto-runner <span>central</span></a>
@@ -47,24 +47,17 @@
 <div class="shell">
 {% block side %}
 {% if g.account %}
-{%- set my_only = only if ep == "mywork.my_page" else None %}
 <nav class="side" aria-label="Main">
   <div>
-    <a class="side-item head" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" and not side.mine %} aria-current="page"{% endif %}><span class="grow">My work</span>{% if nav_badge %}<span class="pill attention" title="decisions waiting for you">{{ nav_badge }}</span>{% endif %}</a>
-    {% if side.mine %}
-    <a class="side-item sub" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" and not my_only %} aria-current="page"{% endif %}>All</a>
-    {% for p in side.mine %}
-    <a class="side-item sub" href="{{ url_for('mywork.my_page', project=p.slug) }}"{% if my_only == p.slug %} aria-current="page"{% endif %}><span class="grow ellip">{{ p.name }}</span>{{ marker(p.marker) }}</a>
-    {% endfor %}
-    {% if side.markers %}<div class="legend" aria-hidden="true"><span>{{ marker("waits") }} waits for you</span><span>{{ marker("running") }} running</span><span>{{ marker("blocked") }} blocked</span></div>{% endif %}
-    {% endif %}
+    <a class="side-item head" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" %} aria-current="page"{% endif %}><span class="grow">My work</span>{% if nav_badge %}<span class="pill attention" title="decisions waiting for you">{{ nav_badge }}</span>{% endif %}</a>
   </div>
   <div>
     <div class="side-label">Projects</div>
     {% for p in side["items"] %}
-    <a class="side-item" href="{{ url_for('tasks.tasks_page', slug=p.slug) }}"{% if g.project and g.project.slug == p.slug %} aria-current="page"{% endif %}><span class="grow ellip">{{ p.name }}</span></a>
+    <a class="side-item" href="{{ url_for('tasks.tasks_page', slug=p.slug) }}" title="{{ p.name }}"{% if g.project and g.project.slug == p.slug %} aria-current="page"{% endif %}><span class="grow ellip">{{ p.name }}</span>{{ marker(p.marker) }}</a>
     {% endfor %}
     <a class="side-item side-more" href="{{ url_for('projects.projects_page') }}"{% if ep == "projects.projects_page" %} aria-current="page"{% endif %}>{% if side.total > side["items"] | length %}See all {{ side.total }} projects{% else %}All projects{% endif %}</a>
+    {% if side.markers %}<div class="legend" aria-hidden="true">{% for m in side.markers %}<span>{{ marker(m) }} {{ {"waits": "waits for you", "running": "running", "blocked": "blocked"}[m] }}</span>{% endfor %}</div>{% endif %}
   </div>
   {% if g.account.role == "admin" %}
   <div>

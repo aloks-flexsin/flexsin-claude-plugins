@@ -109,21 +109,68 @@ def test_settings_and_admin_pages_have_their_section_tabs(world):
     assert 'aria-label="Admin section"' in admin and '>Notification log</a>' in admin
 
 
-def test_sidebar_filters_my_work_per_project_with_markers(world, conn):
+def sidebar(page):
+    i = page.index('<nav class="side"')
+    return page[i:page.index('</nav>', i)]
+
+
+def test_the_sidebar_lists_each_project_once_with_its_marker(world, conn):
     from central import projects as _p
     beta = _p.create(conn, 'beta', 'Beta', AT, 'https://github.com/example/beta.git')
     _p.add_member(conn, beta['id'], 'owner@example.com', 'owner', AT)
     plan_waiting(world, conn)
     conn.commit()
-    page = world['clients']['owner'].get('/my').get_data(as_text=True)
-    side = page[page.index('<nav class="side"'):page.index('</nav>', page.index('<nav class="side"'))]
-    alpha = side[side.index('href="/my?project=alpha"'):]
+    side = sidebar(world['clients']['owner'].get('/my').get_data(as_text=True))
+    assert side.count('href="/projects/alpha/tasks"') == 1 and side.count('href="/projects/beta/tasks"') == 1
+    assert '/my?project=' not in side                                                   # no second list of the same
+    alpha = side[side.index('href="/projects/alpha/tasks"'):]
     assert 'aria-label="Waits for you"' in alpha[:alpha.index('</a>')]                 # alpha has a plan for the owner
-    beta_link = side[side.index('href="/my?project=beta"'):]
+    beta_link = side[side.index('href="/projects/beta/tasks"'):]
     assert '<svg' not in beta_link[:beta_link.index('</a>')]                           # nothing in beta
-    assert 'class="legend"' in side
+    legend = side[side.index('class="legend"'):]
+    assert 'waits for you' in legend and 'running' not in legend and 'blocked' not in legend   # only markers in use
+
+
+def test_the_sidebar_order_stays_put_when_a_project_is_opened(world, conn):
+    from central import projects as _p
+    for slug, name in (('beta', 'Beta'), ('gamma', 'Gamma')):
+        _p.add_member(conn, _p.create(conn, slug, name, AT, 'https://github.com/example/%s.git' % slug)['id'],
+                      'owner@example.com', 'owner', AT)
+    conn.commit()
+    owner = world['clients']['owner']
+    for path in ('/my', '/projects/gamma/tasks', '/projects/beta/tasks'):
+        side = sidebar(owner.get(path).get_data(as_text=True))
+        order = [side.index('href="/projects/%s/tasks"' % s) for s in ('alpha', 'beta', 'gamma')]
+        assert order == sorted(order), path                                            # by name, wherever you are
+    side = sidebar(owner.get('/projects/gamma/tasks').get_data(as_text=True))
+    gamma = side[side.index('href="/projects/gamma/tasks"'):]
+    assert 'aria-current="page"' in gamma[:gamma.index('>')]
+
+
+def test_my_work_filters_by_project_on_the_page(world, conn):
+    from central import projects as _p
+    beta = _p.create(conn, 'beta', 'Beta', AT, 'https://github.com/example/beta.git')
+    _p.add_member(conn, beta['id'], 'owner@example.com', 'owner', AT)
+    conn.commit()
+    page = world['clients']['owner'].get('/my').get_data(as_text=True)
+    chips = page[page.index('<nav class="filter-chips"'):]
+    chips = chips[:chips.index('</nav>')]
+    assert 'href="/my?project=alpha"' in chips and 'href="/my?project=beta"' in chips and 'All projects' in chips
+    page = world['clients']['owner'].get('/my?project=beta').get_data(as_text=True)
+    assert 'href="/my?project=beta" aria-current="page"' in page and 'In Beta.' in page
     single = world['clients']['viewer'].get('/my').get_data(as_text=True)
     assert '/my?project=' not in single                                                # one project: no filters
+
+
+def test_the_open_project_is_shown_even_beyond_the_sidebar_limit(world, conn, monkeypatch):
+    from central import projects as _p, shell
+    monkeypatch.setattr(shell, 'SIDE_PROJECTS', 2)
+    for slug, name in (('beta', 'Beta'), ('gamma', 'Gamma')):
+        _p.add_member(conn, _p.create(conn, slug, name, AT, 'https://github.com/example/%s.git' % slug)['id'],
+                      'owner@example.com', 'owner', AT)
+    conn.commit()
+    side = sidebar(world['clients']['owner'].get('/projects/gamma/tasks').get_data(as_text=True))
+    assert 'href="/projects/gamma/tasks"' in side and 'See all 3 projects' in side
 
 
 def test_projects_search_and_device_page_without_sidebar(world, conn):

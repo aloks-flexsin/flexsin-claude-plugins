@@ -594,8 +594,12 @@ Delivery words for real pushes are **unverified** until push is tried live.
 ## The frame (UX audit, PR 2; `shell.py`)
 
 - Signed in, `/` goes to **My work**. The frame follows `docs/designs`: a left sidebar (My work with the number of
-  decisions waiting for you, its per-project filters with markers, Projects, Admin for admins, a Light | Dark switch,
-  Settings, Log out) and a top bar (brand, "Updated … ago", the bell, the account menu with Account, My tokens, Sign out).
+  decisions waiting for you; one **Projects** list, by name, in an order that stays put as you move between projects
+  (the open one is highlighted, and swapped in for the last when it would be past the limit), each with its marker:
+  waits for you, running or blocked, and a legend of only the markers shown; Admin for admins, a Light | Dark switch,
+  Settings, Log out) and a top bar (brand, "Updated … ago", the bell, the account menu with Account, My tokens, Sign
+  out). My work filters by project with chips on the page itself (`?project=<slug>`), not in the sidebar, so each
+  project is listed once.
 - `/projects/<slug>` opens the project's board, which replaced the Overview. The board's head shows the name,
   repository, your role and members, with Blockers (waiting count), Project settings and New task; below the board,
   Recent activity | History and Runners | Runs (`shell.board_lower`). Every other project page has a breadcrumb back to

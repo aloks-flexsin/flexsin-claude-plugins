@@ -16,6 +16,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ### Fixed
 - Branch names and task request names now end on a whole word instead of being cut in the middle of one. _(Y7 Slugs end on a whole word; commit b9ba096ddf; acceptance: `python -m pytest -q tests/auto_runner/test_slugs.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests that "PR description rules fro autorunner" and "Supervisor P0 – P1 (decision record 0010)" give slugs and branch names that end on a whole word; tests: pass)_
+- The central sidebar lists each project once, in a stable order by name, with its marker (waits for you, running,
+  blocked) and a legend of only the markers shown; My work's per-project filter is now a row of chips on the page.
 
 ## [0.27.0] - 2026-11-30
 

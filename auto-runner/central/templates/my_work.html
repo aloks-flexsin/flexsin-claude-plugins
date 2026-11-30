@@ -11,9 +11,16 @@
   <div>
     <h1>Hi {{ account.email | display_name(account.name) }}</h1>
     <p class="lead">{% if waiting %}<strong>{{ waiting | length }} decision{{ "s" if waiting | length != 1 }} wait{{ "s" if waiting | length == 1 }} for you.</strong>{% else %}Nothing waits for you.{% endif %}
-      Across {{ "every project" if account.role == "admin" else "your projects" }}.</p>
+      {% if only %}In {{ (projects | selectattr("slug", "equalto", only) | first).name }}.{% else %}Across {{ "every project" if account.role == "admin" else "your projects" }}.{% endif %}</p>
   </div>
 </div>
+{% if projects | length > 1 %}
+{#- One project's work only (`?project=<slug>`); the sidebar lists projects, not these filters. -#}
+<nav class="filter-chips" aria-label="Show work from">
+  <a href="{{ url_for('mywork.my_page') }}"{% if not only %} aria-current="page"{% endif %}>All projects</a>
+  {% for p in projects | sort(attribute="name") %}<a href="{{ url_for('mywork.my_page', project=p.slug) }}"{% if only == p.slug %} aria-current="page"{% endif %}>{{ p.name }}</a>{% endfor %}
+</nav>
+{% endif %}
 
 <div class="two-col">
 <div class="col">

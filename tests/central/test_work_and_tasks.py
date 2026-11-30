@@ -71,13 +71,13 @@ def test_my_work_filters_by_project_and_lists_each_task_once(app, team, conn):
     n, _ = building_task(app, team)
     send_run(app, team, n)
     page = team['clients']['dev'].get('/my').get_data(as_text=True)
-    assert 'aria-current="page">All</a>' in page and 'href="/my?project=beta"' in page   # the sidebar's filters
+    assert 'aria-current="page">All projects</a>' in page and 'href="/my?project=beta"' in page   # the page's chips
     assert page.count('href="/projects/alpha/tasks/%d">T-%d CSV export' % (n, n)) == 1      # mine, not also "the team's"
     assert '1 of 2 items' in page and 'on E2' in page
     beta_only = team['clients']['dev'].get('/my?project=beta').get_data(as_text=True)
-    assert 'CSV export' not in beta_only and 'aria-current="page"><span class="grow ellip">Beta</span>' in beta_only
+    assert 'CSV export' not in beta_only and 'href="/my?project=beta" aria-current="page">Beta</a>' in beta_only
     unknown = team['clients']['dev'].get('/my?project=nope').get_data(as_text=True)
-    assert 'aria-current="page">All</a>' in unknown and 'CSV export' in unknown
+    assert 'aria-current="page">All projects</a>' in unknown and 'CSV export' in unknown
 
 
 def test_my_work_warns_when_a_runner_went_quiet(app, team, conn, clock):
