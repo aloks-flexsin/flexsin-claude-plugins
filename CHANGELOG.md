@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-30
+
 ### Added
 - The watcher as a service (central task #31): `bin/autoservice.py` installs a systemd user unit (Linux) or a launchd
   agent (macOS) that starts the watcher at sign-in and again after a failure, never after a clean stop. No secret goes
