@@ -7,6 +7,11 @@ All notable changes to this project are written here (Keep a Changelog).
 ## [0.25.0] - 2026-11-30
 
 ### Added
+- Versioned releases for the projects auto-runner builds (central task #33): in auto mode the Supervisor adds a
+  "Release x.y.z" task at most once a day (`release.auto`, `release.every_hours`) when the Unreleased entries call for
+  one; the runner makes that release itself (an item with `*Release:* next`, no agent) and opens its pull request; init
+  gives each project a `release` workflow that tags the merged version and publishes a GitHub release, and a `version`
+  check on every pull request (versions agree, a changelog line per change, never back).
 - The watcher as a service (central task #31): `bin/autoservice.py` installs a systemd user unit (Linux) or a launchd
   agent (macOS) that starts the watcher at sign-in and again after a failure, never after a clean stop. No secret goes
   in the file. `/auto-runner:setup` offers it; `setup check`, `start`, `stop` and `update` read its status.

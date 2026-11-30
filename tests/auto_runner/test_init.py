@@ -280,10 +280,11 @@ def test_an_existing_workflow_or_no_tests_means_no_ci_file(tmp_path, capsys):
     (p / '.github' / 'workflows').mkdir(parents=True)
     (p / '.github' / 'workflows' / 'ci.yaml').write_text('name: ci\n', encoding='utf-8')
     ai.main(['--project', str(p), '--local', '--apply'])
-    assert sorted(f.name for f in (p / '.github' / 'workflows').iterdir()) == ['ci.yaml']
+    names = sorted(f.name for f in (p / '.github' / 'workflows').iterdir())
+    assert 'tests.yml' not in names and 'ci.yaml' in names        # release/version workflows are task #33's
     q = make_repo(tmp_path, name='empty')
     ai.main(['--project', str(q), '--local', '--apply'])
-    assert not (q / '.github').exists()
+    assert not (q / '.github' / 'workflows' / 'tests.yml').exists()
 
 
 @pytest.mark.parametrize('cmd,setup', [('python -m pytest -q', 'setup-python'), ('dotnet test', 'setup-dotnet'),

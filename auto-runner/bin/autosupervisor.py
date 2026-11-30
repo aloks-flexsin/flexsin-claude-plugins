@@ -43,6 +43,7 @@ def _load(name, file):
 gates = _load('autorunner_gates', 'autogates.py')
 autoforge = _load('autoforge', 'autoforge.py')
 autodeploy = _load('autorunner_deploy', 'autodeploy.py')
+autochange = _load('autorunner_change', 'autochange.py')
 
 STATE = '/api/v1/supervisor/state?project=%s'
 DECISION = '/api/v1/supervisor/tasks/%d/plan-decision?project=%s'
@@ -230,13 +231,90 @@ def deploy_step(project, http, read, base_ref, deployer, probe=None):
                                   **({'probe': probe} if probe else {}))
 
 
-def run_pass(project, http, read, base_ref, forge, merger, deployer=None, probe=None):
+RELEASE_PREFIX = 'Release '
+RELEASE_ACCEPTANCE = ('one commit "Release {v}" holding the changelog and the version files it bumps, with the '
+                      'Auto-Runner-Done trailer; nothing under .auto/')
+
+
+def _iso_time(text):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat((text or '').replace('Z', '+00:00'))
+    except ValueError:
+        return None
+
+
+def release_item_id(tasks):
+    """An item ID for the release item that no task's items use yet: `R<n>`, n one more than the highest R<n> seen."""
+    import re as _re
+    seen = [int(m) for t in tasks for m in _re.findall(r'\*\*R(\d+)\b', t.get('items') or '')]
+    return 'R%d' % (max(seen) + 1 if seen else 1)
+
+
+def release_step(project, http, read, base_ref, now=None):
+    """Add a release task to the pool when one is due (central task #33). -> [] when none is due, else
+    [{"version", "task", "error"}]. Due when: the repository's and the project's mode is auto, `release.auto` and the
+    changelog are on, the base's Unreleased entries call for a bump, no task titled "Release ..." is open, and none was
+    merged within `release.every_hours` of `now` (the window counts from the last merged release; with none yet, the
+    first pass that finds releasable entries adds one). Everything is read from the base through `read`."""
+    from datetime import datetime, timedelta, timezone
+    now = now or datetime.now(timezone.utc)
+    status, state = http('GET', STATE % quote(project, safe=''))
+    if status != 200 or not isinstance(state, dict):
+        return [{'version': None, 'task': None, 'error': 'could not read the state'}]
+    loaded = gates.gate_inputs(read, base_ref)
+    if task_autonomy(loaded, state, {}) != 'auto':
+        return []
+    got = read(base_ref, '.claude/auto.json')
+    try:
+        cfg = json.loads(got[0]) if got else {}
+    except ValueError:
+        return []
+    cfg = cfg if isinstance(cfg, dict) else {}
+    changelog = cfg.get('changelog') if isinstance(cfg.get('changelog'), dict) else {}
+    rel = {'auto': True, 'every_hours': 24, 'version_files': [], **(cfg.get('release') if isinstance(cfg.get('release'), dict) else {})}
+    if not changelog.get('enabled') or not rel['auto']:
+        return []
+    clog = read(base_ref, changelog.get('file') or 'CHANGELOG.md')
+    text = clog[0] if clog else ''
+    entries = autochange.unreleased_entries(text)
+    part = autochange.propose_bump(entries)
+    if part is None:
+        return []
+    releases = [t for t in state.get('tasks', []) if (t.get('title') or '').startswith(RELEASE_PREFIX)]
+    if any(t.get('status') not in ('done', 'rejected') for t in releases):
+        return []
+    merged = [m for m in (_iso_time(t.get('merged_at')) for t in releases) if m]
+    if merged and max(merged) > now - timedelta(hours=rel['every_hours']):
+        return []
+    files = []
+    for f in [*autochange.KNOWN_VERSION_FILES, *rel['version_files']]:
+        got = read(base_ref, f)
+        if got and f not in [x[0] for x in files]:
+            files.append((f, got[0]))
+    previous, _source = autochange.last_version(text, None, files)
+    version = '.'.join(map(str, autochange.bump(previous, part)))
+    item = release_item_id(state.get('tasks', []))
+    notes = '\n'.join(e for kind in autochange.HEADINGS for e in entries.get(kind, []))
+    plan = (f'# Release {version}\n\n## Intent\nRelease the changes merged since the last release as {version} '
+            f'({part} bump from {".".join(map(str, previous))}).\n\n## Unreleased entries\n{notes}\n')
+    items = (f'- [ ] **{item} Release {version}.** Make release {version} from the Unreleased changelog entries.\n'
+             f'  *Acceptance:* {RELEASE_ACCEPTANCE.format(v=version)}\n  *Release:* next\n  *Slice:* 1 Release\n'
+             f'  *Kind:* internal\n')
+    code, body = add_task(http, project, RELEASE_PREFIX + version, f'unreleased changes on {base_ref}', None, '', plan, items)
+    task = (body.get('task') or {}).get('number') if code == 201 and isinstance(body, dict) else None
+    return [{'version': version, 'task': task,
+             'error': None if task else (body.get('error') if isinstance(body, dict) else None) or f'refused ({code})'}]
+
+
+def run_pass(project, http, read, base_ref, forge, merger, deployer=None, probe=None, now=None):
     """One Supervisor pass: the plan step, the merge step, the deploy step (when a `deployer` is given), the order step,
     then the control step. -> {"plans", "merges", "deploys", "orders", "controls"}, each a list."""
     plans = plan_step(project, http, read, base_ref)
     merges = merge_step(project, http, read, base_ref, forge, merger)
     deploys = deploy_step(project, http, read, base_ref, deployer, probe) if deployer is not None else []
-    return {'plans': plans, 'merges': merges, 'deploys': deploys,
+    releases = release_step(project, http, read, base_ref, now)
+    return {'plans': plans, 'merges': merges, 'deploys': deploys, 'releases': releases,
             'orders': order_step(project, http),
             'controls': control_step(project, http, read, base_ref, forge)}
 
@@ -310,6 +388,9 @@ def summary(result):
         lines.append('deploy: %s %s%s' % ((d['sha'] or '')[:10] or 'base', d['outcome'],
                                           ': ' + '; '.join(d['reasons']) if d['reasons'] else '')
                      + (' (fix task %s)' % d['task'] if d.get('task') else ''))
+    for r in result.get('releases', []):
+        lines.append('release: ' + (f'task {r["task"]} Release {r["version"]} added' if r['task'] else
+                                    f'{r["version"] or ""} not added: {r["error"]}'.strip()))
     for o in result.get('orders', []):
         lines.append('order: ' + (o['error'] if o['task'] is None else
                                   'task %s -> rank %s (%s)' % (o['task'], o['rank'], o['reason'])))
@@ -427,7 +508,8 @@ def bad_steps(result):
     """The step results that count as errors (exit 1)."""
     return [p for p in result['plans'] if p['error']] + [m for m in result['merges'] if m['outcome'] in ('error', 'failed')] + [
         o for o in result.get('orders', []) if o['error']] + [c for c in result.get('controls', []) if c['error']] + [
-        d for d in result.get('deploys', []) if d['outcome'] in ('error', 'failed')]
+        d for d in result.get('deploys', []) if d['outcome'] in ('error', 'failed')] + [
+        r for r in result.get('releases', []) if r['error']]
 
 
 def check_role(http, out, projects=()):
