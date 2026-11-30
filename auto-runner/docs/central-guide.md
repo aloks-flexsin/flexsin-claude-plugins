@@ -181,6 +181,9 @@ Instead of running `/auto-runner:auto` again and again, one computer can keep ta
 - **Supervising:** every `watch.supervise_minutes` (default 15, 0 = never) it also runs a Supervisor pass for its
   project: in auto mode it decides plans, merges green pull requests and deploys; in manual mode those wait for a person.
   Below developer in the project, it says so once and only builds.
+- **Plans are decided at once:** right after it posts a plan it runs a pass, so in auto mode the plan is approved (or
+  sent back with the reason) within moments. It always supervises its own project; `AUTO_SUPERVISOR_*` project
+  variables are ignored by it and can be removed.
 
 ## Answering a blocker
 1. A run raises a blocker and stops working on that item; other ready items go on. `/auto-runner:central` and

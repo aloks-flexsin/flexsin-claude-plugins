@@ -413,10 +413,19 @@ def _while_waiting(project, waited, claude, env, send, meter, on_start):
     return out
 
 
+# AUTO_SUPERVISOR_* variables that point a pass at a project, repository, folder or account. A watcher supervises the
+# project of its own checkout under its person's sign-in, so it ignores these: set for a standalone supervisor loop, they
+# would otherwise make a runner in one project supervise another.
+FOREIGN_SUPERVISOR_VARS = ('AUTO_SUPERVISOR_URL', 'AUTO_SUPERVISOR_TOKEN', 'AUTO_SUPERVISOR_PROJECT',
+                           'AUTO_SUPERVISOR_PROJECTS', 'AUTO_SUPERVISOR_REPO', 'AUTO_SUPERVISOR_REPO_DIR',
+                           'AUTO_SUPERVISOR_BASE')
+
+
 def supervise_pass(project, env=None):
     """One Supervisor pass for this checkout's project, as `/auto-runner:supervisor` runs it (the Supervise stage under
-    this person's own sign-in, decision record 0012) -> (exit code, the lines it printed)."""
-    env = os.environ if env is None else env
+    this person's own sign-in, decision record 0012) -> (exit code, the lines it printed). The FOREIGN_SUPERVISOR_VARS
+    are ignored, so the pass is always for this checkout's project."""
+    env = {k: v for k, v in (os.environ if env is None else env).items() if k not in FOREIGN_SUPERVISOR_VARS}
     sup = _load('autorunner_supervisor', 'autosupervisor.py')
     lines = []
     code = sup.main([], env, out=lines.append, settings=sup.resolve_settings(env, repo_dir=str(project)))
@@ -594,6 +603,9 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
                     supervise_now()
             continue
         seen = newest_usage(seen, meter.usage)
+        if result.get('action') == 'plan' and result.get('ok'):
+            sup['next'] = clock()                        # a plan was just posted: decide it now, not in 15 minutes
+            supervise_now()
         last = {**result, 'at': _iso(clock())}
         what = f'task {result["task"]} ({result["action"]})' if result['task'] else result['action']
         verdict = 'waiting' if result.get('waiting') else 'done' if result['ok'] else 'failed'
