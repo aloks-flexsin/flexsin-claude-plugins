@@ -178,7 +178,7 @@ def release_workflow(base, files, changelog_file, tag_format):
         '          if [ -z "$version" ]; then echo "no version found: nothing to tag"; exit 0; fi',
         f'          tag="{tag_format.replace("{version}", "${version}")}"',
         '          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then echo "${tag} already exists"; exit 0; fi',
-        f"          awk -v v=\"$version\" '$0 ~ \"^## \\\\[v?\" v \"\\\\]\" {{on=1; next}} on && /^## \\[/ {{exit}} on {{print}}' {json.dumps(changelog_file)} > notes.md",
+        f"          awk -v v=\"$version\" 'index($0, \"## [\" v \"]\") == 1 || index($0, \"## [v\" v \"]\") == 1 {{on=1; next}} on && substr($0, 1, 4) == \"## [\" {{exit}} on {{print}}' {json.dumps(changelog_file)} > notes.md",
         '          gh release create "${tag}" --target "${GITHUB_SHA}" --title "${tag}" --notes-file notes.md',
     ]
     return '\n'.join(lines) + '\n'

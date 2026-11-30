@@ -526,7 +526,8 @@ Releases: `python auto-runner/bin/autochange.py release --apply` (with this repo
 `release.tag_format: auto-runner-v{version}`) moves the Unreleased entries under the next version and bumps both version
 files, in a pull request; when it merges, `.github/workflows/release.yml` tags `auto-runner-v<version>` and publishes a
 GitHub release with that section (it only tags; it never pushes a commit). `tests/auto_runner/test_version_control.py`
-checks the script and both workflows.
+checks the script and both workflows. The release workflow that `auto_init.py` writes for a project cuts the version's
+notes with plain `awk` string matching (no regex escapes), so it reads the same in every awk.
 
 `.github/workflows/tests.yml` (workflow `tests`, job `tests`) runs `python -m pytest -q -n auto --durations=15` (in parallel, one
 worker per CPU, with `pytest-xdist`; the 15 slowest tests are listed) on Ubuntu with Python 3.12 for every pull request to `main`;
