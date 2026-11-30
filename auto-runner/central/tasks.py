@@ -455,6 +455,31 @@ def can_manage(db, project, row, account):
     return projects.allows(projects.effective_role(db, project, account), APPROVER_ROLE)
 
 
+def edit(db, project, row, account, title, description, moment):
+    """Change a task's title and/or description (None leaves a field alone) -> {"fields", "from", "to"} of what changed.
+    Allowed by `can_manage`; nothing else on the task changes. Does not commit."""
+    if not can_manage(db, project, row, account):
+        raise TaskError("only the assignee or a manager, owner or admin edits a task", 403)
+    new = {}
+    if title is not None:
+        new["title"] = _text(title, MAX_TITLE, "the title", required=True)
+    if description is not None:
+        new["description"] = _text(description, MAX_TEXT, "the description")
+    changed = [f for f in ("title", "description") if f in new and new[f] != (row[f] or "")]
+    if not changed:
+        raise TaskError("nothing to change")
+    db.execute("UPDATE project_task SET %s, updated_at = ? WHERE id = ?" % ", ".join("%s = ?" % f for f in changed),
+               tuple(new[f] for f in changed) + (_at(moment), row["id"]))
+    return {"fields": changed, "from": {f: row[f] or "" for f in changed}, "to": {f: new[f] for f in changed}}
+
+
+def _audit_edit(db, project, account, number, change, moment, via=None):
+    detail = {"number": number, **change}
+    if via:
+        detail["via"] = via
+    audit.record(db, "task.edit", _at(moment), account_id=account["id"], project_id=project["id"], detail=detail)
+
+
 def can_take(db, project, row, account, moment):
     """"Take it" on the task page: a developer or above takes a task that is not theirs, not finished, and that no
     runner holds right now (a live claim is released by its assignee or a manager first)."""
@@ -635,6 +660,25 @@ def api_record():
             notify_plan(db, g.token_project, row, moment)
         db.commit()
         return jsonify(task=public(row, moment, full=True), claim=row["claim_id"])
+    return _api(run)
+
+
+@bp.patch("/api/v1/tasks/<int:number>")
+@tokens.bearer_token("pull")
+def api_edit(number):
+    """`{"title": ..., "description": ...}` (either): edit as on the task page (can_manage; 403 for others).
+    Audited as `task.edit` (via api)."""
+    account, body = _api_account(), _body()
+
+    def run():
+        db, moment = get_db(), auth.now()
+        row = get(db, g.token_project["id"], number)
+        if row is None:
+            raise TaskError("no such task", 404)
+        change = edit(db, g.token_project, row, account, body.get("title"), body.get("description"), moment)
+        _audit_edit(db, g.token_project, account, number, change, moment, via="api")
+        db.commit()
+        return jsonify(task=public(get(db, g.token_project["id"], number), moment, full=True))
     return _api(run)
 
 
@@ -955,6 +999,7 @@ def _detail(number, error=None, status=200):
                            can_decide=row["status"] == "plan_review" and can_decide(db, g.project, row, g.account),
                            can_close=row["status"] in CLOSABLE and can_decide(db, g.project, row, g.account),
                            can_manage=row["status"] not in ("done", "rejected") and can_manage(db, g.project, row, g.account),
+                           can_edit=can_manage(db, g.project, row, g.account),
                            can_take=can_take(db, g.project, row, g.account, moment), assignees=_runners(db, g.project),
                            project_auto=projects.autonomy(g.project) == "auto",
                            can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in ("done", "rejected"),
@@ -992,6 +1037,22 @@ def task_decide(slug, number):
                  detail={"number": number})
     db.commit()
     return redirect(ui.safe_next(request.form.get("next")) or url_for("tasks.task_page", slug=slug, number=number))
+
+
+@bp.post("/projects/<slug>/tasks/<int:number>/edit")
+@project_access("viewer")
+def task_edit(slug, number):
+    db, moment = get_db(), auth.now()
+    row = get(db, g.project["id"], number)
+    if row is None or not can_manage(db, g.project, row, g.account):
+        abort(404)
+    try:
+        change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment)
+    except TaskError as e:
+        return _detail(number, error=str(e), status=e.status)
+    _audit_edit(db, g.project, g.account, number, change, moment)
+    db.commit()
+    return redirect(url_for("tasks.task_page", slug=slug, number=number))
 
 
 @bp.post("/projects/<slug>/tasks/<int:number>/close")

@@ -69,6 +69,7 @@ def _sentence(row, project_slug):
         "task.plan.changes": "%s asked for changes to %s" % (who, task),
         "task.plan.reject": "%s rejected %s" % (who, task),
         "task.close": "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given"),
+        "task.edit": "%s edited the %s of %s" % (who, " and ".join(d.get("fields") or ["details"]), task),
         "task.release":"%s took %s back from its runner" % (who, task),
         "task.reassign": "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),
         "task.take": "%s took %s%s" % (who, task, {"unassigned": " from the pool",

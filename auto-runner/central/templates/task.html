@@ -203,6 +203,19 @@
       <button type="submit" class="btn primary">Take it</button>
     </form>
     {% endif %}
+    {% if can_edit %}
+    <details class="more">
+      <summary class="btn">Edit title and description</summary>
+      <form method="post" action="{{ url_for('tasks.task_edit', slug=project.slug, number=task.number) }}" class="pop-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="e-title">Title</label>
+        <input id="e-title" name="title" value="{{ task.title }}" maxlength="200" required>
+        <label for="e-desc">Description</label>
+        <textarea id="e-desc" name="description" rows="6" maxlength="20000">{{ task.description or "" }}</textarea>
+        <button type="submit" class="btn primary">Save</button>
+      </form>
+    </details>
+    {% endif %}
     {% if can_manage %}
     <details class="more">
       <summary class="btn">Reassign or release</summary>

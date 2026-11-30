@@ -163,7 +163,12 @@ may not stick over plain http. The API endpoints do not use the cookie.
   taken. Taking one makes the account its assignee and writes `task.take` (number, from, to, reason `unassigned` | `no
   active runner` | `claim expired`, runner, `via: runner`). Only a developer or above takes from the pool (never a viewer
   or the supervisor). On the task page, **Take it** (`POST /projects/<slug>/tasks/<n>/take`, asks first) lets a developer
-  or above make a task theirs when no runner holds it (409 otherwise; `task.take` with `via: page`). **Reassign or
+  or above make a task theirs when no runner holds it (409 otherwise; `task.take` with `via: page`). **Editing**: the
+  assignee, a manager or above and admins change a task's title and description (`tasks.edit`) from **Edit title and
+  description** on the task page (`POST /projects/<slug>/tasks/<n>/edit`; 404 for anyone else) or with
+  `PATCH /api/v1/tasks/<n>` (`{"title", "description"}`, either; 403 for others, 400 when nothing changes). Nothing else
+  on the task changes; each edit writes `task.edit` with `{"number", "fields", "from", "to"}` (`via: api` for the API)
+  and shows in Recent activity. **Reassign or
   release** (`POST /projects/<slug>/tasks/<n>/release`, `assignee` = a member's account id, `pool`, or empty to keep the
   person and only end the claim) is for the assignee, a manager or above and admins (404 for anyone else; a pool task is
   managed by managers and above); it writes `task.release` or `task.reassign` (from, to, pool).
