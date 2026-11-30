@@ -4,6 +4,9 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- You can now edit a task's title and description on its page (or through the API) after it has been added. _(Y1 Edit a task's title and description; commit 23e64e1850; acceptance: `python -m pytest -q tests/central/test_task_edit.py` passes (new file: the assignee edits title and description from the page and the API; a manager may; a viewer gets 404 on the page and another developer 403 on the API; the audit row and the activity sentence exist); tests: pass)_
+
 ## [0.25.0] - 2026-11-30
 
 ### Added
