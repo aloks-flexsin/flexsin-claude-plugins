@@ -82,10 +82,10 @@
 {{ ui.empty("No task here matches. Try another tab or clear the filter.") }}
 {% else %}
 {{ ui.empty({"approval": "No plan is waiting for approval.", "progress": "No task is being planned or built.",
-             "open": "No task is waiting for a runner.", "done": "Nothing finished yet."}[state]) }}
+             "open": "No task is waiting for a runner.", "done": "Nothing finished yet.", "closed": "Nothing closed."}[state]) }}
 {% endif %}
 {% if lower %}
-{% if any_tasks %}<p class="done-note">{% if lower.done.total %}{{ lower.done.total }} task{{ "s are" if lower.done.total != 1 else " is" }} done. {{ "They are" if lower.done.total != 1 else "It is" }} under <a href="{{ url_for('tasks.tasks_page', slug=project.slug, view='board', feed='history', **({'side': lower.side} if lower.side == 'runs' else {})) }}#lower">History</a> below.{% else %}No task is done yet.{% endif %}</p>{% endif %}
+{% if any_tasks %}<p class="done-note">{% if lower.done.total or lower.done.closed %}{% if lower.done.total %}{{ lower.done.total }} task{{ "s are" if lower.done.total != 1 else " is" }} done.{% endif %}{% if lower.done.closed %} {{ lower.done.closed }} {{ "were" if lower.done.closed != 1 else "was" }} closed, not done.{% endif %} {{ "They are" if lower.done.total + lower.done.closed != 1 else "It is" }} under <a href="{{ url_for('tasks.tasks_page', slug=project.slug, view='board', feed='history', **({'side': lower.side} if lower.side == 'runs' else {})) }}#lower">History</a> below.{% else %}No task is done yet.{% endif %}</p>{% endif %}
 <div class="two-col lower" id="lower">
   <section class="block" aria-label="{{ 'History' if lower.feed == 'history' else 'Recent activity' }}">
     <div class="block-head"><nav class="toggle" aria-label="Activity or history">{{ lower_link('feed', 'activity', 'Recent activity') }}{{ lower_link('feed', 'history', 'History') }}</nav><span class="muted">Newest first</span></div>
@@ -93,11 +93,11 @@
     {% if lower.done.rows %}
     <ul class="feed">
       {% for t in lower.done.rows %}
-      <li><span class="dot {{ 'ok' if t.status == 'done' else 'off' }}" aria-hidden="true"></span><span class="grow"><a href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">#{{ t.number }} {{ t.title }}</a> {{ ui.status("task", t.status) }}
+      <li><span class="dot {{ 'ok' if t.status in ('done', 'done_elsewhere') else 'off' }}" aria-hidden="true"></span><span class="grow"><a href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">#{{ t.number }} {{ t.title }}</a> {{ ui.status("task", t.status) }}
         <span class="sub">{{ t.assignee_email | display_name if t.assignee_email else "Anyone" }}{% if t.pr_url %} · <a href="{{ t.pr_url }}" rel="noopener noreferrer">PR {{ t.pr_url | pr_label }}</a>{% endif %}{% if t.merged_at %} · Merged {{ t.merged_at | when_abs }}{% endif %}</span></span>{{ ui.when(t.updated_at) }}</li>
       {% endfor %}
     </ul>
-    {% if lower.done.total > lower.done.rows | length %}<p class="col-foot"><a href="{{ url_for('tasks.tasks_page', view='list', state='done', **keep) }}">Show all {{ lower.done.total }} in the list</a></p>{% endif %}
+    {% if lower.done.total + lower.done.closed > lower.done.rows | length %}<p class="col-foot"><a href="{{ url_for('tasks.tasks_page', view='list', state='done', **keep) }}">Show all {{ lower.done.total + lower.done.closed }} in the list</a></p>{% endif %}
     {% else %}{{ ui.empty("Nothing finished yet.") }}{% endif %}
     {% else %}
     {% if lower.activity %}

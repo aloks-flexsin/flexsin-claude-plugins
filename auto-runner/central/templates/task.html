@@ -19,11 +19,25 @@
     <details class="pop" id="close">
       <summary class="btn">Close task…</summary>
       <form method="post" action="{{ url_for('tasks.task_close', slug=project.slug, number=task.number) }}" class="pop-body"
-            data-confirm="Close task #{{ task.number }} {{ task.title }}?" data-confirm-detail="The task is marked rejected with your reason and no runner will take it." data-confirm-action="Close task">
+            data-confirm="Close task #{{ task.number }} {{ task.title }}?" data-confirm-detail="The task is closed as not done, with your reason, and no runner will take it." data-confirm-action="Close task">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="as" value="closed">
         <label for="close-reason">Why is it closed?</label>
         <textarea id="close-reason" name="reason" rows="3" maxlength="500" required></textarea>
-        <button type="submit" class="btn danger">Close task</button>
+        <button type="submit" class="btn danger">Closed, not done</button>
+      </form>
+    </details>
+    <details class="pop" id="done-elsewhere">
+      <summary class="btn">Done elsewhere…</summary>
+      <form method="post" action="{{ url_for('tasks.task_close', slug=project.slug, number=task.number) }}" class="pop-body"
+            data-confirm="Mark task #{{ task.number }} {{ task.title }} done elsewhere?" data-confirm-detail="The task is closed as done, with the pull request link, and no runner will take it." data-confirm-action="Mark done elsewhere">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="as" value="done_elsewhere">
+        <label for="done-pr">Pull request link</label>
+        <input id="done-pr" name="pr_url" type="url" placeholder="https://github.com/…/pull/1" maxlength="500" required>
+        <label for="done-note">Note (optional)</label>
+        <textarea id="done-note" name="reason" rows="2" maxlength="500"></textarea>
+        <button type="submit" class="btn">Done elsewhere</button>
       </form>
     </details>
     {% endif %}
@@ -32,6 +46,10 @@
 
 {% if task.status == "rejected" %}
 <p class="muted">This task was rejected and is closed.</p>
+{% elif task.status == "closed" %}
+<p class="muted">This task was closed, not done.</p>
+{% elif task.status == "done_elsewhere" %}
+<p class="muted">This task was done elsewhere.</p>
 {% else %}
 <ol class="steps" aria-label="Where this task is">
   {% for key, label in steps %}
@@ -165,7 +183,11 @@
       {% endif %}
     </section>
 
-    {% if task.note and task.status == "rejected" %}
+    {% if task.status == "done_elsewhere" %}
+    <section class="card"><h3>Done elsewhere</h3>{% if task.pr_url %}<p><a href="{{ task.pr_url }}" rel="noopener noreferrer">{{ task.pr_url | pr_label }}</a></p>{% endif %}
+      {% if task.note %}<p>{{ task.note }}</p>{% endif %}
+      {% if closed %}<p class="muted small">{% if closed.by %}Marked by {{ closed.by | display_name }}{% else %}Marked{% endif %} · {{ ui.when(closed.at) }}</p>{% endif %}</section>
+    {% elif task.note and task.status in ("closed", "rejected") %}
     <section class="card"><h3>Why it was closed</h3><p>{{ task.note }}</p>
       {% if closed %}<p class="muted small">{% if closed.by %}Closed by {{ closed.by | display_name }}{% else %}Closed{% endif %} · {{ ui.when(closed.at) }}</p>{% endif %}</section>
     {% elif task.note and task.status != "queued" %}

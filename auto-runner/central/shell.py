@@ -47,7 +47,7 @@ def project_nav(db, project, account, role, now):
     members = db.query_one("SELECT COUNT(*) AS n FROM member WHERE project_id = ?", (project["id"],))["n"]
     return {"role": role, "members": members, "can_run": projects.allows(role, "developer"),
             "can_manage": projects.allows(role, "owner"), "can_tokens": projects.allows(role, "manager"),
-            "open_tasks": sum(n for s, n in by.items() if s not in ("done", "rejected")),
+            "open_tasks": sum(n for s, n in by.items() if s not in ("done", "done_elsewhere", "closed", "rejected")),
             "approval": by.get("plan_review", 0), "live_runs": live, "blockers": waiting,
             "show_slug": projects._slugify(project["name"]) != project["slug"]}
 
@@ -68,7 +68,9 @@ def _sentence(row, project_slug):
         "task.plan.approve": "%s approved the plan for %s" % (who, task),
         "task.plan.changes": "%s asked for changes to %s" % (who, task),
         "task.plan.reject": "%s rejected %s" % (who, task),
-        "task.close": "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given"),
+        "task.close": ("%s marked %s done elsewhere" % (who, task) + (": %s" % d["reason"] if d.get("reason") else "")
+                       if d.get("as") == "done_elsewhere"
+                       else "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given")),
         "task.edit": "%s edited the %s of %s" % (who, " and ".join(d.get("fields") or ["details"]), task),
         "task.release":"%s took %s back from its runner" % (who, task),
         "task.reassign": "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),

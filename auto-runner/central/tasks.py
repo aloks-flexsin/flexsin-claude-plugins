@@ -42,7 +42,8 @@ from .db import get_db
 bp = Blueprint("tasks", __name__)
 
 CLAIM_TTL = datetime.timedelta(hours=2)
-STATUSES = ("open", "planning", "plan_review", "changes_requested", "approved", "queued", "building", "done", "rejected")
+STATUSES = ("open", "planning", "plan_review", "changes_requested", "approved", "queued", "building", "done", "done_elsewhere", "closed", "rejected")
+FINISHED = ("done", "done_elsewhere", "closed", "rejected")    # nothing more happens to these
 RUNNER_SIDE = ("planning", "changes_requested", "approved", "building")   # a silent claim on these expires
 TAKE_ORDER = ("approved", "building", "changes_requested", "planning", "open")
 APPROVER_ROLE = "manager"            # besides the assignee: managers, owners and admins approve plans
@@ -50,7 +51,7 @@ MAX_TITLE, MAX_TEXT, MAX_PLAN = 200, 20000, 200000
 DESCRIBE = {"open": "open", "planning": "planning", "plan_review": "plan waiting for approval",
             "changes_requested": "changes requested", "approved": "approved, waiting to be built", "queued": "queued: waits for its run to start",
             "building": "building",
-            "done": "done", "rejected": "rejected"}
+            "done": "done", "done_elsewhere": "done elsewhere", "closed": "closed, not done", "rejected": "rejected"}
 
 
 class TaskError(ValueError):
@@ -241,7 +242,7 @@ def take_next(db, project, account, runner, moment):
     unfinished = set()
     if waiting:
         unfinished = {r["number"] for r in db.query("SELECT number, status FROM project_task WHERE project_id = ?",
-                                                    (project["id"],)) if r["number"] in waiting and r["status"] != "done"}
+                                                    (project["id"],)) if r["number"] in waiting and r["status"] not in ("done", "done_elsewhere")}
     at = _at(moment)
     for row, reason in [(r, None) for r in own] + pool:
         if unfinished and unfinished.intersection(depends_of(row)):
@@ -420,26 +421,45 @@ CLOSABLE = ("open", "planning", "changes_requested", "approved", "queued")
 MAX_CLOSE_REASON = 500
 
 
-def close(db, project, row, account, reason, moment):
-    """End a task that will not be built: rejected, with the reason in `note` and the claim cleared."""
-    if not can_decide(db, project, row, account):
-        raise TaskError("only the assignee or a manager, owner or admin closes a task", 403)
+CLOSE_AS = ("closed", "done_elsewhere")
+
+
+def _check_close(row, reason, as_, pr_url):
+    """The checks of `close` that do not need the account -> (reason, link)."""
+    if as_ not in CLOSE_AS:
+        raise TaskError('as is "closed" or "done_elsewhere"')
     if row["status"] == "building":
         raise TaskError("task %d is being built: stop its runner first" % row["number"], 409)
     if row["status"] not in CLOSABLE:
         raise TaskError("task %d is already %s" % (row["number"], row["status"].replace("_", " ")), 409)
     reason = (reason or "").strip() if isinstance(reason, str) else ""
-    if not reason:
+    if as_ == "closed" and not reason:
         raise TaskError("say why the task is closed")
     if len(reason) > MAX_CLOSE_REASON:
         raise TaskError("the reason is at most %d characters" % MAX_CLOSE_REASON)
+    link = None
+    if as_ == "done_elsewhere":
+        link = pr_url.strip() if isinstance(pr_url, str) else ""
+        if not link.startswith("https://") or len(link) <= len("https://") or len(link) > 500 or " " in link:
+            raise TaskError("give the pull request link (https://...) where the work was done")
+    return reason, link
+
+
+def close(db, project, row, account, reason, moment, as_="closed", pr_url=None):
+    """End a task that will not be built, with the claim cleared. `as_` "closed" (not done; needs a reason, kept in
+    `note`) or "done_elsewhere" (done outside the runner; needs an https pull request link, kept in `pr_url`, and may
+    carry a note). -> the reason (or note) text."""
+    if not can_decide(db, project, row, account):
+        raise TaskError("only the assignee or a manager, owner or admin closes a task", 403)
+    reason, link = _check_close(row, reason, as_, pr_url)
     at = _at(moment)
-    db.execute("UPDATE project_task SET status = 'rejected', note = ?, claim_id = NULL, claim_runner = NULL,"
-               " heartbeat_at = NULL, decided_by = ?, decided_at = ?, updated_at = ? WHERE id = ?",
-               (reason, account["id"], at, at, row["id"]))
+    db.execute("UPDATE project_task SET status = ?, note = ?, pr_url = COALESCE(?, pr_url), claim_id = NULL,"
+               " claim_runner = NULL, heartbeat_at = NULL, decided_by = ?, decided_at = ?, updated_at = ? WHERE id = ?",
+               (as_, reason or None, link, account["id"], at, at, row["id"]))
     for kind in ("plan", "changes"):
         notifications.resolve(db, notifications.task_key(project, row["number"], kind), moment)
-    frictions.task_ended(db, project, row, "rejected", account["id"], at)        # mutes a drafted friction (R9)
+    # a drafted friction: done elsewhere is fixed, closed is muted (R9)
+    frictions.task_ended(db, project, row, "done" if as_ == "done_elsewhere" else "rejected", account["id"], at)
     return reason
 
 
@@ -483,7 +503,7 @@ def _audit_edit(db, project, account, number, change, moment, via=None):
 def can_take(db, project, row, account, moment):
     """"Take it" on the task page: a developer or above takes a task that is not theirs, not finished, and that no
     runner holds right now (a live claim is released by its assignee or a manager first)."""
-    return (row["status"] not in ("done", "rejected") and row["assignee_id"] != account["id"]
+    return (row["status"] not in FINISHED and row["assignee_id"] != account["id"]
             and not claim_live(row, moment) and _can_run(db, project, account))
 
 
@@ -530,7 +550,7 @@ def take(db, project, row, account, moment):
 def mark_done(db, project, row, by, moment):
     """The task's pull request is merged (the supervisor's `merge.done`): the task is done and its claim ends. Does not
     commit. A task already done or rejected is left as it is -> True when it changed."""
-    if row["status"] in ("done", "rejected"):
+    if row["status"] in FINISHED:
         return False
     at = _at(moment)
     db.execute("UPDATE project_task SET status = 'done', claim_id = NULL, claim_runner = NULL, heartbeat_at = NULL,"
@@ -682,6 +702,28 @@ def api_edit(number):
     return _api(run)
 
 
+@bp.post("/api/v1/tasks/<int:number>/close")
+@tokens.bearer_token("pull")
+def api_close(number):
+    """`{"as": "closed" | "done_elsewhere", "reason": ..., "pr_url": ...}` as on the task page: `closed` needs a reason,
+    `done_elsewhere` an https pull request link (can_decide; 403 for others, 409 for a building or finished task).
+    Audited as `task.close` (via api)."""
+    account, body = _api_account(), _body()
+
+    def run():
+        db, moment = get_db(), auth.now()
+        row = get(db, g.token_project["id"], number)
+        if row is None:
+            raise TaskError("no such task", 404)
+        as_ = body.get("as") or "closed"
+        reason = close(db, g.token_project, row, account, body.get("reason"), moment, as_=as_, pr_url=body.get("pr_url"))
+        audit.record(db, "task.close", _at(moment), account_id=account["id"], project_id=g.token_project["id"],
+                     detail={"number": number, "reason": reason, "as": as_, "via": "api"})
+        db.commit()
+        return jsonify(task=public(get(db, g.token_project["id"], number), moment, full=True))
+    return _api(run)
+
+
 @bp.post("/api/v1/tasks/<int:number>/manual")
 @tokens.bearer_token("ingest")
 def api_manual(number):
@@ -778,7 +820,8 @@ def _runners(db, project):
 STATES = (("approval", "Needs approval", ("plan_review",)),
           ("progress", "In progress", ("planning", "changes_requested", "approved", "queued", "building")),
           ("open", "Open", ("open",)),
-          ("done", "Done", ("done", "rejected")))
+          ("done", "Done", ("done", "done_elsewhere")),
+          ("closed", "Closed", ("closed", "rejected")))
 
 
 BOARD_COLUMNS = (("open", "Open", ("open",)),
@@ -786,7 +829,7 @@ BOARD_COLUMNS = (("open", "Open", ("open",)),
                  ("approval", "Needs approval", ("plan_review",)),
                  ("ready", "Ready", ("approved", "queued")),
                  ("building", "Building", ("building",)))
-DONE_STATUSES = ("done", "rejected")    # finished tasks leave the board for the History panel below it (design)
+DONE_STATUSES = FINISHED  # finished tasks leave the board for the History panel below it (design)
 
 
 RECENT_RUNS = 6                     # rows in the board's Runs panel
@@ -820,7 +863,8 @@ def _list_page():
         for c in columns:
             c["total"] = len(c["rows"])
         finished = sorted((r for r in rows if r["status"] in DONE_STATUSES), key=lambda r: r["updated_at"], reverse=True)
-        done = {"rows": finished[:DONE_CAP], "total": len(finished)}
+        closed_n = sum(1 for r in finished if r["status"] in ("closed", "rejected"))
+        done = {"rows": finished[:DONE_CAP], "total": len(finished) - closed_n, "closed": closed_n}
         shown = [r for c in columns for r in c["rows"]]
     else:
         if state not in [t["key"] for t in tabs]:
@@ -926,7 +970,7 @@ def task_add(slug):
 
 
 STEPS = (("open", "Open"), ("planned", "Planned"), ("approval", "Approval"), ("building", "Building"), ("done", "Done"))
-STEP_OF = {"open": 0, "planning": 1, "changes_requested": 1, "plan_review": 2, "approved": 3, "queued": 3, "building": 3, "done": 4}
+STEP_OF = {"open": 0, "planning": 1, "changes_requested": 1, "plan_review": 2, "approved": 3, "queued": 3, "building": 3, "done": 4, "done_elsewhere": 4}
 
 
 def _activity(db, project, number, task_runs):
@@ -988,7 +1032,7 @@ def _detail(number, error=None, status=200):
     items = [dict(i, state="done" if i["ticked"] and i["id"] not in states else states.get(i["id"], "queued"),
                   show_state=row["status"] != "done" or i["id"] in states)
              for i in _runs.parse_items(row["items"])]
-    closed = _closed(db, g.project, number) if row["status"] == "rejected" else None
+    closed = _closed(db, g.project, number) if row["status"] in ("closed", "rejected", "done_elsewhere") else None
     live = claim_live(row, moment)
     from . import attachments as _att
     shots = [dict(a, can_delete=_att.can_delete(a, g.account)) for a in _att.for_task(db, g.project["id"], number)]
@@ -998,14 +1042,14 @@ def _detail(number, error=None, status=200):
                            live=live, quiet=bool(row["claim_id"]) and not live and row["status"] in RUNNER_SIDE,
                            can_decide=row["status"] == "plan_review" and can_decide(db, g.project, row, g.account),
                            can_close=row["status"] in CLOSABLE and can_decide(db, g.project, row, g.account),
-                           can_manage=row["status"] not in ("done", "rejected") and can_manage(db, g.project, row, g.account),
+                           can_manage=row["status"] not in FINISHED and can_manage(db, g.project, row, g.account),
                            can_edit=can_manage(db, g.project, row, g.account),
                            can_take=can_take(db, g.project, row, g.account, moment), assignees=_runners(db, g.project),
                            project_auto=projects.autonomy(g.project) == "auto",
-                           can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in ("done", "rejected"),
+                           can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in FINISHED,
                            activity=_activity(db, g.project, number, task_runs), error=error,
                            ttl_hours=int(CLAIM_TTL.total_seconds() // 3600), shots=shots,
-                           can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE) and row["status"] not in ("done", "rejected"),
+                           can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE) and row["status"] not in FINISHED,
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE})
     return page, status
 
@@ -1062,25 +1106,25 @@ def task_close(slug, number):
     row = get(db, g.project["id"], number)
     if row is None:
         abort(404)
-    reason = request.form.get("reason")
+    reason, as_, link = request.form.get("reason"), request.form.get("as") or "closed", request.form.get("pr_url")
     try:
         if not ui.confirmed():
-            # check first, so a refused close never reaches the confirm step
+            # check first, so a refused close never reaches the confirm step (close raises for anything wrong)
             if not can_decide(db, g.project, row, g.account):
                 raise TaskError("only the assignee or a manager, owner or admin closes a task", 403)
-            if row["status"] == "building" or row["status"] not in CLOSABLE:
-                close(db, g.project, row, g.account, reason, moment)
-            text = (reason or "").strip()
-            if not text or len(text) > MAX_CLOSE_REASON:
-                close(db, g.project, row, g.account, reason, moment)
+            _check_close(row, reason, as_, link)
+            if as_ == "done_elsewhere":
+                return ui.confirm_page("Mark task #%d %s done elsewhere?" % (number, row["title"]),
+                                       "The task is closed as done, with the pull request link, and no runner will take it.",
+                                       "Mark done elsewhere", url_for("tasks.task_page", slug=slug, number=number))
             return ui.confirm_page("Close task #%d %s?" % (number, row["title"]),
-                                   "The task is marked rejected with your reason and no runner will take it.",
+                                   "The task is closed as not done, with your reason, and no runner will take it.",
                                    "Close task", url_for("tasks.task_page", slug=slug, number=number))
-        reason = close(db, g.project, row, g.account, reason, moment)
+        reason = close(db, g.project, row, g.account, reason, moment, as_=as_, pr_url=link)
     except TaskError as e:
         return _detail(number, error=str(e), status=e.status)
     audit.record(db, "task.close", _at(moment), account_id=g.account["id"], project_id=g.project["id"],
-                 detail={"number": number, "reason": reason})
+                 detail={"number": number, "reason": reason, "as": as_})
     db.commit()
     return redirect(url_for("tasks.task_page", slug=slug, number=number))
 

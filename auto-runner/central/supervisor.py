@@ -475,7 +475,7 @@ def _supervisor_task(number):
     row = tasks.get(db, project["id"], number)
     if row is None:
         return db, account, project, _error("no such task", 404)
-    if row["status"] in ("done", "rejected"):
+    if row["status"] in ("done", "done_elsewhere", "closed", "rejected"):
         return db, account, project, _error("task %d is already %s" % (number, row["status"]), 409)
     return db, account, project, row
 

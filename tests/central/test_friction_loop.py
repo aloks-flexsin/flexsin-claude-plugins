@@ -45,7 +45,7 @@ def test_closing_the_open_drafted_task_mutes_it_too(home, conn, clock):
     client = signed_in(home['app'], 'owner@example.com')
     resp = post(client, '/projects/auto-runner/tasks/%d/close' % task['number'], reason='Not ours', confirm='1')
     assert resp.status_code in (302, 303)
-    assert tasks.get(conn, home['home']['id'], task['number'])['status'] == 'rejected'
+    assert tasks.get(conn, home['home']['id'], task['number'])['status'] == 'closed'
     assert (sig(conn)['state'], sig(conn)['reason']) == ('muted', 'task #%d rejected' % task['number'])
     at(clock, days=2)
     push(home, 4)

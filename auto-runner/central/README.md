@@ -144,12 +144,17 @@ may not stick over plain http. The API endpoints do not use the cookie.
   A queued task's heartbeat may carry a `note` (at most 300 characters) saying why it waits, such as "waits:
   <branch> is not merged into origin/main yet"; the task page shows it under the Queued line. The note is cleared when
   the task moves to `building` (a heartbeat or the next-task call) or is released (unverified until seen live).
-- **Close a task** from its page (unverified until used live): `POST /projects/<slug>/tasks/<n>/close` with a required
-  `reason` (at most 500 characters), by the assignee or a project manager, owner or admin, after a confirm step. It works
-  for `open`, `planning`, `changes_requested`, `approved` and `queued` tasks: the task becomes `rejected`, the reason is
-  stored in `note`, the claim ends and `task.close` is audited. A `building` task is refused ("stop its runner first");
-  final states are refused too. The task page shows the Close form for those states and roles only, and its Activity
-  says who closed it and why.
+- **End a task without the runner: two honest states** (unverified until used live): `POST /projects/<slug>/tasks/<n>/close`
+  (and `POST /api/v1/tasks/<n>/close`, `{"as", "reason", "pr_url"}`) with `as` = `closed` (default) or `done_elsewhere`,
+  by the assignee or a project manager, owner or admin, after a confirm step on the page. **Done elsewhere** needs an
+  `https://` pull request link (stored in `pr_url`; an optional note goes in `note`) and counts as done: it sits on the
+  Done tab, in My work "Recently done" and satisfies a dependency, and a friction task it came from is marked fixed.
+  **Closed, not done** needs a `reason` (at most 500 characters, stored in `note`) and is counted apart: it has its own
+  Closed tab (with `rejected`), is counted separately in the board's History line, never satisfies a dependency, and mutes
+  a friction task. Both work for `open`, `planning`, `changes_requested`, `approved` and `queued` tasks, end the claim and
+  audit `task.close` with `{"as": ...}`. A `building` task is refused ("stop its runner first"); final states are
+  refused too. A plan Reject (from plan review) stays `rejected`. The task page shows both forms for those states and
+  roles only, "Done elsewhere" with the link or "Closed" with the reason, and its Activity says who did it.
 - **Plan approval** on the task page: Approve, Request changes (a comment is required) or Reject, by the assignee or a
   project manager, owner or admin. Audited.
 - **Claims:** only the runner holding a task's claim may post its plan, beat or report. A claim lives while its runner
