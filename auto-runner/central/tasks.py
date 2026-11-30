@@ -73,6 +73,69 @@ def _text(value, limit, what, required=False):
     return text
 
 
+MAX_TITLE_SHOWN = 70
+_EDGE = "#:;,-–—|/\\*_~"                  # stray punctuation at either end (a full stop is kept for the chatter test)
+_PAIRS = {"(": ")", "[": "]", "{": "}", "“": "”"}
+_CHATTER = re.compile(r"^(I\s|(I'm|I’m|Let me|Now I|Sure|Okay)\b)", re.IGNORECASE)
+_GENERIC = {"ui", "ux", "fix", "fixes", "update", "updates", "change", "changes", "task", "issue", "bug", "bugs", "misc",
+            "stuff", "todo", "test", "tests", "work", "wip", "improve", "improvements", "feature", "cleanup", "refactor",
+            "the", "a", "an", "and", "of", "for", "to"}
+
+
+def _strip_edges(text, keep_dot=False):
+    """Trim spaces, stray punctuation, replacement characters and unbalanced quotes or brackets at both ends."""
+    text = " ".join(text.replace("�", " ").split())
+    edge = _EDGE if keep_dot else _EDGE + ".!"
+    while text:
+        before = text
+        text = text.strip(" " + _EDGE).rstrip(" " + edge)
+        if text[:1] == '"' and text.count('"') % 2:
+            text = text[1:]
+        if text[-1:] == '"' and text.count('"') % 2:
+            text = text[:-1]
+        for opener, closer in _PAIRS.items():
+            if text[:1] == opener and text.count(opener) > text.count(closer):
+                text = text[1:]
+            if text[-1:] == closer and text.count(closer) > text.count(opener):
+                text = text[:-1]
+        if text == before:
+            break
+    return text
+
+
+def clean_title(value):
+    """The one rule for a task's title, whoever adds it -> (title, warnings); raises TaskError with the reason.
+    Trims the edges, capitalises the first letter, refuses over MAX_TITLE_SHOWN characters and agent chatter, and warns
+    on a title of fewer than three words or only generic ones."""
+    text = " ".join(value.split()) if isinstance(value, str) else ""
+    base = _strip_edges(text, keep_dot=True)
+    if not base:
+        raise TaskError("the title is required")
+    if _CHATTER.match(base) or (len(base.split()) >= 6 and base.endswith(".")):
+        raise TaskError("the title reads like an agent's chatter; name the task in a few words and put the detail in the description")
+    title = _strip_edges(base)
+    if not title:
+        raise TaskError("the title is required")
+    title = title[0].upper() + title[1:]
+    if len(title) > MAX_TITLE_SHOWN:
+        raise TaskError("the title is longer than %d characters; put the detail in the description" % MAX_TITLE_SHOWN)
+    words = title.split()
+    warnings = []
+    if all(w.strip(".,:;!?()").lower() in _GENERIC for w in words):
+        warnings.append("the title uses only generic words; say what changes and where")
+    elif len(words) < 3:
+        warnings.append("the title is under three words; a few more help people tell tasks apart")
+    return title, warnings
+
+
+def title_warnings(value):
+    """The warnings of clean_title for a title it accepts; [] for one it refuses (create and edit say why)."""
+    try:
+        return clean_title(value)[1]
+    except TaskError:
+        return []
+
+
 def claim_live(row, moment):
     """True while the task's claim holds: a plan waiting for a person, or a heartbeat within CLAIM_TTL."""
     if not row["claim_id"]:
@@ -156,7 +219,7 @@ def create(db, project, by, assignee, title, description, moment, status="open",
     the task traces to (a review, a plan's "Needs a person", a failing check, a person's request). It never invents scope.
     `assignee` None puts the task in the project's pool: the first runner of a developer or above takes it (take_next).
     Anyone who may add tasks (a developer or above, an admin, the supervisor) may add one to the pool."""
-    title = _text(title, MAX_TITLE, "the title", required=True)
+    title = clean_title(title)[0]
     description = _text(description, MAX_TEXT, "the description")
     if by["role"] == accounts.SUPERVISOR or as_stage:      # the Supervise stage (decision 0012, Phase 8) adds like it
         source = _text(source, MAX_SOURCE, "what the task comes from (source)", required=True)
@@ -482,7 +545,7 @@ def edit(db, project, row, account, title, description, moment):
         raise TaskError("only the assignee or a manager, owner or admin edits a task", 403)
     new = {}
     if title is not None:
-        new["title"] = _text(title, MAX_TITLE, "the title", required=True)
+        new["title"] = clean_title(title)[0]
     if description is not None:
         new["description"] = _text(description, MAX_TEXT, "the description")
     changed = [f for f in ("title", "description") if f in new and new[f] != (row[f] or "")]
@@ -665,7 +728,7 @@ def api_record():
                          detail={"number": row["number"], "via": "terminal", "approval": "open",
                                  "pool": row["assignee_id"] is None})
             db.commit()
-            return jsonify(task=public(row, moment, full=True), claim=None)
+            return jsonify(task=public(row, moment, full=True), claim=None, warnings=title_warnings(body.get("title")))
         on_page = approval == "page"
         runner = _text(body.get("runner"), 200, "the runner") or "a runner"
         plan = _text(body.get("plan"), MAX_PLAN, "the plan", required=on_page)
@@ -679,7 +742,7 @@ def api_record():
         if on_page:
             notify_plan(db, g.token_project, row, moment)
         db.commit()
-        return jsonify(task=public(row, moment, full=True), claim=row["claim_id"])
+        return jsonify(task=public(row, moment, full=True), claim=row["claim_id"], warnings=title_warnings(body.get("title")))
     return _api(run)
 
 
@@ -698,7 +761,8 @@ def api_edit(number):
         change = edit(db, g.token_project, row, account, body.get("title"), body.get("description"), moment)
         _audit_edit(db, g.token_project, account, number, change, moment, via="api")
         db.commit()
-        return jsonify(task=public(get(db, g.token_project["id"], number), moment, full=True))
+        return jsonify(task=public(get(db, g.token_project["id"], number), moment, full=True),
+                       warnings=title_warnings(body.get("title")) if body.get("title") is not None else [])
     return _api(run)
 
 
@@ -966,6 +1030,9 @@ def task_add(slug):
     elif files:
         refused = _att.store_files(db, g.project, row["number"], g.account, files, moment)
     args = {"refused": _att.sign_refused(g.project["id"], row["number"], refused)} if refused else {}
+    warn = title_warnings(request.form.get("title"))
+    if warn:
+        args["warn"] = warn
     return redirect(url_for("tasks.task_page", slug=slug, number=row["number"], **args))
 
 
@@ -1020,7 +1087,7 @@ def _closed(db, project, number):
     return None
 
 
-def _detail(number, error=None, status=200):
+def _detail(number, error=None, status=200, warnings=None):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
     if row is None:
@@ -1047,7 +1114,7 @@ def _detail(number, error=None, status=200):
                            can_take=can_take(db, g.project, row, g.account, moment), assignees=_runners(db, g.project),
                            project_auto=projects.autonomy(g.project) == "auto",
                            can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in FINISHED,
-                           activity=_activity(db, g.project, number, task_runs), error=error,
+                           activity=_activity(db, g.project, number, task_runs), error=error, warnings=warnings or [],
                            ttl_hours=int(CLAIM_TTL.total_seconds() // 3600), shots=shots,
                            can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE) and row["status"] not in FINISHED,
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE})
@@ -1058,7 +1125,8 @@ def _detail(number, error=None, status=200):
 @project_access("viewer")
 def task_page(slug, number):
     from . import attachments as _att
-    return _detail(number, error=_att.read_refused(g.project["id"], number, request.args.get("refused")))
+    return _detail(number, error=_att.read_refused(g.project["id"], number, request.args.get("refused")),
+                   warnings=[w[:200] for w in request.args.getlist("warn")[:3]])
 
 
 @bp.post("/projects/<slug>/tasks/<int:number>/decide")
@@ -1096,7 +1164,8 @@ def task_edit(slug, number):
         return _detail(number, error=str(e), status=e.status)
     _audit_edit(db, g.project, g.account, number, change, moment)
     db.commit()
-    return redirect(url_for("tasks.task_page", slug=slug, number=number))
+    warn = title_warnings(request.form.get("title")) if request.form.get("title") is not None else []
+    return redirect(url_for("tasks.task_page", slug=slug, number=number, **({"warn": warn} if warn else {})))
 
 
 @bp.post("/projects/<slug>/tasks/<int:number>/close")

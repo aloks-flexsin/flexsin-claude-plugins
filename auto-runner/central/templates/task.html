@@ -59,6 +59,7 @@
 {% endif %}
 
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% for w in warnings %}<p class="muted" role="status">Note: {{ w }}.</p>{% endfor %}
 
 
 {% if can_decide %}

@@ -202,6 +202,9 @@ def draft_due(db, now, cfg=None):
         text = _description(dict(row, _seen=dict(seen) if seen else {}), total, nprojects, settings)
         came_back = row["state"] == "fixed" and row["task_number"] is not None
         title = ("Runner friction came back: %s" if came_back else "Runner friction: %s") % row["signature"]
+        if len(title) > tasks.MAX_TITLE_SHOWN:                 # the full signature is in the description
+            cut = title[:tasks.MAX_TITLE_SHOWN + 1]
+            title = (cut.rsplit(" ", 1)[0] if " " in cut[30:] else cut[:tasks.MAX_TITLE_SHOWN]).rstrip(" ,;:-")[:tasks.MAX_TITLE_SHOWN]
         if came_back:
             text += "\n\nIt came back after task #%d was done." % row["task_number"]
         try:

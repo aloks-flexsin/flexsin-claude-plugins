@@ -47,7 +47,7 @@ def api(app, method, path, token, body=None):
 def add(team, title='CSV export', who='dev', **form):
     resp = post(team['clients'][who], '/projects/alpha/tasks', title=title, description='Export the table as CSV.', **form)
     assert resp.status_code == 302, resp.get_data(as_text=True)
-    return int(resp.headers['Location'].rsplit('/', 1)[1])
+    return int(resp.headers['Location'].split('?', 1)[0].rsplit('/', 1)[1])
 
 
 def take(app, team, runner='alok/bhawish-claude-auto-runner', who='dev'):

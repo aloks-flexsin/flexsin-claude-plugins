@@ -513,6 +513,11 @@ def test_add_makes_an_open_task_for_me_or_the_pool(project, central, team, env):
     assert at.take_next(project, env, central.send)['task']['number'] == mine          # the runner takes it and plans it
     with pytest.raises(at.TaskError, match='title'):
         at.add(project, '  ', env=env, send=central.send)
+    with pytest.raises(at.TaskError, match='longer than 70'):
+        at.add(project, 'x' * 71, env=env, send=central.send)
+    with pytest.raises(at.TaskError, match='chatter'):
+        at.add(project, "I'm adding the export", env=env, send=central.send)
+    assert server_task(central, at.add(project, '"export to pdf�', env=env, send=central.send))['title'] == 'Export to pdf'
 
 
 def test_manual_marks_and_unmarks_a_task(project, central, team, env):

@@ -173,7 +173,16 @@ may not stick over plain http. The API endpoints do not use the cookie.
   description** on the task page (`POST /projects/<slug>/tasks/<n>/edit`; 404 for anyone else) or with
   `PATCH /api/v1/tasks/<n>` (`{"title", "description"}`, either; 403 for others, 400 when nothing changes). Nothing else
   on the task changes; each edit writes `task.edit` with `{"number", "fields", "from", "to"}` (`via: api` for the API)
-  and shows in Recent activity. **Reassign or
+  and shows in Recent activity. **Title rules**: every way of adding or editing a task (the page, `POST /api/v1/tasks`,
+  `PATCH /api/v1/tasks/<n>`, the supervisor's add, `autotasks.py add`, the friction drafts) goes through
+  `tasks.clean_title`. It trims spaces, stray punctuation (`# : ; , - | / * _`, a trailing full stop or `!`), replacement
+  characters and unbalanced quotes or brackets at both ends, and capitalises the first letter. It **refuses** (400, with
+  the reason) a title over 70 characters ("put the detail in the description") and agent chatter: starting with "I ",
+  "I'm", "Let me", "Now I", "Sure" or "Okay", or six or more words ending in a full stop. It **warns** (the task is still
+  saved) on fewer than three words or only generic words ("UI UX", "fix", "update"): the API reply carries
+  `"warnings": [...]`, and the page sends the browser on to the task page with the notes shown at the top. A drafted
+  "Runner friction[ came back]: <signature>" title is cut at a word boundary to fit 70; the full signature stays in the
+  description. **Reassign or
   release** (`POST /projects/<slug>/tasks/<n>/release`, `assignee` = a member's account id, `pool`, or empty to keep the
   person and only end the claim) is for the assignee, a manager or above and admins (404 for anyone else; a pool task is
   managed by managers and above); it writes `task.release` or `task.reassign` (from, to, pool).
