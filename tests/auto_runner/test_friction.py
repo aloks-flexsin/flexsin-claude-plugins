@@ -28,13 +28,40 @@ def test_the_epoch_form_gives_the_exact_reset():
 
 
 @pytest.mark.parametrize('text,hour,minute,day', [
-    ("You've hit your limit \u00b7 resets 3pm (Asia/Calcutta)", 15, 0, 13),
     ('5-hour limit reached \u2219 resets 9:30am', 9, 30, 14),            # 9:30 has passed at 10:00: tomorrow
     ('Usage limit reached. Your limit will reset at 23:15', 23, 15, 13),
 ])
 def test_the_clock_form_gives_the_next_such_time(text, hour, minute, day):
     hit = ar.usage_limit(result_line(text), NOW)
     assert hit is not None and (hit['reset'].day, hit['reset'].hour, hit['reset'].minute) == (day, hour, minute)
+
+
+@pytest.mark.parametrize('text,zone', [
+    ("You've hit your limit \u00b7 resets 3pm (Asia/Kolkata)", 'Asia/Kolkata'),
+    ('Session limit reached \u2219 resets 11:45pm (America/New_York)', 'America/New_York'),
+    ('limit reached \u00b7 resets 6am (UTC)', 'UTC'),
+    ('limit reached \u00b7 resets 6am (GMT)', 'UTC'),
+])
+def test_the_zone_the_message_names_is_used_not_this_computers(text, zone):
+    """The reset is the next such time in the named zone, returned in `now`'s zone, on any computer's clock."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(zone)
+    for now in (NOW, datetime(2026, 11, 13, 10, 0, tzinfo=ZoneInfo('America/Los_Angeles')),
+                datetime(2026, 11, 13, 23, 50, tzinfo=ZoneInfo('Asia/Tokyo'))):
+        hit = ar.usage_limit(result_line(text), now)
+        reset = hit['reset']
+        assert reset.utcoffset() == now.utcoffset()                       # in the caller's zone
+        there = reset.astimezone(tz)
+        hm = ar.LIMIT_CLOCK.search(text)
+        hour = int(hm.group(1)) % 12 + (12 if (hm.group(3) or '').lower() == 'pm' else 0)
+        assert (there.hour, there.minute) == (hour, int(hm.group(2) or 0))
+        assert now < reset <= now + timedelta(days=1)                     # the next such time, never a past one
+
+
+def test_an_unknown_zone_falls_back_to_local_time():
+    hit = ar.usage_limit(result_line("You've hit your limit \u00b7 resets 3pm (Mars/Olympus_Mons)"), NOW)
+    assert (hit['reset'].day, hit['reset'].hour, hit['reset'].minute) == (13, 15, 0)
+    assert ar._limit_zone('resets 3pm (Mars/Olympus_Mons)') is None and ar._limit_zone('resets 3pm') is None
 
 
 def test_a_limit_without_a_time_is_still_recognised():

@@ -15,6 +15,11 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Changed
 - The watcher sends a last `stopped` beat when it stops cleanly, so the service no longer takes it for silent.
 
+### Fixed
+- A usage-limit reset given as a clock time ("resets 3pm (Asia/Kolkata)") is read in the zone the message names, not
+  in the computer's own; an unknown zone falls back to local time as before. The shown reset time and the wait are right
+  on a computer in another zone.
+
 ## [0.24.0] - 2026-11-26
 
 ### Added

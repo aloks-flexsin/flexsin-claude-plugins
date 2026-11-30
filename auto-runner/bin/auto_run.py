@@ -180,6 +180,7 @@ LIMIT_TEXT = re.compile(r'usage limit reached|hit your (?:usage |session |weekly
                         r'|limit will reset|rate_limit_error', re.I)
 LIMIT_EPOCH = re.compile(r'limit reached\|(\d{9,11})', re.I)
 LIMIT_CLOCK = re.compile(r'resets?(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?', re.I)
+LIMIT_ZONE = re.compile(r'\(\s*([A-Za-z][A-Za-z_]*(?:/[A-Za-z0-9_+\-]+)+|UTC|GMT)\s*\)')    # "resets 3pm (Asia/Kolkata)"
 USAGE_LIMIT_EXIT = 75                      # EX_TEMPFAIL: a wrapper may simply start the run again later
 LIMIT_POLL_MINUTES = 25                    # the longest wait before trying again: a stated reset can be too late
 BUDGET_TEXT = re.compile(r'max[_ ]?budget|budget (?:was |has been )?(?:exceeded|exhausted|reached|limit)|exceeded .*budget', re.I)
@@ -204,10 +205,25 @@ def _limit_text(output, soft=False):
     return '\n'.join(ln for ln in output.splitlines()[-20:] if not ln.lstrip().startswith('{'))
 
 
+def _limit_zone(text):
+    """The time zone a limit message names in brackets (an IANA name, UTC or GMT), or None when it names none or this
+    computer does not know it."""
+    m = LIMIT_ZONE.search(text)
+    if not m:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo('UTC' if m.group(1).upper() == 'GMT' else m.group(1))
+    except Exception:                       # noqa: BLE001 - unknown zone, or no tzdata: local time, as before
+        return None
+
+
 def usage_limit(output, now=None, soft=False):
     """-> {'reset': aware datetime or None, 'message': str} when the agent stopped on Claude's usage limit, else None.
-    The reset time is read from `...limit reached|<epoch>` or `resets 3pm` / `resets at 15:30` (taken as local time, the
-    next such time after `now`); anything else gives None and the waiting falls back to polling."""
+    The reset time is read from `...limit reached|<epoch>` or `resets 3pm` / `resets at 15:30`: the next such time after
+    `now`, in the time zone the message names in brackets (`resets 3pm (Asia/Kolkata)`), else in local time; an unknown
+    zone (or no time-zone data, as on some Windows installs) falls back to local time. The reset is returned in `now`'s
+    zone. Anything else gives None and the waiting falls back to polling."""
     text = _limit_text(output, soft)
     if not LIMIT_TEXT.search(text):
         return None
@@ -222,9 +238,11 @@ def usage_limit(output, now=None, soft=False):
             hour, minute, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or '').lower()
             hour = hour % 12 + (12 if half == 'pm' else 0) if half else hour
             if hour < 24 and minute < 60:
-                reset = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                if reset <= now:
+                base = now.astimezone(_limit_zone(text) or now.tzinfo)
+                reset = base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                if reset <= base:
                     reset += timedelta(days=1)
+                reset = reset.astimezone(now.tzinfo)
     line = next((ln.strip() for ln in text.splitlines() if LIMIT_TEXT.search(ln)), text.strip())
     return {'reset': reset, 'message': line[:200]}
 
