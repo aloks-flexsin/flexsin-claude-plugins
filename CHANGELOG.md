@@ -12,6 +12,10 @@ All notable changes to this project are written here (Keep a Changelog).
   week, cycle time and its phases, cost by size, rework rate, blocker answer time). Needs `python -m central init-db`.
   Unverified against the live service.
 
+### Fixed
+- Azure DevOps repositories can be added: a repository URL may now hold percent-encoded characters, such as the
+  space in `ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`, on the central service and in the plugin.
+
 ## [0.26.0] - 2026-11-30
 
 ### Added

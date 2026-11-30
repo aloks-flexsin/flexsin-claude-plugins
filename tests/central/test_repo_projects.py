@@ -33,7 +33,9 @@ def test_the_plugin_and_the_service_agree():
     spec = importlib.util.spec_from_file_location('autorunner_central_parity', BIN / 'autocentral.py')
     ac = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ac)
-    for url in FORMS + ['git@gitlab.example.com:group/sub/My_Repo.git', 'https://bitbucket.org/o/r.git', 'x', '']:
+    azure = ['ssh://git@vs-ssh.visualstudio.com/v3/Flexsin/POC-Microsoft%20Team-Internal/flexsin_notebook_rag',
+             'https://github.com/example/%2e%2e/alpha', 'https://h/o/a%2Fb']
+    for url in FORMS + azure + ['git@gitlab.example.com:group/sub/My_Repo.git', 'https://bitbucket.org/o/r.git', 'x', '']:
         assert ac.repo_key(url) == projects.repo_key(url), url
         assert ac.slug_from_repo(url) == projects.slug_from_repo(url), url
 
@@ -117,3 +119,10 @@ def test_init_db_stops_without_a_change_when_two_projects_share_a_repository(db_
     err = io.StringIO()
     assert cli.main(['init-db'], environ={'DATABASE_URL': db_url}, out=io.StringIO(), err=err) == 3
     assert 'github.com/example/case-study-va: one, two' in err.getvalue() and 'nothing changed' in err.getvalue()
+
+
+def test_an_azure_devops_ssh_url_has_a_key_and_slug():
+    url = 'ssh://git@vs-ssh.visualstudio.com/v3/Flexsin/POC-Microsoft%20Team-Internal/flexsin_notebook_rag'
+    assert projects.repo_key(url) == 'vs-ssh.visualstudio.com/v3/flexsin/poc-microsoft%20team-internal/flexsin_notebook_rag'
+    assert projects.slug_from_repo(url) == 'flexsin-notebook-rag'
+    assert projects.repo_key('https://github.com/example/%2e%2e/alpha') is None
