@@ -138,7 +138,7 @@ def test_a_new_branch_takes_only_the_oldest_request(project, capsys):
     request(project, 'bb-second', 'A4')
     assert ar.run(project, max_iterations=1, claude=picking_agent(), allow_dirty=True) == 0
     queue_text = (project / '.auto' / 'queue.md').read_text(encoding='utf-8')
-    assert '**A3' in queue_text and '**A4' not in queue_text
+    assert '**B3' in queue_text and '**A4' not in queue_text and '**B4' not in queue_text   # the queue uses A (Y8)
     assert (project / '.auto' / 'pending' / 'bb-second').exists()
     assert ar.git(worktree(project), 'branch', '--show-current') == 'tester/acct-claude-auto-runner/feat/aa-first'
     assert "request 'bb-second' waits: tester/acct-claude-auto-runner/feat/aa-first is not merged into main yet" in capsys.readouterr().out
