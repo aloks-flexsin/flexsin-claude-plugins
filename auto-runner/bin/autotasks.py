@@ -335,16 +335,18 @@ def _report(on_error, e, path):
         on_error(status if isinstance(status, int) else None, error_route(path))
 
 
-def beat(t, auto_dir, state=None, on_error=None):
+def beat(t, auto_dir, state=None, on_error=None, progress=None):
     """-> 'none' (no current task), 'ok', 'lost' (released, reassigned or expired: stop) or 'unavailable'.
     `state` ('queued' or 'building') is sent along when given, so the task page says what the claim is doing.
+    `progress` ({item, phase, step, step_at}, task #37) is the run's latest live step for the task page.
     `on_error(status, route)`, when given, is called on every failed call (a 409 included)."""
     task = current(auto_dir)
     if task is None:
         return 'none'
     path = f'/api/v1/tasks/{task["number"]}/heartbeat'
     try:
-        t.request('POST', path, {'claim': task['claim'], **({'state': state} if state else {})})
+        t.request('POST', path, {'claim': task['claim'], **({'state': state} if state else {}),
+                                 **({'progress': progress} if progress else {})})
         return 'ok'
     except (RuntimeError, ConnectionError) as e:        # TransportRefused / TransportUnavailable, whichever module copy
         _report(on_error, e, path)

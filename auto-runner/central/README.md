@@ -172,7 +172,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
   next task: approved, building, changes requested, planning, then open; returns the task, the claim and `action`
   plan|build), `POST /api/v1/tasks` (record a terminal task as `queued`; with `"approval": "page"`
   it is proposed instead: stored as `plan_review` with its plan and items, claimed by the runner, approved on the page), `POST /api/v1/tasks/<N>/plan` (`{claim, plan, items}`),
-  `.../heartbeat` (`{claim, state?: queued|building, note?}`), `.../report` (`{claim, result: done|stopped, branch, pr_url, note}`). 409 = this runner no
+  `.../heartbeat` (`{claim, state?: queued|building, note?, progress?}`; `progress` is the live step, see "My work and task progress"), `.../report` (`{claim, result: done|stopped, branch, pr_url, note}`). 409 = this runner no
   longer holds the task.
   `POST /api/v1/tasks/<N>/decide` (`{decision: approve|changes|reject, comment}`) decides on a waiting plan as the
   token's person, with the same rules as the task page (assignee or manager and above; `changes` needs a comment; 409
@@ -539,6 +539,19 @@ Delivery words for real pushes are **unverified** until push is tried live.
 - A run names the task it builds (`task` in its `run_start` and `run_end` events, plugin 0.21.0+), so the **task page**
   shows the build live: items done out of the task's own items, the item in progress, the latest run's state and tests,
   blocked items, and every run of the task. The runs page links each run to its task.
+- **Live step** (task #37). The runner sends its latest step with the task heartbeat:
+  `POST /api/v1/tasks/<n>/heartbeat` with `progress: {item, phase, step, step_at}`. `phase` is one of `starting`,
+  `agent`, `tests`, `checks`, `push`, `pr`, `done` (`tasks.PHASES`); `item` is a queue item id; `step` is a label of at
+  most 120 characters, with control characters removed and secret-looking strings redacted like events; `step_at` is
+  stored in one format. Bad progress answers 400 and changes nothing; only the claim's runner may send it (409
+  otherwise). Only the latest step is kept (`project_task.progress` and `progress_at`, added by `init-db`), and the API
+  shows it as the task's `progress`.
+  The task page's live part (`templates/_task_live.html`) shows the items bar, the run's phases with the current one
+  marked, the step ("`E2` editing central/runs.py") and "last step … ago". While the task is building or queued, the
+  page fetches `GET /projects/<slug>/tasks/<n>/progress` (that part alone, viewer and above, `Cache-Control: no-store`)
+  every 8 seconds and swaps it in place; the rest of the page (items, activity) reloads every 2 minutes instead of 30 seconds. The tab must be visible; `X-Live: off` stops the
+  polling once the task is done, and a failed fetch keeps the last view. Nothing is pushed to the browser: polling suits
+  a serverless host.
 
 ## Runs
 

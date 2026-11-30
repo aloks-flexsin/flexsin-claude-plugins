@@ -223,6 +223,8 @@ CREATE TABLE IF NOT EXISTS project_task (
     depends_on TEXT,           -- JSON list of task numbers of the same project
     rank INTEGER,              -- queue order within a priority (written by the supervisor)
     manual INTEGER NOT NULL DEFAULT 0,  -- 1: a person decides this task's plan; the supervisor leaves it alone
+    progress TEXT,             -- JSON {item, phase, step, step_at}: the latest live step of its build (task #37)
+    progress_at VARCHAR(32),   -- when that progress arrived
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL,
     UNIQUE (project_id, number)

@@ -1,0 +1,39 @@
+{#- The live part of a task page (task #37): build progress over the task's items and the run's latest step. Rendered
+    inside task.html and alone by GET /projects/<slug>/tasks/<n>/progress, which the page's script fetches every few
+    seconds while the task is being built, so the bar moves without a reload. Needs task, progress, live_step, phases. -#}
+{% import "_ui.html" as ui %}
+{% macro phase_steps(s) -%}
+{%- set current = phases.index(s.phase) if s.phase in phases else -1 %}
+<div class="live-step" role="status" aria-live="polite">
+  <ol class="phase-steps" aria-label="Where the run is">
+    {% for key, label in phase_labels %}
+    <li class="{{ 'done' if loop.index0 < current else ('current' if loop.index0 == current else '') }}"{% if loop.index0 == current %} aria-current="step"{% endif %}>{{ label }}</li>
+    {% endfor %}
+  </ol>
+  <div class="live-now">{% if s.item %}<code>{{ s.item }}</code> {% endif %}<strong>{{ s.step or (phase_labels[current][1] if current >= 0 else "") }}</strong>
+    <span class="muted">· last step {{ ui.when(s.step_at or s.at) }}</span></div>
+</div>
+{%- endmacro %}
+{%- set step_live = live_step and task.status in ("building", "queued") %}
+{% if progress and task.status in ("building", "done") %}
+<div class="decision-bar quiet live-bar">
+  {{ ui.progress(progress.done, progress.total, ("on " ~ (live_step.item if step_live and live_step.item else progress.current)) if (step_live and live_step.item) or progress.current else "") }}
+  <div class="muted">Latest run by <strong>{{ progress.latest.user or "unknown" }}</strong>:
+    {{ ui.status("run", progress.latest.state, progress.current if progress.latest.state == "running" and progress.current else "") }}
+    {% if progress.latest.state == "stopped" %}{{ progress.latest.reason | reason_text }}{% endif %}
+    {% if progress.latest.tests %} · last tests: {{ progress.latest.tests }}{% endif %}
+    · last event {{ ui.when(progress.latest.last) }}
+    {% if progress.blocked %}· <a href="{{ url_for('blockers.blockers_page', slug=project.slug) }}">blocked: {{ progress.blocked | join(", ") }}</a>{% endif %}</div>
+  {% if step_live %}{{ phase_steps(live_step) }}{% endif %}
+</div>
+{% elif task.status == "queued" %}
+<div class="decision-bar quiet live-bar"><div class="muted">Queued: it waits for its run to start. It becomes Building when the run takes it.</div>
+{% if task.note %}<div class="muted">{{ task.note }}</div>{% endif %}
+{% if step_live %}{{ phase_steps(live_step) }}{% endif %}</div>
+{% elif task.status == "building" %}
+<div class="decision-bar quiet live-bar">
+  {% if step_live %}{{ phase_steps(live_step) }}
+  {% else %}<div class="muted">Approved and claimed; no run has sent progress yet. It appears here as soon as the runner starts.</div>{% endif %}
+</div>
+{% endif %}
+

@@ -155,7 +155,7 @@ def test_items_show_their_live_state_and_the_page_refreshes_while_building(app, 
     send_run(app, team, n)
     page = team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
     assert '<li class="item-done">' in page and '<li class="item-running">' in page
-    assert '<span>Done when</span> a test.' in page and 'data-refresh="30"' in page
+    assert '<span>Done when</span> a test.' in page and 'data-refresh="120"' in page   # the live bar moves every 8 s
 
 
 def test_activity_tells_the_tasks_story(app, team, conn):
