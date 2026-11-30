@@ -515,3 +515,81 @@ def test_the_deploy_route_is_supervisor_only_and_validates(app, team, conn, sup)
     assert resp.status_code == 200 and resp.get_json()['last_deploy']['phase'] == 'started'
     [row] = audit.rows(conn, 'supervisor.deploy.started')
     assert len(row['detail']['output']) == 2000
+
+
+# ---------- releases (central task #33, X2) ----------
+
+FEATURE_LOG = ('# Changelog\n\n## [Unreleased]\n\n### Added\n- You can export the table as CSV. _(A1 Export; commit abc1234; '
+               'acceptance: x; tests: pass)_\n')
+
+
+def release_reader(changelog=FEATURE_LOG, autonomy='auto', enabled=True, release=None, package='0.1.0'):
+    cfg = {'autonomy': autonomy, 'changelog': {'enabled': enabled}}
+    if release is not None:
+        cfg['release'] = release
+
+    def read(ref, path):
+        if path == '.claude/auto.json':
+            return json.dumps(cfg), 'cfg'
+        if path == 'CHANGELOG.md':
+            return changelog, 'log'
+        if path == 'package.json' and package:
+            return json.dumps({'name': 'app', 'version': package}), 'pkg'
+        if path == '.claude/supervisor-policy.json':
+            return POLICY, 'sha-1'
+        return None
+    return read
+
+
+def release_tasks(conn, team):
+    return [t for t in tasks.for_project(conn, team['alpha']['id']) if t['title'].startswith('Release ')]
+
+
+def test_a_release_task_is_added_once_and_approved_in_auto_mode(app, team, conn, sup):
+    import datetime
+    http = http_for(app, sup)
+    now = datetime.datetime(2026, 12, 1, 10, tzinfo=datetime.timezone.utc)
+    [out] = sup_mod.release_step('alpha', http, release_reader(), 'origin/main', now)
+    assert out['version'] == '0.2.0' and out['task'] and out['error'] is None
+    [task] = release_tasks(conn, team)
+    assert task['title'] == 'Release 0.2.0' and task['status'] == 'plan_review' and task['assignee_id'] is None
+    assert '*Release:* next' in task['items']
+    assert ('*Acceptance:* one commit "Release 0.2.0" holding the changelog and the version files it bumps, with the '
+            'Auto-Runner-Done trailer; nothing under .auto/') in task['items']
+    assert sup_mod.release_step('alpha', http, release_reader(), 'origin/main', now) == []        # open: nothing more
+    [decided] = sup_mod.plan_step('alpha', http, release_reader(), 'origin/main')
+    assert decided['decision'] == 'approve' and status(conn, team, task['number']) == 'approved'
+
+
+def test_no_release_task_when_not_due(app, team, conn, sup):
+    http = http_for(app, sup)
+    internal = FEATURE_LOG.replace('### Added', '### Internal')
+    for reader in (release_reader(autonomy='manual'), release_reader(enabled=False),
+                   release_reader(release={'auto': False}), release_reader(changelog=internal)):
+        assert sup_mod.release_step('alpha', http, reader, 'origin/main') == []
+    assert release_tasks(conn, team) == []
+
+
+def test_the_daily_window_counts_from_the_last_merged_release(app, team, conn, sup):
+    import datetime
+    http = http_for(app, sup)
+    [out] = sup_mod.release_step('alpha', http, release_reader(), 'origin/main')
+    row = tasks.get(conn, team['alpha']['id'], out['task'])
+    conn.execute("UPDATE project_task SET status = 'done', merged_at = ? WHERE id = ?", ('2026-12-01T10:00:00Z', row['id']))
+    conn.commit()
+    soon = datetime.datetime(2026, 12, 1, 20, tzinfo=datetime.timezone.utc)
+    later = datetime.datetime(2026, 12, 2, 11, tzinfo=datetime.timezone.utc)
+    assert sup_mod.release_step('alpha', http, release_reader(), 'origin/main', soon) == []
+    [again] = sup_mod.release_step('alpha', http, release_reader(), 'origin/main', later)
+    assert again['task'] and again['task'] != out['task']
+    short = release_reader(release={'every_hours': 2})
+    conn.execute("UPDATE project_task SET status = 'done', merged_at = ? WHERE number = ?", ('2026-12-01T10:00:00Z', again['task']))
+    conn.commit()
+    assert sup_mod.release_step('alpha', http, short, 'origin/main', soon)[0]['task']
+
+
+def test_the_version_comes_from_the_base_files_when_there_is_no_heading(app, team, conn, sup):
+    http = http_for(app, sup)
+    [out] = sup_mod.release_step('alpha', http, release_reader(package='0.1.0'), 'origin/main')
+    assert out['version'] == '0.2.0'
+    assert sup_mod.release_item_id([{'items': '- [ ] **R4 x.**'}, {'items': '**R2 y.**'}]) == 'R5'

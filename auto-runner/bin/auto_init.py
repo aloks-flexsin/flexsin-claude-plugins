@@ -54,6 +54,7 @@ def _load(name, file):
 
 
 autocfg = _load('autorunner_cfg', 'autocfg.py')
+autochange = _load('autorunner_change', 'autochange.py')
 autosafe = _load('autorunner_safe', 'autosafe.py')
 autocentral = _load('autorunner_central', 'autocentral.py')
 
@@ -127,6 +128,102 @@ CI_SETUP = {
     'go test ./...': '      - uses: actions/setup-go@v5\n        with:\n          go-version: stable\n',
     'cargo test': '',
 }
+
+
+RELEASE_WF = Path('.github') / 'workflows' / 'release.yml'
+VERSION_WF = Path('.github') / 'workflows' / 'version.yml'
+VERSION_SCRIPT = Path('.github') / 'scripts' / 'version_check.py'
+VERSION_TEMPLATE = HERE.parent / 'templates' / 'version_check.py'
+
+
+def release_workflow(base, files, changelog_file, tag_format):
+    """The project's `release` workflow (central task #33): on a push to `base` that changes a version file or the
+    changelog, tag the version (`tag_format`) and publish a GitHub release with its changelog section, once. The version
+    comes from the first of `files` that holds one, else the changelog's newest `## [x.y.z]` heading. Tags only."""
+    paths = [*files, changelog_file]
+    lines = [
+        'name: release', '',
+        '# Added by /auto-runner:init (central task #33): when a release reaches the base branch, tag it and publish a',
+        '# GitHub release with that version\'s changelog section. It only creates the tag and the release, never a commit.',
+        'on:', '  push:', f'    branches: [{base}]', '    paths:', *[f'      - {json.dumps(p)}' for p in paths], '',
+        'permissions:', '  contents: write', '',
+        'concurrency:', '  group: release', '  cancel-in-progress: false', '',
+        'jobs:', '  release:', '    runs-on: ubuntu-latest', '    steps:',
+        '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0',
+        '      - name: Tag and publish the new version', '        env:', '          GH_TOKEN: ${{ github.token }}',
+        '        run: |',
+        "          python3 - > version.txt <<'PY'",
+        '          import json, pathlib, re',
+        f'          files = {json.dumps(list(files))}',
+        f'          changelog = {json.dumps(changelog_file)}',
+        '          def found(rel, text):',
+        "              if rel.endswith('.json'):",
+        "                  m = re.search(r'\"version\"\\s*:\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"', text)",
+        "              elif rel.endswith('.toml'):",
+        "                  m = re.search(r'^version\\s*=\\s*\"v?(\\d+\\.\\d+\\.\\d+)\"', text, re.M)",
+        '              else:',
+        "                  m = re.fullmatch(r'\\s*v?(\\d+\\.\\d+\\.\\d+)\\s*', text)",
+        '              return m.group(1) if m else None',
+        '          for rel in files:',
+        '              p = pathlib.Path(rel)',
+        '              v = found(rel, p.read_text()) if p.is_file() else None',
+        '              if v:',
+        '                  print(v); break',
+        '          else:',
+        "              text = pathlib.Path(changelog).read_text() if pathlib.Path(changelog).is_file() else ''",
+        "              heads = re.findall(r'^## \\[v?(\\d+)\\.(\\d+)\\.(\\d+)\\]', text, re.M)",
+        "              print('.'.join(map(str, max(tuple(map(int, h)) for h in heads))) if heads else '')",
+        '          PY',
+        '          version=$(cat version.txt)',
+        '          if [ -z "$version" ]; then echo "no version found: nothing to tag"; exit 0; fi',
+        f'          tag="{tag_format.replace("{version}", "${version}")}"',
+        '          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then echo "${tag} already exists"; exit 0; fi',
+        f"          awk -v v=\"$version\" '$0 ~ \"^## \\\\[v?\" v \"\\\\]\" {{on=1; next}} on && /^## \\[/ {{exit}} on {{print}}' {json.dumps(changelog_file)} > notes.md",
+        '          gh release create "${tag}" --target "${GITHUB_SHA}" --title "${tag}" --notes-file notes.md',
+    ]
+    return '\n'.join(lines) + '\n'
+
+
+def version_workflow(base):
+    """The project's `version` workflow (central task #33): run `.github/scripts/version_check.py` on every pull request
+    into `base`, with `--no-changelog` when the pull request carries that label."""
+    return '\n'.join([
+        'name: version', '',
+        '# Added by /auto-runner:init (central task #33): the version files and the changelog agree, every change adds a',
+        '# changelog line (label the pull request no-changelog to skip), and the version never goes back.',
+        'on:', '  pull_request:', f'    branches: [{base}]', '    types: [opened, synchronize, reopened, labeled, unlabeled]', '',
+        'permissions:', '  contents: read', '',
+        'jobs:', '  version:', '    runs-on: ubuntu-latest', '    steps:',
+        '      - uses: actions/checkout@v4', '        with:', '          fetch-depth: 0',
+        '      - uses: actions/setup-python@v5', '        with:', "          python-version: '3.12'",
+        '      - name: Check the version and the changelog', '        env:',
+        "          NO_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}",
+        '        run: |',
+        '          if [ "$NO_CHANGELOG" = "true" ]; then flag=--no-changelog; else flag=; fi',
+        '          python .github/scripts/version_check.py --base "origin/${{ github.base_ref }}" $flag',
+    ]) + '\n'
+
+
+def release_files(project, base, new_cfg):
+    """-> [(path, text)] init proposes so the project releases and tags itself (central task #33): the `release`
+    workflow, and the `version` workflow with its script. Only when the changelog is on (in the new or existing
+    `.claude/auto.json`), and never over a file that exists."""
+    cfg = new_cfg if new_cfg is not None else _raw_config(project)
+    changelog = cfg.get('changelog') if isinstance(cfg.get('changelog'), dict) else {}
+    if not changelog.get('enabled') or not base:
+        return []
+    rel = cfg.get('release') if isinstance(cfg.get('release'), dict) else {}
+    configured = [f for f in rel.get('version_files') or [] if isinstance(f, str)]
+    files = autochange.version_files(project, configured)
+    out = []
+    if not (project / RELEASE_WF).exists():
+        out.append((RELEASE_WF, release_workflow(base, files, changelog.get('file') or 'CHANGELOG.md',
+                                                 rel.get('tag_format') or 'v{version}')))
+    if not (project / VERSION_WF).exists():
+        out.append((VERSION_WF, version_workflow(base)))
+        if not (project / VERSION_SCRIPT).exists():
+            out.append((VERSION_SCRIPT, VERSION_TEMPLATE.read_text(encoding='utf-8')))
+    return out
 
 
 def has_ci(project):
@@ -384,7 +481,8 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
             'central_add': central_add if new_cfg is None else None, 'central_notes': central_notes,
             'central_problems': central_problems, 'central_steps': central_steps,
             'routing_file': routing_file, 'routing_how': routing_how,
-            'ci_path': project / CI_PATH if ci_text else None, 'ci_text': ci_text}
+            'ci_path': project / CI_PATH if ci_text else None, 'ci_text': ci_text,
+            'release_files': [] if problems else release_files(project, base, new_cfg)}
 
 
 def describe(plan):
@@ -414,6 +512,9 @@ def describe(plan):
     elif plan.get('routing_how') == 'with-rules':
         lines.append('AUTO_RULES.md: with --with-rules, includes the section "Work goes through the auto-runner" (names '
                      '`autotasks.py propose`); without it no routing rule is written (there is no CLAUDE.md)')
+    for rel, _text in plan.get('release_files') or []:
+        lines.append(f'{rel.as_posix()}: create (central task #33: the project tags its releases and checks its version '
+                     'on every pull request)')
     if plan.get('ci_path'):
         lines.append(f'{CI_PATH.as_posix()}: create (runs `{plan["test_cmd"]}` on every pull request; the Supervisor '
                      'merges only when checks pass)')
@@ -489,6 +590,9 @@ def apply(plan, with_rules=False):
         create(plan['queue_path'], QUEUE_TEMPLATE)
     if plan.get('ci_path') and not plan['ci_path'].exists():
         create(plan['ci_path'], plan['ci_text'])
+    for rel, text in plan.get('release_files') or []:
+        if not (project / rel).exists():
+            create(project / rel, text)
     if plan['gitignore_add']:
         gi = project / '.gitignore'
         text = gi.read_text(encoding='utf-8') if gi.exists() else ''

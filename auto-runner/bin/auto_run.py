@@ -505,6 +505,29 @@ def take_over_branch(project, wt, cfg, request_dir, base):
     return branch
 
 
+def release_item(wt, wq, cfg, item):
+    """Work a `*Release:* next` item without an agent (central task #33): `autochange.release(..., apply=True)` in the
+    worktree, then one commit `Release <version>` holding exactly the files it changed (the changelog and the version
+    files; never anything under `.auto/`) with the commit trailer and the `Auto-Runner-Done` trailer. With nothing
+    releasable it changes no file. Either way the item is ticked in the worktree queue (outside any commit).
+    -> {'version', 'commit', 'applied'}."""
+    rel = autocfg.release(cfg)
+    res = autochange.release(wt, autocfg.changelog(cfg)['file'], configured_files=rel['version_files'],
+                             tag_format=rel['tag_format'], apply=True)
+    out = {'version': res['version'], 'commit': None, 'applied': list(res.get('applied') or [])}
+    if res['version'] and out['applied']:
+        head = git(wt, 'rev-parse', 'HEAD')
+        git(wt, 'add', '--', *out['applied'])
+        msg = f'Release {res["version"]}' + (f'\n\n{cfg["commit_trailer"]}' if cfg.get('commit_trailer') else '')
+        git(wt, 'commit', '-q', '--no-verify', '-m', msg)
+        out['commit'] = (mark_item_done(wt, item, head) or git(wt, 'rev-parse', 'HEAD'))[:10]
+    else:
+        out['version'] = None
+    text = wq.read_text(encoding='utf-8')
+    wq.write_text(text.replace(f'- [ ] **{item} ', f'- [x] **{item} ', 1), encoding='utf-8')
+    return out
+
+
 def mark_item_done(wt, item, since):
     """Record on the branch that `item` is done: a `Auto-Runner-Done: <item>` trailer on its last commit (amended before
     it is pushed). The queue may be untracked, so this is how a runner that takes the branch over knows which items
@@ -1490,6 +1513,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
     published = None
     pushed_at = [None]                      # the commit the last checkpoint push sent
     final_publish = False                   # the end-of-run publish ran (else the finally block publishes a draft)
+    released_nothing = False                # a `*Release:* next` item found nothing to release (task #33)
     task_items = None                       # the item IDs of the run's central task (run_scope), or None: every item
     last_suite = ''
     statuses = {}
@@ -1807,6 +1831,18 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 ledger.emit('blocker', item, {'action': 'resumed', 'id': bid})
             if resumed:
                 autoblock.write_view(auto)
+            block = next((b for i2, _c, b in queue.parse_items(qtext) if i2 == item), '')
+            if queue.parse_release(block):
+                made = release_item(wt, wq, cfg, item)
+                if made['version']:
+                    say(f'item {item}: released {made["version"]} in {made["commit"]} ({", ".join(made["applied"])})')
+                    set_state(item, 'done', made['commit'])
+                else:
+                    say(f'item {item}: no release needed (nothing releasable under Unreleased)')
+                    set_state(item, 'done', 'no release needed')
+                    released_nothing = True
+                sync_back(wq, pq, statuses)
+                continue
             notes = []
             restored = restore_handover(wt, cfg, item)
             if restored:
@@ -2107,12 +2143,17 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
         else:
             reason = 'max_iterations'
         exit_code = 0
+        subjects = git(wt, 'log', '--format=%s', f'{start}..HEAD', check=False).splitlines()
+        nothing_made = released_nothing and all(sub.startswith('Queue: ') for sub in subjects)
+        if nothing_made:                           # only the runner's own queue commit: nothing to push or open (task #33)
+            reason = 'no release needed'
         report_waiting()
         wq_now = wt / queue_rel
         still_open = wq_now.exists() and open_in(wq_now.read_text(encoding='utf-8'), task_items) > 0
         final_publish = True
-        published = publish(project, wt, cfg, base, branch, pr_runner, start, name, handed, draft=still_open,
-                            suite=autobrowser.redact(last_suite, generated()) if last_suite else None)
+        published = None if nothing_made else publish(project, wt, cfg, base, branch, pr_runner, start, name, handed,
+                                                      draft=still_open,
+                                                      suite=autobrowser.redact(last_suite, generated()) if last_suite else None)
         if published is not None:
             published = autobrowser.redact_obj(published, generated())
             ledger.emit('publish', detail=published)

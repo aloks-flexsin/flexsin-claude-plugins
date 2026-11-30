@@ -191,10 +191,12 @@
     },
     "release": {
       "type": "object", "additionalProperties": false,
-      "description": "Releases (decision record 0012, Phase 5). version_files: files that hold the project's version besides the ones found by themselves (package.json, pyproject.toml, .claude-plugin/plugin.json, VERSION); a .json file's top-level \"version\", a .toml file's version = \"...\", any other file's whole text. tag_format: the tag for a release, {version} replaced (default v{version}).",
+      "description": "Releases (decision record 0012, Phase 5). version_files: files that hold the project's version besides the ones found by themselves (package.json, pyproject.toml, .claude-plugin/plugin.json, VERSION); a .json file's top-level \"version\", a .toml file's version = \"...\", any other file's whole text. tag_format: the tag for a release, {version} replaced (default v{version}). auto (default true): in auto mode the Supervisor adds a release task when the Unreleased entries call for one (central task #33). every_hours (default 24): at most one such release per this many hours, counted from the last merged release.",
       "properties": {
         "version_files": {"$ref": "#/$defs/texts"},
-        "tag_format": {"$ref": "#/$defs/text"}
+        "tag_format": {"$ref": "#/$defs/text"},
+        "auto": {"$ref": "#/$defs/flag"},
+        "every_hours": {"$ref": "#/$defs/count"}
       }
     },
     "deploy": {
