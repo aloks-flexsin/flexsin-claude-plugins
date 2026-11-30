@@ -419,7 +419,7 @@ such as `₹` never breaks a run on Windows.
 | File | What it does |
 |---|---|
 | `bin/auto_run.py` | The runner (worktree, one ready item per iteration, independent test run, lock, STOP, events, blockers, delivery, `push_branch` before each item and `publish` of its own branch or a taken-over task branch at the end, draft when items stay open; `set_aside`/`restore_handover` wip commits; `mark_item_done`/`items_done_on_branch` trailers; `take_over_branch`). |
-| `bin/queue.py`, `bin/autocfg.py`, `bin/autosafe.py` | Queue grammar and readiness (`*Depends on:*`, `*Slice:*`), config loader (v1 keys + v2 sections, `principles()`), safety preflight; `autosafe.utf8_console()` makes stdout/stderr write UTF-8 (undecodable characters replaced, streams without `reconfigure` skipped, never raises). Every command in `bin/` calls it first in its `__main__` block (`queue.py` does the same inline, as it must not import from its own folder), so every command writes UTF-8 to its console. |
+| `bin/queue.py`, `bin/autocfg.py`, `bin/autosafe.py` | Queue grammar and readiness (`*Depends on:*`, `*Slice:*`), item letters (T-36, Y8: `next_letter` gives the first free letter A-Z, then AA, AB, ...; `reletter` moves a request's IDs and every reference to them, as whole words; `assign_letter` re-letters a request whose letter is taken), config loader (v1 keys + v2 sections, `principles()`), safety preflight; `autosafe.utf8_console()` makes stdout/stderr write UTF-8 (undecodable characters replaced, streams without `reconfigure` skipped, never raises). Every command in `bin/` calls it first in its `__main__` block (`queue.py` does the same inline, as it must not import from its own folder), so every command writes UTF-8 to its console. |
 | `bin/autoevents.py` | Append-only `.auto/events.jsonl`, schema `event.v1` (`RUN_TYPES` such as `publish` carry no item; `friction` may or may not; `friction_detail`, `friction_subject`, `signature`). |
 | `bin/autoblock.py` | `blocker.v1` / `decision.v1`, lifecycle state machine, local store; `list [--state S]`, `answer ID --option/--text`, `view`. |
 | `bin/autodeliver.py` | `Transport` interface, `LocalTransport`, `HttpTransport` (central service; `project_info()` reads `GET /api/v1/project`), event push to central, inbox writer, resume packets; `resume ID` rebuilds a packet. |
@@ -585,6 +585,21 @@ only on executable held-out checks; the runner's own approval never counts; a sc
 E0: it proves the wiring, not delivery quality. Real baselines are manual (`eval/BASELINE.md`, results format `baseline.v1`), record model versions
 and variance, and no target scores are set before a baseline exists. The briefs have no executable checks yet, and two need a seed codebase the
 harness cannot copy.
+
+## Item letters (T-36, Y8; tested with fakes)
+The planner picks a letter for a task's items, but the tooling makes it the final one. When a request is queued
+(`run --enqueue`, `apply_pending`) and its letter is already used by the queue or by another waiting request, the
+request moves to the next free letter: A-Z, then AA, AB, and so on. `items.md`, `journeys.md` and `plan.md` move with
+it, as do the references to its item IDs in their text (whole words only, so `T3`, `B12x` and `AB1` are untouched). The
+run says so, for example "renamed to C (A1 -> C1, A2 -> C2)". The headless planner does the same against its checkout's
+queue before it posts a plan, so a central task's page lists the same IDs the runner builds.
+- **Never re-lettered:**
+  - a request that is already queued as it is (it resumes);
+  - a request that shares an item with the queue (same ID and title): a changed or partial copy of queued work is
+    refused, as before;
+  - a request that mixes letters (its own check refuses it).
+- **Known limit:** when a central task's request is re-lettered at build time anyway (another computer's queue used the
+  letter), its page keeps the IDs the plan was posted with, so per-item progress there shows the old IDs.
 
 ## Live progress of a central task (task #37; tested with a fake CLI and the real central app, not with the real CLI)
 While a run works on a central task, the runner sends the task's latest step with the task heartbeat, and the task

@@ -17,6 +17,7 @@ All notable changes to this project are written here (Keep a Changelog).
   clients, managers can share a task's Client view by a revocable link, and each project has a Report page (tasks per
   week, cycle time and its phases, cost by size, rework rate, blocker answer time). Needs `python -m central init-db`.
   Unverified against the live service.
+- The tooling now gives each task's items a free letter: when a planned task's letter is already used by the queue or another waiting task, its items (and every reference to them) move to the next free one (A-Z, then AA, AB, ...), so two tasks never share a letter. _(Y8 The tooling assigns item letters; acceptance: `python -m pytest -q tests/auto_runner/test_item_letters.py tests/auto_runner/test_runner.py tests/auto_runner/test_run_scope.py tests/auto_runner/test_docs_check.py` passes; tests: pass)_
 
 ### Fixed
 - Branch names and task request names now end on a whole word instead of being cut in the middle of one. _(Y7 Slugs end on a whole word; commit b9ba096ddf; acceptance: `python -m pytest -q tests/auto_runner/test_slugs.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests that "PR description rules fro autorunner" and "Supervisor P0 – P1 (decision record 0010)" give slugs and branch names that end on a whole word; tests: pass)_

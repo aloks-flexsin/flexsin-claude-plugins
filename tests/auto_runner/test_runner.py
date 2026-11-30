@@ -218,7 +218,7 @@ def test_enqueue_adds_between_iterations_and_rejects_bad_requests(project):
     (bad / 'items.md').write_text('- [ ] **A1 Duplicate.** short\n', encoding='utf-8')
     assert ar.run(project, max_iterations=1, claude=fake_agent(), enqueue='more', allow_dirty=True) == 0
     pq = (project / '.auto' / 'queue.md').read_text(encoding='utf-8')
-    assert '**A3' in pq
+    assert '**B3 Third thing.**' in pq                 # the queue already uses A: the tooling gave it the next free letter
     assert list((project / '.auto' / 'applied').iterdir()) and not good.exists()
     # the bad request is only judged when it is applied, and is then set aside
     assert list((project / '.auto' / 'rejected').iterdir())

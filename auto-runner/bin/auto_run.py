@@ -605,10 +605,45 @@ def pending_requests(project):
     return sorted((p for p in pending.iterdir() if p.is_dir()), key=_request_order) if pending.exists() else []
 
 
-def request_errors(d, qtext, cfg):
-    """-> (items text, errors) for one pending request folder, checked against the queue text `qtext`."""
-    items = d / 'items.md'
-    itext = items.read_text(encoding='utf-8') if items.exists() else ''
+def _read(path):
+    return path.read_text(encoding='utf-8') if path.exists() else ''
+
+
+def relettered_request(project, d, qtext):
+    """-> (items text, old letter, new letter, ids) of request folder `d` as it would be queued (T-36, Y8): re-lettered
+    when its letter is taken by the queue `qtext` or another waiting request; unchanged (new None) when it is free, or
+    when the request is already queued as it is (it resumes). Writes nothing."""
+    itext = _read(d / 'items.md')
+    if already_queued(qtext, itext) or overlaps_queue(qtext, itext):
+        return itext, None, None, request_ids(itext)
+    others = [qtext] + [_read(o / 'items.md') for o in pending_requests(project) if o != d]
+    return queue.assign_letter(itext, others)
+
+
+def reletter_request(project, d, qtext):
+    """Give request folder `d` a free letter when its own is taken (T-36, Y8): rewrite its items.md, journeys.md and
+    plan.md (every reference to its item IDs, as whole words) and say so -> the new letter, or None."""
+    itext, old, new, ids = relettered_request(project, d, qtext)
+    if not new:
+        return None
+    (d / 'items.md').write_text(itext, encoding='utf-8')
+    for name in ('journeys.md', 'plan.md'):
+        f = d / name
+        if f.exists():
+            f.write_text(queue.reletter(f.read_text(encoding='utf-8'), new, ids), encoding='utf-8')
+    say(f"request '{d.name}': its items used the letter {old}, which the queue or another waiting request already uses; "
+        f"renamed to {new} ({', '.join(f'{i} -> {new}{i[len(old):]}' for i in ids)})")
+    return new
+
+
+def request_errors(d, qtext, cfg, project=None):
+    """-> (items text, errors) for one pending request folder, checked against the queue text `qtext` (as it would be
+    queued: with its letter re-lettered when taken, `relettered_request`, when `project` is given)."""
+    if project is not None:
+        itext = relettered_request(project, d, qtext)[0]
+    else:
+        items = d / 'items.md'
+        itext = items.read_text(encoding='utf-8') if items.exists() else ''
     _, errors = queue.validate(qtext, itext, require_kind=autocfg.changelog(cfg)['enabled'],
                                require_slice=autocfg.principles(cfg)['require_slices'])
     if not errors:
@@ -634,10 +669,24 @@ def already_queued(qtext, itext):
     return bool(asked) and all(have.get(i) == item_text(b) for i, _, b in asked)
 
 
+TITLE = re.compile(r'^- \[[ xX]\] \*\*[A-Z]{1,3}\d+\s*(.*?)\*\*')
+
+
+def overlaps_queue(qtext, itext):
+    """True when an item of request `itext` is already in the queue under the same ID and with the same title: the
+    request is (a changed or partial copy of) queued work, so it is refused as before, never re-lettered into a second
+    copy (T-36, Y8)."""
+    def title(block):
+        m = TITLE.match(block.lstrip())
+        return m.group(1).strip() if m else None
+    have = {i: title(b) for i, _, b in queue.parse_items(qtext)}
+    return any(i in have and have[i] is not None and have[i] == title(b) for i, _, b in queue.parse_items(itext))
+
+
 def first_valid_request(project, cfg, qtext):
     """-> (slug, items text) of the oldest pending request that passes its check, or (None, '')."""
     for d in pending_requests(project):
-        itext, errors = request_errors(d, qtext, cfg)
+        itext, errors = request_errors(d, qtext, cfg, project)
         if not errors:
             return d.name, itext
     return None, ''
@@ -1258,6 +1307,7 @@ def apply_pending(project, wt, cfg, queue_rel, limit=None):
             break
         items = d / 'items.md'
         qtext = wq.read_text(encoding='utf-8')
+        reletter_request(project, d, qtext)                       # the tooling makes the letter the final one (Y8)
         itext = items.read_text(encoding='utf-8') if items.exists() else ''
         _, errors = queue.validate(qtext, itext, require_kind=autocfg.changelog(cfg)['enabled'],
                                    require_slice=autocfg.principles(cfg)['require_slices'])
@@ -1535,12 +1585,14 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 shutil.rmtree(req.parent)
             enqueue = ''
     if enqueue:
-        _, errors = queue.validate(qsrc.read_text(encoding='utf-8'), req.read_text(encoding='utf-8'),
-                                   require_kind=autocfg.changelog(cfg)['enabled'],
+        qnow = _read(qsrc)
+        if not dry_run:
+            reletter_request(project, req.parent, qnow)           # the tooling makes the letter the final one (Y8)
+        inow = relettered_request(project, req.parent, qnow)[0]
+        _, errors = queue.validate(qnow, inow, require_kind=autocfg.changelog(cfg)['enabled'],
                                    require_slice=autocfg.principles(cfg)['require_slices'])
         jfile = req.parent / 'journeys.md'
-        errors += request_journeys(req.read_text(encoding='utf-8'),
-                                   jfile.read_text(encoding='utf-8') if jfile.exists() else '')[2]
+        errors += request_journeys(inow, jfile.read_text(encoding='utf-8') if jfile.exists() else '')[2]
         if errors:
             say('Not added:\n- ' + '\n- '.join(errors))
             return 1

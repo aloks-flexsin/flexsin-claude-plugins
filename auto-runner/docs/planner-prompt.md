@@ -58,7 +58,9 @@ The items exactly as they will go into the queue file:
   items of slice 1 come before slice 2's. The last item of each slice makes it usable, and its *Acceptance:* line proves
   a behaviour a user can see.
 - When the changelog is on, each item has an indented `*Kind:*` line: `feature`, `fix`, `breaking` or `internal`.
-- IDs: one new letter for the whole task plus the next free number not used in the queue file or by a waiting request.
+- IDs: one letter for the whole task plus a number (A1, A2, ...). Pick a letter that looks free; the tooling makes it the final
+  one (it moves the items, and every reference to them, to the next free letter when the queue or a waiting request already
+  uses yours), so never reuse a letter on purpose to group work.
 - Only work an unattended run can finish: no secrets, no live services, no real customer data, no open product decision.
 - New behaviour gets tests. End the last item with docs updates.
 
