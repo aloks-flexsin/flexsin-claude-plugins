@@ -15,6 +15,7 @@
   </div>
   <div class="head-actions">
     {{ ui.status("task", task.status) }}
+    {{ ui.estimate(estimate) }}
     {% if can_close %}
     <details class="pop" id="close">
       <summary class="btn">Close task…</summary>
@@ -38,6 +39,7 @@
   <li class="{{ 'done' if step is not none and loop.index0 < step else ('current' if loop.index0 == step else '') }}"{% if loop.index0 == step %} aria-current="step"{% endif %}><span class="step-dot" aria-hidden="true"></span>{{ label }}</li>
   {% endfor %}
 </ol>
+{% if cost %}<p class="muted cost-line" data-cost>What it cost: {{ cost.text }}{% if cost.similar %}<br>{{ cost.similar }}{% endif %}</p>{% endif %}
 {% endif %}
 
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}

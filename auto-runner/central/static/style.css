@@ -556,3 +556,7 @@ aside.stack .block-head .muted{font-size:13px}
 .phase-steps li.done{background:var(--ok-soft,#ebfbee);color:var(--okc,#146c3a)}
 .phase-steps li.current{background:var(--info-soft);color:var(--info);font-weight:600}
 .live-now{font-size:14px;overflow-wrap:anywhere}
+
+/* Claude usage on runner rows (central task #34): amber at the stop threshold, red when full or limited. */
+.usage-warn{color:var(--warn);font-weight:600}
+.usage-full{color:var(--danger);font-weight:600}

@@ -290,6 +290,29 @@ may not stick over plain http. The API endpoints do not use the cookie.
   **Rollback:** deploy the previous code; the unused nullable columns are harmless and may stay (to remove them:
   `ALTER TABLE project_task DROP COLUMN priority`, and the same for `depends_on` and `rank`).
 
+### What a task cost and when it will be picked (central task #34)
+
+- **Facts:** a plan post and a report may carry `facts`, an object of at most 64 KB (else 400 and nothing stored).
+  They are merged into `project_task.facts` (JSON; init-db adds the column): `cost_usd`, `duration_s`, `attempts` and
+  `window_points` add up across posts and reports, `runs` counts them, other keys are replaced by the newest. A plan
+  post also stores `size`: S for 1-2 queue items, M for 3-5, L for 6 or more. `GET /api/v1/tasks/<N>` shows `facts`.
+  The task page shows "What it cost: $1.20 · 14 min · 6 points of the 5-hour window · 2 attempts · size M" and
+  "Similar tasks (size M) took ~X min and ~Y% of a 5-hour window": the medians over the project's other done tasks of
+  the same size ("Not enough done tasks of size M yet to compare" under three).
+- **Headroom:** `POST /api/v1/tasks/next` with `"plans_only": true` takes only a task to plan (changes requested,
+  planning, open), for a runner keeping headroom for its person's own Claude use.
+- **Pick-time estimates** (`picktime.py`): `tasks.candidates(db, project, account, runner, moment)` is the read-only
+  order and skip rules of `take_next` (which now claims the first of them it can). `picktime.labels(db, project,
+  moment)` walks each person's candidates on their watching runner with the earliest estimate: "Next" (an idle
+  runner), "after #N (~M min)" (M = the person's median task time over their last 10 done tasks with a recorded
+  duration, else 30 min, per task ahead; a runner building #N puts #N ahead), "after HH:MM (usage limit)" (while
+  `limited_until` is ahead), "after Day HH:MM (weekly limit)" (a stored weekly utilization of 1); with no watching
+  runner, "paused", "runner silent" or "no runner watching". A pool task goes to the watching runner with the earliest
+  estimate, after that runner's own tasks, in take_next's order; a task waiting on an unfinished task or held by a live
+  claim gets none. Every label starts with "Estimate: ". The board (cards and list) computes them once per page, and a
+  waiting task's page shows its label under the status. They are estimates from the last beats only: a runner that
+  stops, a task added ahead or a priority change moves them. Unverified on the live service.
+
 ## Task screenshots (`attachments.py`)
 
 - Images attached to a task, stored in the database (table `task_attachment`, data as `BYTEA`; init-db adds the table to
@@ -345,6 +368,15 @@ may not stick over plain http. The API endpoints do not use the cookie.
   `supervisor.runner.pause`, `.resume` or `.wake` audit row. The board and Runs pages show **"Paused by the
   Supervisor"** for a supervisor pause; what people do (Pause, Resume, Stop) is unchanged, and a person may resume the
   supervisor's pause. Unverified on the live service.
+- **Claude usage on the beat** (central task #34): a beat may also carry `usage` (`{window: {"utilization": 0..1,
+  "resets_at": epoch}}`, at most 8 windows), `usage_at` (an ISO time), `limited_until` (an epoch while a usage limit
+  holds, or null) and `stop_at_percent` (1 to 100, or null); anything else answers 400 and stores nothing. A beat without
+  those keys (an older plugin) leaves the stored values as they are. They are kept on the runner row (columns `usage`,
+  `usage_at`, `limited_until`, `stop_at_percent`; init-db adds them) and the API's runner shows them. The runner lists
+  (Runners panel, Runs, My work) show "5-hour 72% (resets 15:40) · weekly 41% (resets Mon 09:00)" with "as of ... ago"
+  (the times in the viewer's zone: `<time data-clock>` in `app.js`), amber (`usage-warn`) at or above the runner's
+  `stop_at_percent` (else 90), red (`usage-full`) at 100% or while limited, and "Paused: usage limit, resumes 15:40"
+  while `limited_until` is ahead (`runners.usage_view`). Unverified on the live service.
 - A runner whose last beat is 2 hours old or more is **silent** (`silent: true`); its next beat brings it back.
 - Audit: `runner.start` (first beat of a label) and `runner.back` (a beat after silence); ordinary beats are not audited.
 - Table `runner` (init-db adds it to an existing database). The task API is unchanged. Unverified on the live service.

@@ -79,6 +79,18 @@
   var loaded = Date.now();
   setInterval(tick, 15000);
 
+  /* Clock times: <time data-clock="time|day" datetime="..."> shows "15:40" or "Mon 09:00" in the viewer's time zone. */
+  function clocks() {
+    document.querySelectorAll("time[data-clock]").forEach(function (el) {
+      var d = new Date(el.getAttribute("datetime"));
+      if (isNaN(d)) return;
+      var opts = {hour: "2-digit", minute: "2-digit", hour12: false};
+      if (el.getAttribute("data-clock") === "day") opts.weekday = "short";
+      el.textContent = d.toLocaleString(undefined, opts);
+    });
+  }
+  clocks();
+
   /* Auto-save: a <select data-autosave> posts its form when changed; its Save button is only for pages without JS. */
   document.documentElement.classList.add("js");
   document.querySelectorAll("select[data-autosave]").forEach(function (sel) {

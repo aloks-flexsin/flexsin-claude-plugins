@@ -1627,6 +1627,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
     # the run id is unique across people and machines (two runners may start in the same minute); logs keep the stamp
     run_id = f'{stamp}-{uuid.uuid4().hex[:6]}'
     ledger = autoevents.Ledger(auto, run_id, slug, redact=lambda d: autobrowser.redact_obj(d, generated()))
+    runs_before = autotasks.runs_lines(auto)        # this run's lines come after these: what it cost (central task #34)
     user, account = autosafe.runner_identity()
     account_check = autosafe.account_check()
     if autosafe.account_check_line(account_check):
@@ -2341,8 +2342,10 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             wq_end = wt / queue_rel
             done = exit_code == 0 and wq_end.exists() and open_in(wq_end.read_text(encoding='utf-8'), task_items) == 0
             before = len(frictions)
+            mine = autotasks.runs_lines(auto)[len(runs_before):]
+            baseline = next((e for e in reversed(runs_before) if autotasks._five_hour(e)), None)
             line = autotasks.finish(pusher, auto, done, branch, (published or {}).get('pr_url'), reason,
-                                    on_error=central_error)
+                                    on_error=central_error, facts=autotasks.cost_facts(mine, baseline=baseline))
             if line:
                 say(line)
             if len(frictions) > before:               # a failed report: send its friction now, not at the next run

@@ -97,9 +97,13 @@ def runner_label(env=None):
     return autosafe.runner_name(env) or 'auto-runner'
 
 
-def take_next(project, env=None, send=None):
-    """Claim my next task -> the reply ({'task', 'claim', 'action'} or {'task': None}); the claim is saved."""
-    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks/next', {'runner': runner_label(env)})
+def take_next(project, env=None, send=None, plans_only=False):
+    """Claim my next task -> the reply ({'task', 'claim', 'action'} or {'task': None}); the claim is saved.
+    `plans_only` asks for a task to plan, never one to build (the headroom pause, central task #34)."""
+    body = {'runner': runner_label(env)}
+    if plans_only:
+        body['plans_only'] = True
+    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks/next', body)
     task = reply.get('task')
     if task:
         _save(_auto(project) / CLAIMS / f'{task["number"]}.json',
@@ -179,9 +183,11 @@ def fetch_attachments(project, number, env=None, send=None):
     return paths, problems
 
 
-def post_plan(project, number, plan_text, items_text, env=None, send=None):
-    return _call(transport(project, env, send), 'POST', f'/api/v1/tasks/{int(number)}/plan',
-                 {'claim': _claim(project, number), 'plan': plan_text, 'items': items_text})['task']
+def post_plan(project, number, plan_text, items_text, env=None, send=None, facts=None):
+    body = {'claim': _claim(project, number), 'plan': plan_text, 'items': items_text}
+    if facts:
+        body['facts'] = facts                       # what planning cost (central task #34)
+    return _call(transport(project, env, send), 'POST', f'/api/v1/tasks/{int(number)}/plan', body)['task']
 
 
 def brief(title):
@@ -375,17 +381,64 @@ def wait_note(t, request_dir, note, on_error=None):
         return False
 
 
-def finish(t, auto_dir, done, branch, pr_url, note, on_error=None):
+def _five_hour(entry):
+    usage = entry.get('plan_usage') if isinstance(entry, dict) else None
+    w = usage.get('five_hour') if isinstance(usage, dict) else None
+    u = w.get('utilization') if isinstance(w, dict) else None
+    return (float(u), w.get('resets_at')) if isinstance(u, (int, float)) and not isinstance(u, bool) else None
+
+
+def cost_facts(entries, attempts=None, baseline=None):
+    """What a run or a plan cost (central task #34) from its `.auto/runs.jsonl` lines (or the planner's calls, in the
+    same shape) -> {cost_usd, duration_s, attempts, window_points}. `window_points` is the 5-hour utilization of the last
+    line minus that of the first, in percentage points, floored at 0; the newest line before the run (`baseline`) is
+    the start instead when it is of the same 5-hour window. None when no line has usage."""
+    entries = [e for e in entries if isinstance(e, dict)]
+
+    def num(v):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+    fives = [f for f in map(_five_hour, entries) if f]
+    points = None
+    if fives:
+        start = fives[0]
+        before = _five_hour(baseline) if baseline else None
+        if before and before[1] == fives[0][1]:
+            start = before
+        points = round(max(0.0, (fives[-1][0] - start[0]) * 100), 1)
+    return {'cost_usd': round(sum(num(e.get('cost_usd')) for e in entries), 4),
+            'duration_s': round(sum(num(e.get('duration_s')) for e in entries), 1),
+            'attempts': len(entries) if attempts is None else attempts, 'window_points': points}
+
+
+def runs_lines(auto_dir):
+    """The parsed lines of `.auto/runs.jsonl` (unreadable lines skipped)."""
+    try:
+        text = (Path(auto_dir) / 'runs.jsonl').read_text(encoding='utf-8')
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            out.append(None)
+    return out
+
+
+def finish(t, auto_dir, done, branch, pr_url, note, on_error=None, facts=None):
     """Report the end of a run on the current task -> a line to say, or None. Done clears the current task.
-    `on_error(status, route)`, when given, is called when the report failed."""
+    `on_error(status, route)`, when given, is called when the report failed. `facts` (what the run cost, central task
+    #34) is sent with the report when given."""
     task = current(auto_dir)
     if task is None:
         return None
     path = f'/api/v1/tasks/{task["number"]}/report'
+    body = {'claim': task['claim'], 'result': 'done' if done else 'stopped', 'branch': branch, 'pr_url': pr_url,
+            'note': note}
+    if facts:
+        body['facts'] = facts
     try:
-        t.request('POST', path,
-                  {'claim': task['claim'], 'result': 'done' if done else 'stopped', 'branch': branch, 'pr_url': pr_url,
-                   'note': note})
+        t.request('POST', path, body)
     except (RuntimeError, ConnectionError) as e:        # TransportRefused / TransportUnavailable, whichever module copy
         _report(on_error, e, path)
         if getattr(e, 'status', None) == 409:
