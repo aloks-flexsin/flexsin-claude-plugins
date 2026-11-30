@@ -1618,13 +1618,14 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
         fresh = run_branch(name, branch_type(request_text), branch_brief(request), taken)
     else:
         fresh = run_branch(name, 'feat', f'queue-{stamp}', taken)
-    new_branch = False
+    new_branch, merged_old = False, None
     if wt.exists():
         current = git(wt, 'branch', '--show-current')
         own = int(git(wt, 'rev-list', '--count', f'{start}..HEAD') or 0)
         if own == 0:
             # merged into the base (or no work of its own): a new request gets a new branch from the latest base
             branch, new_branch = fresh, True
+            merged_old = current or None                    # dropped once the new branch is out (T-36, Y9)
             say(f'reusing worktree {wt}: {current or "HEAD"} has no work outside {start}, so ' +
                 (f'would start new branch {branch} from {start}' if dry_run else f'starting new branch {branch} from {start}'))
         else:
@@ -1812,6 +1813,11 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 git(wt, 'switch', '-q', '-c', branch, start)
             except RunnerError as e:
                 raise RunnerError(f'could not start {branch} in {wt}: {e}. Commit or remove the changes there, then run again.')
+            if merged_old and merged_old not in (branch, base):
+                # its work is in the base the worktree now starts from: drop the local branch (`-d` refuses an unmerged one)
+                git(wt, 'branch', '-d', merged_old, check=False)
+                if not git(wt, 'rev-parse', '--verify', '--quiet', f'refs/heads/{merged_old}', check=False):
+                    say(f'deleted the merged local branch {merged_old}')
         wq = wt / queue_rel
         if not wq.exists() and pq.exists():           # an untracked queue is not in the worktree
             wq.parent.mkdir(parents=True, exist_ok=True)

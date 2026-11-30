@@ -323,6 +323,7 @@ def merge_record(number):
     evidence = body.get("evidence") if isinstance(body.get("evidence"), dict) else {}
     merge_sha = body.get("merge_sha") if isinstance(body.get("merge_sha"), str) else None
     method = body.get("method") if isinstance(body.get("method"), str) else None
+    branch = _branch_outcome(body.get("branch")) if phase == "done" else None
     if phase == "done":
         db.execute("UPDATE project_task SET merged_at = ? WHERE id = ?", (sessions.iso(moment), row["id"]))
         if tasks.mark_done(db, project, row, account["id"], moment):      # merged is done: the task leaves the pool
@@ -331,9 +332,21 @@ def merge_record(number):
         row = tasks.get(db, project["id"], number)
     audit.record(db, "supervisor.merge." + phase, sessions.iso(moment), account_id=account["id"], project_id=project["id"],
                  detail={**_as(account), "number": number, "sha": sha, "method": method, "reasons": reasons, "evidence": evidence,
-                         "merge_sha": merge_sha})
+                         "merge_sha": merge_sha, **({"branch": branch} if branch else {})})
     db.commit()
     return jsonify(task=tasks.public(row, moment), phase=phase, already=False)
+
+
+BRANCH_OUTCOMES = ("deleted", "gone", "kept", "failed")
+
+
+def _branch_outcome(value):
+    """What the merge step did with the merged PR's branch (T-36, Y9), as recorded: {branch, outcome, reason} with
+    short texts, or None when the pass sent nothing usable."""
+    if not isinstance(value, dict) or value.get("outcome") not in BRANCH_OUTCOMES:
+        return None
+    text = lambda v, n: v[:n] if isinstance(v, str) else ""                      # noqa: E731
+    return {"branch": text(value.get("branch"), 300), "outcome": value["outcome"], "reason": text(value.get("reason"), 300)}
 
 
 DEPLOY_PHASES = ("started", "done", "failed", "rolled_back")

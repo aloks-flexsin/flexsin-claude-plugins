@@ -267,7 +267,8 @@ may not stick over plain http. The API endpoints do not use the cookie.
   `{"phase": "decided" | "done" | "failed" | "refused", "sha": "...", "method": "...", "reasons": [...], "evidence": {...},
   "merge_sha": "..."}`. Supervisor role only (403 otherwise, 401 without a token). It merges nothing: the supervisor's pass
   calls the forge between `decided` and `done` / `failed`. Each call writes one `supervisor.merge.<phase>` audit row (detail:
-  number, sha, method, reasons, evidence, merge_sha); `done` also sets `project_task.merged_at` and makes the task
+  number, sha, method, reasons, evidence, merge_sha, and on `done` the merged branch's fate when the pass sends it:
+  `branch: {branch, outcome: deleted | gone | kept | failed, reason}`, T-36 Y9, unverified against the live service); `done` also sets `project_task.merged_at` and makes the task
   `done` (claim ended, drafted friction fixed, a `task.done` audit row with `via: merge`) unless it is already done or
   rejected. `sha` is required except for
   `refused`. `decided` for a merged task answers 409; `done` and `failed` need an earlier `decided` for the same SHA (else
