@@ -269,3 +269,34 @@ def test_supervise_pass_runs_the_supervisor_for_this_checkout(tmp_path, monkeypa
     monkeypatch.setattr(sup, 'resolve_settings', lambda env, repo_dir=None: ({'repo_dir': repo_dir}, []))
     assert aw.supervise_pass(tmp_path, {}) == (0, ['Supervisor: nothing to do'])
     assert seen['argv'] == [] and seen['settings'][0]['repo_dir'] == str(tmp_path)
+
+
+def test_a_posted_plan_is_supervised_at_once(watched, central, team, env):
+    """0.29.1: right after the watcher posts a plan it runs a Supervisor pass, so the plan is decided without waiting."""
+    from tests.auto_runner.test_central_tasks import add_task as _add3
+    from tests.auto_runner.test_autowatch import FakeClaude
+    _add3(central, team)
+    clock, sup = Clock(), FakeSupervisor()
+    runners = presence(central)
+    assert aw.watch(watched, FakeClaude(), env, runners.send, clock=clock.time, sleep=clock.sleep,
+                    supervise=lambda p: sup(p, clock), max_steps=1) == 0
+    assert len(sup.at) == 2                                   # one at the start, one as soon as the plan was posted
+    assert sup.at[1] - sup.at[0] < 900
+
+
+def test_supervise_pass_ignores_variables_that_point_at_another_project(tmp_path, monkeypatch):
+    sup = aw._load('autorunner_supervisor', 'autosupervisor.py')
+    seen = {}
+
+    def fake_resolve(env, repo_dir=None):
+        seen['env'] = dict(env)
+        return {'repo_dir': repo_dir}, []
+    monkeypatch.setattr(sup, 'resolve_settings', fake_resolve)
+    monkeypatch.setattr(sup, 'main', lambda argv, env, out=print, settings=None: seen.update(main_env=dict(env)) or 0)
+    env = {'AUTO_SUPERVISOR_PROJECT': 'erp', 'AUTO_SUPERVISOR_PROJECTS': 'erp=C:/erp', 'AUTO_SUPERVISOR_REPO': 'o/erp',
+           'AUTO_SUPERVISOR_REPO_DIR': 'C:/erp', 'AUTO_SUPERVISOR_URL': 'https://x', 'AUTO_SUPERVISOR_TOKEN': 'arp_other',
+           'AUTO_SUPERVISOR_BASE': 'origin/dev', 'AUTO_SUPERVISOR_GITHUB_TOKEN': 'gh', 'PATH': '/bin'}
+    aw.supervise_pass(tmp_path, env)
+    for found in (seen['env'], seen['main_env']):
+        assert not any(k in found for k in aw.FOREIGN_SUPERVISOR_VARS)
+        assert found['AUTO_SUPERVISOR_GITHUB_TOKEN'] == 'gh' and found['PATH'] == '/bin'
