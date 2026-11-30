@@ -271,7 +271,8 @@ def test_a_bad_file_with_a_good_one_keeps_the_task_and_the_good_file_and_names_t
 def test_the_refusal_note_cannot_be_forged_or_moved_to_another_task(team, conn):
     client = team['clients']['dev']
     location = add_with_files(client, (b'nope', 'bad.png')).headers['Location']
-    n, signed = int(location.split('?')[0].rsplit('/', 1)[1]), location.split('refused=', 1)[1]
+    n = int(location.split('?')[0].rsplit('/', 1)[1])
+    signed = location.split('refused=', 1)[1].split('&', 1)[0]  # a title note may follow as &warn=
     other = add(team)
     forged = client.get('/projects/alpha/tasks/%d?refused=%s' % (n, signed[:-3] + 'abc')).get_data(as_text=True)
     moved = client.get('/projects/alpha/tasks/%d?refused=%s' % (other, signed)).get_data(as_text=True)
