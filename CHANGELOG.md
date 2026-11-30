@@ -6,6 +6,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ### Added
 - You can now edit a task's title and description on its page (or through the API) after it has been added. _(Y1 Edit a task's title and description; commit 23e64e1850; acceptance: `python -m pytest -q tests/central/test_task_edit.py` passes (new file: the assignee edits title and description from the page and the API; a manager may; a viewer gets 404 on the page and another developer 403 on the API; the audit row and the activity sentence exist); tests: pass)_
+- A task can now be ended as "Done elsewhere" (with a link to the pull request) or as "Closed, not done" (with a reason), and each is counted correctly in the task lists, History and My work. _(Y2 Done elsewhere and Closed, not done; commit f30059718e; acceptance: `python -m pytest -q tests/central/test_task_close_states.py tests/central/test_tasks.py tests/central/test_tasks_board.py tests/central/test_my_work.py tests/central/test_friction_loop.py` passes, including new tests that Done elsewhere needs a PR link, Closed needs a reason, a plan reject is still `rejected`, and History and My work count each correctly; tests: pass)_
 
 ## [0.25.0] - 2026-11-30
 
