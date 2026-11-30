@@ -9,7 +9,7 @@
 {% set keep = {"slug": project.slug} %}{% if mine %}{% set _ = keep.update(mine="1") %}{% endif %}{% if q %}{% set _ = keep.update(q=q) %}{% endif %}
 {% macro card(t) %}
     <div class="board-card">
-      <span class="task-no">#{{ t.number }}</span>
+      <span class="task-no">T-{{ t.number }}</span>
       <a class="row-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">{{ t.title }}</a>
       <div class="row-sub">{{ ui.person(t.assignee_email) }}</div>
       {% if t.live %}<div class="row-sub muted">{{ ui.runner(t.claim_runner) }}</div>{% elif t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') %}<div class="row-sub warn-line">runner quiet, claim expired</div>{% endif %}
@@ -62,7 +62,7 @@
 <div class="list">
   {% for t in tasks %}
   <div class="list-row">
-    <span class="task-no">#{{ t.number }}</span>
+    <span class="task-no">T-{{ t.number }}</span>
     <div class="grow">
       <a class="row-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">{{ t.title }}</a>
       <div class="row-sub">{{ ui.person(t.assignee_email) }}{% if t.live %} <span class="muted">· {{ ui.runner(t.claim_runner) }}</span>{% elif t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') %} <span class="warn-line">· runner quiet, claim expired</span>{% endif %}
@@ -93,7 +93,7 @@
     {% if lower.done.rows %}
     <ul class="feed">
       {% for t in lower.done.rows %}
-      <li><span class="dot {{ 'ok' if t.status in ('done', 'done_elsewhere') else 'off' }}" aria-hidden="true"></span><span class="grow"><a href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">#{{ t.number }} {{ t.title }}</a> {{ ui.status("task", t.status) }}
+      <li><span class="dot {{ 'ok' if t.status in ('done', 'done_elsewhere') else 'off' }}" aria-hidden="true"></span><span class="grow"><a href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">T-{{ t.number }} {{ t.title }}</a> {{ ui.status("task", t.status) }}
         <span class="sub">{{ t.assignee_email | display_name if t.assignee_email else "Anyone" }}{% if t.pr_url %} · <a href="{{ t.pr_url }}" rel="noopener noreferrer">PR {{ t.pr_url | pr_label }}</a>{% endif %}{% if t.merged_at %} · Merged {{ t.merged_at | when_abs }}{% endif %}</span></span>{{ ui.when(t.updated_at) }}</li>
       {% endfor %}
     </ul>
@@ -115,7 +115,7 @@
     {% if lower.runs %}
     <ul class="feed">
       {% for r in lower.runs %}
-      <li><span class="dot {{ {'running': 'info', 'finished': 'ok', 'stopped': 'bad'}.get(r.state, 'off') }}" aria-hidden="true"></span><span class="grow">{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">#{{ r.task }}</a> {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code> {{ ui.status("run", r.state) }}
+      <li><span class="dot {{ {'running': 'info', 'finished': 'ok', 'stopped': 'bad'}.get(r.state, 'off') }}" aria-hidden="true"></span><span class="grow">{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">T-{{ r.task }}</a> {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code> {{ ui.status("run", r.state) }}
         <span class="sub">{{ r.signed_in_name or r.user or "Unknown" }}{% if r.account %} ({{ r.account }} account){% endif %} · {{ r.done }} done{% if r.tests %} · tests {{ r.tests }}{% endif %}</span></span>{{ ui.when(r.started) }}</li>
       {% endfor %}
     </ul>

@@ -24,12 +24,12 @@ def test_a_failed_run_notifies_the_tasks_assignee_once_with_the_next_step(app, t
     send(app, team, [ev('r1', 'run_start', 0, user='alok', task=n), ev('r1', 'run_end', 5, exit=1, reason='red', task=n)])
     (row,) = rows(conn, 'run_stopped')
     assert row['account_id'] == team['accounts']['dev']['id'] and row['link'] == '/projects/alpha/tasks/%d' % n
-    assert row['text'] == 'Run stopped on #%d CSV export: tests failing. Next: Fix the failing test, then run again.' % n
+    assert row['text'] == 'Run stopped on T-%d CSV export: tests failing. Next: Fix the failing test, then run again.' % n
     assert row['resolved_at'] is None and row['push_state'] == 'off'
     send(app, team, [ev('r2', 'run_start', 10, user='alok', task=n), ev('r2', 'run_end', 15, exit=1, reason='red', task=n)][1:])
     assert len(rows(conn, 'run_stopped')) == 1                       # the same stop still unresolved: no second alert
     page = team['clients']['dev'].get('/notifications').get_data(as_text=True)
-    assert 'Run stopped on #%d CSV export: tests failing.' % n in page
+    assert 'Run stopped on T-%d CSV export: tests failing.' % n in page
 
 
 def test_a_new_run_on_the_task_resolves_the_alert(app, team, conn, clock):

@@ -25,7 +25,7 @@
     {% for r in active %}
     <div class="action-card">
       <div class="card-top">{{ who(r) }}{{ ui.status("run", "running", r.current or "") }}</div>
-      <div class="action-title">{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">Task #{{ r.task }}</a> · {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code></div>
+      <div class="action-title">{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">Task T-{{ r.task }}</a> · {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code></div>
       {{ ui.progress(r.done, r['items'] | length, ("item " ~ r.current) if r.current else "") }}
       <div class="muted">Last event {{ ui.when(r.last) }} · running for {{ ui_duration(r.started, now) }}{% if r.blocked %} · {{ r.blocked }} blocked{% endif %}{% if r.tests %} · tests {{ r.tests }}{% endif %}{% if r.signed_in %} · <span title="verified by the service from the personal token">signed in as {{ r.signed_in }}</span>{% endif %}</div>
     </div>
@@ -56,7 +56,7 @@
     <div class="list-row">
       {{ who(r) }}
       <div class="grow">
-        <div>{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">#{{ r.task }}</a> {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code>
+        <div>{% if r.task %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.task) }}">T-{{ r.task }}</a> {% endif %}<code title="{{ r.branch or '' }}">{{ r.branch_short or "(branch not sent)" }}</code>
           {{ ui.status("run", r.state) }}{% if r.state == "stopped" %} <span class="muted">{{ r.reason | reason_text }}</span>{% if r.usage_stop %} <span class="muted">· {{ r.usage_stop }}</span>{% endif %}{% endif %}</div>
         <div class="row-sub muted">{{ r.done }} done{% if r.blocked %}, {{ r.blocked }} blocked{% endif %}{% if r.blockers %} · {{ r.blockers }} blocker{{ "s" if r.blockers != 1 }} raised{% endif %}{% if r.tests %} · tests {{ r.tests }}{% endif %}
           {% if r.ended %} · took {{ ui_duration(r.started, r.ended) }}{% endif %}

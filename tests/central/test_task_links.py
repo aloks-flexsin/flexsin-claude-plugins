@@ -14,9 +14,9 @@ def test_a_link_shows_on_both_tasks(team, conn):
     second = add(team, 'Second', follow_up_of=str(first), depends_on=str(first))
     assert task(conn, team, second)['follow_up_of'] == first
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % second).get_data(as_text=True)
-    assert 'Follow-up of' in page and 'Depends on' in page and '#%d First' % first in page
+    assert 'Follow-up of' in page and 'Depends on' in page and 'T-%d First' % first in page
     other = team['clients']['dev'].get('/projects/alpha/tasks/%d' % first).get_data(as_text=True)
-    assert 'Follow-ups' in other and 'Needed by' in other and '#%d Second' % second in other
+    assert 'Follow-ups' in other and 'Needed by' in other and 'T-%d Second' % second in other
 
 
 def test_a_duplicate_closes_when_created_and_when_edited(team, conn):

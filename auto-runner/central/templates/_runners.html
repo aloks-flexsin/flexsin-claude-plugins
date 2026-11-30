@@ -26,7 +26,7 @@
     <div class="list-row runner-row" data-runner="{{ r.id }}">
       {{ ui.person(r.person, None, name) }}
       <div class="grow">
-        <div>{% if r.key == "other" %}<span class="runner-state">{{ r.text }}</span>{% else %}{{ ui.status("runner", r.key, ("task #" ~ r.task) if r.task and r.key in ("planning", "building") else "") }}{% endif %}
+        <div>{% if r.key == "other" %}<span class="runner-state">{{ r.text }}</span>{% else %}{{ ui.status("runner", r.key, ("task T-" ~ r.task) if r.task and r.key in ("planning", "building") else "") }}{% endif %}
           {%- if r.task and r.key in ("planning", "building") %} <a href="{{ url_for('tasks.task_page', slug=r.project.slug, number=r.task) }}">Open task</a>{% endif %}
           {%- if r.key == "silent" %} <span class="muted">no beat for 2 hours or more</span>{% endif %}</div>
         <div class="row-sub muted">{% if show_project %}{{ r.project.name }} · {% endif %}Last beat {{ ui.when(r.beat_at) }} · spent today ${{ "%.2f" | format(r.spend_usd or 0) }}</div>

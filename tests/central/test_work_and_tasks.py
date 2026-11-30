@@ -72,7 +72,7 @@ def test_my_work_filters_by_project_and_lists_each_task_once(app, team, conn):
     send_run(app, team, n)
     page = team['clients']['dev'].get('/my').get_data(as_text=True)
     assert 'aria-current="page">All</a>' in page and 'href="/my?project=beta"' in page   # the sidebar's filters
-    assert page.count('href="/projects/alpha/tasks/%d">#%d CSV export' % (n, n)) == 1      # mine, not also "the team's"
+    assert page.count('href="/projects/alpha/tasks/%d">T-%d CSV export' % (n, n)) == 1      # mine, not also "the team's"
     assert '1 of 2 items' in page and 'on E2' in page
     beta_only = team['clients']['dev'].get('/my?project=beta').get_data(as_text=True)
     assert 'CSV export' not in beta_only and 'aria-current="page"><span class="grow ellip">Beta</span>' in beta_only
@@ -143,7 +143,7 @@ def test_the_decision_bar_is_for_deciders_only(app, team):
     n = planned(app, team)
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
     assert 'Approve plan' in page and 'Request changes…' in page and 'textarea id="d-comment" name="comment"' in page
-    assert 'data-confirm="Reject task #%d CSV export?"' % n in page
+    assert 'data-confirm="Reject task T-%d CSV export?"' % n in page
     assert 'aria-current="step"><span class="step-dot" aria-hidden="true"></span>Approval' in page
     assert '<strong>CSV</strong>' in page                                        # the plan is rendered, escaped
     viewer = team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)

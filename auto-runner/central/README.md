@@ -109,6 +109,10 @@ may not stick over plain http. The API endpoints do not use the cookie.
 
 ## Tasks (decision record 0007, step 4; `tasks.py`)
 
+- **`T-N` names a task for people.** Pages, confirm questions, notifications, the activity and error messages say
+  "T-31" (`tasks.task_ref(31)`); URLs (`/tasks/31`), the API and slugs keep the bare number. Every task-number input
+  (`depends_on`, `follow_up_of`, `duplicate_of`) is read by `tasks.parse_task_ref`, which accepts "T-31", "t-31", "#31"
+  and "31".
 - `/projects/<slug>/tasks` (any member): the project's tasks under state tabs with counts (`?state=approval|progress|open|done`;
   with none chosen, the first tab that has tasks), "Mine only" (`?mine=1`) and a title search (`?q=`); each row shows the
   person, state, runner, build progress, pull request and when it last changed.
@@ -381,7 +385,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
 - Table `runner` (init-db adds it to an existing database). The task API is unchanged. Unverified on the live service.
 - **On the pages** (`templates/_runners.html`): the board and Runs list the project's runners to every member, My work
   lists **Your runners** (your own; every runner for an admin). Each shows the person, the label, the state in words
-  (*Watching for work*, *Building · task #3*, *Planning*, *Paused*, *Silent*), the last beat, today's spend and a pending
+  (*Watching for work*, *Building · task T-3*, *Planning*, *Paused*, *Silent*), the last beat, today's spend and a pending
   request ("Asked to pause", "Asked to stop").
 - **Pause, Resume, Stop:** `POST /projects/<slug>/runners/<id>/<pause|resume|stop>`, for the runner's own person and
   admins only (anyone else gets 404, as for every hidden thing). Each asks first (the `data-confirm` dialog, or the
@@ -402,11 +406,11 @@ notification with its key is marked resolved. Each new notification is also push
 
 | Kind | When | Who | Text and link | Resolved when |
 |------|------|-----|---------------|---------------|
-| `plan` | a plan is posted (`tasks.post_plan`) or proposed for page approval (`POST /api/v1/tasks` with `"approval": "page"`) | the assignee, managers and owners | "Plan waiting: #N title" → the task page | any decision on the plan; a reassignment |
-| `changes` | a plan is sent back with changes | the assignee | "Changes asked on #N title" → the task page | the next plan is posted; a reassignment |
-| `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: #N title" → the task page | not resolved |
+| `plan` | a plan is posted (`tasks.post_plan`) or proposed for page approval (`POST /api/v1/tasks` with `"approval": "page"`) | the assignee, managers and owners | "Plan waiting: T-N title" → the task page | any decision on the plan; a reassignment |
+| `changes` | a plan is sent back with changes | the assignee | "Changes asked on T-N title" → the task page | the next plan is posted; a reassignment |
+| `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: T-N title" → the task page | not resolved |
 | `blocker` | a new raised blocker arrives through ingest | managers and owners | "Blocker waiting: question" → `/projects/<slug>/blockers/<id>` | the blocker is answered (`deliveries.record_decision`) |
-| `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on #N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
+| `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on T-N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
 | `runner_silent` | a runner sent no beat for `runners.SILENT_AFTER` (2 h), its last state is not `stopped` and nobody asked it to stop | the runner's person | "Runner silent: <runner> has sent nothing since <time>" → `/projects/<slug>/runs#runners` | the runner beats again |
 
 **When a silence is noticed** (task #31). The service has no scheduler, so `runners.notify_silent` runs at each contact
@@ -647,14 +651,14 @@ Delivery words for real pushes are **unverified** until push is tried live.
   A `drafted` or `muted` signature is never drafted again. Unverified on the live service.
 - **Closing the loop** (`frictions.task_ended`, R9), for the task linked to a `drafted` signature:
   - rejected, through `tasks.decide` (reject, from plan review) or `tasks.close` (an open or other closable task): state
-    `muted` with the reason "task #N rejected", `changed_by` the person, `changed_at`; audited `friction.mute`
+    `muted` with the reason "task T-N rejected", `changed_by` the person, `changed_at`; audited `friction.mute`
     (`"via": "task"`). It is not drafted again until someone unmutes it;
   - reported `done` (`tasks.report`): state `fixed`, `changed_at` = then, `changed_by` the assignee; audited
     `friction.fixed` (`signature`, `task`, `"via": "task"`). A `stopped` report changes nothing;
   - a `fixed` signature counts only `friction_day` rows after the fix's UTC date; reaching the threshold again drafts
     "Runner friction came back: <signature>" (the description names the earlier task), with the earlier task's number
     moved to `previous_task_number` first; the `friction.draft` audit row then also has `previous_task`.
-  - The Frictions page shows the Fixed chip, the task link and, after a regression, "Earlier task #N" linking the first.
+  - The Frictions page shows the Fixed chip, the task link and, after a regression, "Earlier task T-N" linking the first.
 
 ## API
 

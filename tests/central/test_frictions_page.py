@@ -139,7 +139,7 @@ def test_a_drafted_row_links_its_task(site, conn):
                  " WHERE signature = 'retry:exit_1'", (site['alpha']['id'],))
     conn.commit()
     page = site['admin'].get(PAGE).get_data(as_text=True)
-    assert 'href="/projects/alpha/tasks/7">Task #7</a>' in page and 'Drafted' in page
+    assert 'href="/projects/alpha/tasks/7">Task T-7</a>' in page and 'Drafted' in page
 
 
 def test_an_empty_page_says_so(world, conn):

@@ -30,7 +30,7 @@ def test_rejecting_the_drafted_plan_mutes_it_and_later_events_draft_nothing(home
     tasks.decide(conn, home['home'], tasks.get(conn, home['home']['id'], task['number']), owner(home), 'reject',
                  'not worth it', START)
     s = sig(conn)
-    assert (s['state'], s['reason'], s['changed_by']) == ('muted', 'task #%d rejected' % task['number'],
+    assert (s['state'], s['reason'], s['changed_by']) == ('muted', 'task T-%d rejected' % task['number'],
                                                           owner(home)['id'])
     [row] = conn.query("SELECT * FROM audit WHERE action = 'friction.mute'")
     assert json.loads(row['detail'])['via'] == 'task'
@@ -46,7 +46,7 @@ def test_closing_the_open_drafted_task_mutes_it_too(home, conn, clock):
     resp = post(client, '/projects/auto-runner/tasks/%d/close' % task['number'], reason='Not ours', confirm='1')
     assert resp.status_code in (302, 303)
     assert tasks.get(conn, home['home']['id'], task['number'])['status'] == 'closed'
-    assert (sig(conn)['state'], sig(conn)['reason']) == ('muted', 'task #%d rejected' % task['number'])
+    assert (sig(conn)['state'], sig(conn)['reason']) == ('muted', 'task T-%d rejected' % task['number'])
     at(clock, days=2)
     push(home, 4)
     assert len(drafted(conn, home)) == 1
@@ -70,7 +70,7 @@ def test_a_done_task_marks_it_fixed_and_it_can_come_back(home, conn, clock):
     push(home)
     first_again, second = drafted(conn, home)
     assert second['title'] == 'Runner friction came back: %s' % SIG and second['status'] == 'open'
-    assert 'task #%d' % first['number'] in second['description'] and '3 times in 1 project' in second['description']
+    assert 'task T-%d' % first['number'] in second['description'] and '3 times in 1 project' in second['description']
     s = sig(conn)
     assert (s['state'], s['task_number'], s['previous_task_number']) == ('drafted', second['number'], first['number'])
     detail = json.loads(conn.query("SELECT detail FROM audit WHERE action = 'friction.draft' ORDER BY at DESC")[0]['detail'])
@@ -81,7 +81,7 @@ def test_a_done_task_marks_it_fixed_and_it_can_come_back(home, conn, clock):
     page = signed_in(home['app'], admin['email']).get('/frictions').get_data(as_text=True)
     assert 'Drafted' in page
     assert '/projects/auto-runner/tasks/%d"' % second['number'] in page
-    assert 'Earlier task #%d' % first['number'] in page
+    assert 'Earlier task T-%d' % first['number'] in page
     assert '/projects/auto-runner/tasks/%d"' % first['number'] in page
 
 

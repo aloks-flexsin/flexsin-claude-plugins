@@ -181,22 +181,45 @@ def parse_priority(value):
     return number
 
 
+def task_ref(n):
+    """How a task is named for people: 31 -> "T-31" (URLs, the API and slugs keep the bare number)."""
+    return "T-%d" % n
+
+
+def parse_task_ref(text):
+    """A task number from "T-31", "t-31", "#31", "31" or the int 31 -> int, or None when it is not one."""
+    if isinstance(text, bool):
+        return None
+    if isinstance(text, int):
+        return text if text >= 0 else None
+    if not isinstance(text, str):
+        return None
+    body = text.strip()
+    if body[:1] == "#":
+        body = body[1:]
+    elif body[:2].lower() == "t-":
+        body = body[2:]
+    body = body.strip()
+    return int(body) if body.isascii() and body.isdigit() else None
+
+
 def parse_depends(value):
     """The task numbers a task waits for, as a sorted list without repeats; [] when unset. Accepts a list of ints or a
     string such as "3, 4" (the form)."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return []
     if isinstance(value, str):
-        parts = [p for p in re.split(r"[\s,;]+", value.replace("#", " ").strip()) if p]
+        parts = [p for p in re.split(r"[\s,;]+", value.strip()) if p]
     elif isinstance(value, list):
         parts = value
     else:
         raise TaskError("depends_on is a list of task numbers")
     numbers = set()
     for part in parts:
-        if isinstance(part, bool) or not isinstance(part, (int, str)) or not str(part).strip().isdigit():
+        n = parse_task_ref(part)
+        if n is None:
             raise TaskError("depends_on is a list of task numbers; %r is not one" % (part,))
-        numbers.add(int(part))
+        numbers.add(n)
     if len(numbers) > MAX_DEPENDS:
         raise TaskError("a task depends on at most %d others" % MAX_DEPENDS)
     return sorted(numbers)
@@ -211,10 +234,10 @@ def parse_link(value, what):
     """A task number from an int or a string such as "3" or "#3" -> int, or None when unset."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    text = value.strip().lstrip("#").strip() if isinstance(value, str) else value
-    if isinstance(text, bool) or not isinstance(text, (int, str)) or not str(text).isdigit():
+    n = parse_task_ref(value)
+    if n is None:
         raise TaskError("%s is a task number" % what)
-    return int(text)
+    return n
 
 
 def check_links(db, project, own, follow_up_of, duplicate_of, depends):
@@ -226,11 +249,11 @@ def check_links(db, project, own, follow_up_of, duplicate_of, depends):
     known = {r["number"] for r in db.query("SELECT number FROM project_task WHERE project_id = ?", (project["id"],))}
     for n, what in wanted:
         if n == own:
-            raise TaskError("a task cannot depend on itself (task %d)" % n if what == "depends_on"
-                            else "a task cannot be linked to itself (%s: task %d)" % (what, n))
+            raise TaskError("a task cannot depend on itself (%s)" % task_ref(n) if what == "depends_on"
+                            else "a task cannot be linked to itself (%s: %s)" % (what, task_ref(n)))
         if n not in known:
-            raise TaskError("no such task to depend on: #%d" % n if what == "depends_on"
-                            else "no such task in this project for %s: #%d" % (what, n))
+            raise TaskError("no such task to depend on: %s" % task_ref(n) if what == "depends_on"
+                            else "no such task in this project for %s: %s" % (what, task_ref(n)))
 
 
 def depends_of(row):
@@ -1124,7 +1147,7 @@ def _activity(db, project, number, task_runs):
             continue
         s = shell._sentence(r, project["slug"])
         if s:
-            out.append({"text": s["text"].replace("task #%d" % number, "this task"), "at": r["at"],
+            out.append({"text": s["text"].replace("task %s" % task_ref(number), "this task"), "at": r["at"],
                         "comment": None})
     for run in task_runs:
         who = run["user"] or "a runner"
@@ -1224,7 +1247,7 @@ def task_decide(slug, number):
         abort(404)
     decision = request.form.get("decision", "")
     if decision == "reject" and row["status"] == "plan_review" and not ui.confirmed():
-        return ui.confirm_page("Reject task #%d %s?" % (number, row["title"]),
+        return ui.confirm_page("Reject task %s %s?" % (task_ref(number), row["title"]),
                                "The task closes and its runner lets it go. To change the plan instead, request changes.",
                                "Reject task", url_for("tasks.task_page", slug=slug, number=number))
     try:
@@ -1270,10 +1293,10 @@ def task_close(slug, number):
                 raise TaskError("only the assignee or a manager, owner or admin closes a task", 403)
             _check_close(row, reason, as_, link)
             if as_ == "done_elsewhere":
-                return ui.confirm_page("Mark task #%d %s done elsewhere?" % (number, row["title"]),
+                return ui.confirm_page("Mark task %s %s done elsewhere?" % (task_ref(number), row["title"]),
                                        "The task is closed as done, with the pull request link, and no runner will take it.",
                                        "Mark done elsewhere", url_for("tasks.task_page", slug=slug, number=number))
-            return ui.confirm_page("Close task #%d %s?" % (number, row["title"]),
+            return ui.confirm_page("Close task %s %s?" % (task_ref(number), row["title"]),
                                    "The task is closed as not done, with your reason, and no runner will take it.",
                                    "Close task", url_for("tasks.task_page", slug=slug, number=number))
         reason = close(db, g.project, row, g.account, reason, moment, as_=as_, pr_url=link)
@@ -1298,8 +1321,9 @@ def task_release(slug, number):
     pool = chosen == "pool" and row["assignee_id"] is not None
     to = accounts.get(db, chosen) if chosen and chosen != "pool" and chosen != row["assignee_id"] else None
     if not ui.confirmed():
-        question = ("Give task #%d to %s?" % (number, to["email"]) if to else
-                    "Put task #%d back in the pool?" % number if pool else "Take task #%d back from its runner?" % number)
+        question = ("Give task %s to %s?" % (task_ref(number), to["email"]) if to else
+                    "Put task %s back in the pool?" % task_ref(number) if pool
+                    else "Take task %s back from its runner?" % task_ref(number))
         return ui.confirm_page(question,
                                "The runner working on it stops at its next step. Work goes back one step (planning to open, "
                                "building to approved); branch and pull request are kept"
@@ -1348,7 +1372,7 @@ def task_take(slug, number):
         return _detail(number, error="you cannot take this task: it is yours, finished, held by a running runner, or "
                                      "you are not a developer here", status=409)
     if not ui.confirmed():
-        return ui.confirm_page("Take task #%d %s?" % (number, row["title"]),
+        return ui.confirm_page("Take task %s %s?" % (task_ref(number), row["title"]),
                                "It becomes yours and your runner takes it at its next look for work. Its branch and "
                                "pull request are kept.", "Take it", url_for("tasks.task_page", slug=slug, number=number))
     take(db, g.project, row, g.account, moment)

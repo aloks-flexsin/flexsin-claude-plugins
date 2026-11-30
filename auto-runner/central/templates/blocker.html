@@ -9,7 +9,7 @@
 <p class="blocker-meta">
   {{ ui.status("blocker", blocker.status) }}
   <span class="muted">{{ blocker.blocker_id }}{% if blocker.task %} · item <code>{{ blocker.task }}</code>{% endif %}
-  {% if run and run.task %} · <a href="{{ url_for('tasks.task_page', slug=project.slug, number=run.task) }}">task #{{ run.task }}</a>{% endif %}
+  {% if run and run.task %} · <a href="{{ url_for('tasks.task_page', slug=project.slug, number=run.task) }}">task T-{{ run.task }}</a>{% endif %}
   {% if run and run.user %} · {{ run.user }}'s runner{% if run.state == "running" %} is waiting{% endif %}{% endif %}
   · raised {{ ui.when(blocker.created_at) }}</span>
 </p>

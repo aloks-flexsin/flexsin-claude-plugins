@@ -25,7 +25,7 @@ def test_a_manager_may_edit_and_the_audit_and_activity_exist(team, conn):
     assert detail['number'] == n and detail['fields'] == ['description']
     assert detail['from'] == {'description': 'Export the table as CSV.'} and detail['to'] == {'description': 'Changed.'}
     sentence = shell._sentence(dict(rows[0], email='manager@example.com', name=None), 'alpha')
-    assert 'edited the description of task #%d' % n in sentence['text']
+    assert 'edited the description of task T-%d' % n in sentence['text']
 
 
 def test_a_viewer_gets_404_on_the_page_and_no_form(team, conn):

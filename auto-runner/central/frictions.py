@@ -206,7 +206,7 @@ def draft_due(db, now, cfg=None):
             cut = title[:tasks.MAX_TITLE_SHOWN + 1]
             title = (cut.rsplit(" ", 1)[0] if " " in cut[30:] else cut[:tasks.MAX_TITLE_SHOWN]).rstrip(" ,;:-")[:tasks.MAX_TITLE_SHOWN]
         if came_back:
-            text += "\n\nIt came back after task #%d was done." % row["task_number"]
+            text += "\n\nIt came back after task T-%d was done." % row["task_number"]
         try:
             task = tasks.create(db, project, assignee, assignee, title, text, now)
         except tasks.TaskError:
@@ -242,7 +242,7 @@ def _task_ended(db, project, row, outcome, by, at):
     if sig is None:
         return None
     if outcome == "rejected":
-        reason = "task #%d rejected" % row["number"]
+        reason = "task T-%d rejected" % row["number"]
         db.execute("UPDATE friction_signature SET state = 'muted', reason = ?, changed_by = ?, changed_at = ?"
                    " WHERE signature = ?", (reason, by, at, sig["signature"]))
         audit.record(db, "friction.mute", at, account_id=by, project_id=project["id"],

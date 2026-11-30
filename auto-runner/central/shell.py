@@ -59,7 +59,7 @@ def _sentence(row, project_slug):
     d = json.loads(row["detail"] or "{}") if isinstance(row["detail"], str) else (row["detail"] or {})
     who = ui.display_name({"email": row["email"] or "", "name": row["name"]}) if row["email"] else "Someone"
     n = d.get("number")
-    task = ("task #%s" % n) if n else "a task"
+    task = ("task T-%s" % n) if n else "a task"
     texts = {
         "task.create": "%s added %s" % (who, task),
         "task.claim": "%s's runner took %s" % (who, task),
