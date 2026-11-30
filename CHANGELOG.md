@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-30
+
 ### Added
 - Versioned releases for the projects auto-runner builds (central task #33): in auto mode the Supervisor adds a
   "Release x.y.z" task at most once a day (`release.auto`, `release.every_hours`) when the Unreleased entries call for
