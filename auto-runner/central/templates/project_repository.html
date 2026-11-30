@@ -45,4 +45,23 @@
   </form>
   {% endif %}
 </section>
+<section class="card">
+  <h2>Client summaries</h2>
+  <p>Cost on the Client view: <strong>{% if project.client_shows_cost %}On{% else %}Off{% endif %}</strong> · Client links: <strong>{% if project.client_links %}On{% else %}Off{% endif %}</strong></p>
+  <p class="muted">A done task's Client view says what changed, its status and when it was delivered. With cost on, it
+    also shows the time taken and the cost. With client links on, managers can make a link to one task's Client view that
+    works without signing in until they revoke it.</p>
+  {% if can_manage %}
+  <form method="post" action="{{ url_for('reports.client_shows_cost_set', slug=project.slug) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="value" value="{% if project.client_shows_cost %}0{% else %}1{% endif %}">
+    <button type="submit" class="btn">{% if project.client_shows_cost %}Hide cost from clients{% else %}Show cost to clients{% endif %}</button>
+  </form>
+  <form method="post" action="{{ url_for('reports.client_links_set', slug=project.slug) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="value" value="{% if project.client_links %}0{% else %}1{% endif %}">
+    <button type="submit" class="btn">{% if project.client_links %}Turn client links off{% else %}Turn client links on{% endif %}</button>
+  </form>
+  {% endif %}
+</section>
 {% endblock %}

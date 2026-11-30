@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_project.html" import header with context %}
+{% block title %}{{ project.name }} report{% endblock %}
+{% block content %}
+{{ header(project, "report", None, "Report") }}
+<p class="muted">From stored rows only (central task #35): done tasks, their audit trail and recorded facts.</p>
+<section class="block">
+  <h2>Tasks done per week</h2>
+  <table class="table"><thead><tr><th>Week of</th><th>Done</th></tr></thead><tbody>
+    {% for w in r.weeks %}<tr data-week="{{ w.start }}"><td>{{ w.start }}</td><td>{{ w.count }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+<section class="block">
+  <h2>Cycle time</h2>
+  <p data-cycle>Median from created to deployed (or merged): {% if r.cycle is none %}<span class="muted">not recorded</span>{% else %}{{ span(r.cycle) }}{% endif %} · {{ r.done }} done task{{ "s" if r.done != 1 }}</p>
+  <table class="table"><thead><tr><th>Phase</th><th>Median</th></tr></thead><tbody>
+    {% for p in r.phases %}<tr data-phase="{{ p.key }}"><td>{{ p.label }}</td><td>{% if p.median is none %}<span class="muted">not recorded</span>{% else %}{{ span(p.median) }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+<section class="block">
+  <h2>Cost and runner time by size</h2>
+  {% if r.sizes %}<table class="table"><thead><tr><th>Size</th><th>Tasks</th><th>Median cost</th><th>Median runner time</th></tr></thead><tbody>
+    {% for s in r.sizes %}<tr data-size="{{ s.size }}"><td>{{ s.size }}</td><td>{{ s.count }}</td><td>{% if s.cost is none %}<span class="muted">not recorded</span>{% else %}${{ "%.2f" | format(s.cost) }}{% endif %}</td><td>{% if s.duration is none %}<span class="muted">not recorded</span>{% else %}{{ span(s.duration) }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">No done tasks yet.</p>{% endif %}
+</section>
+<section class="block">
+  <h2>Rework and blockers</h2>
+  <p data-rework>Rework rate: {% if r.rework is none %}0%{% else %}{{ (r.rework * 100) | round | int }}%{% endif %} ({{ r.rework_count }} of {{ r.done }} done tasks had changes requested or a stopped run)</p>
+  <p data-blockers>Median blocker answer time: {% if r.blockers is none %}<span class="muted">not recorded</span>{% else %}{{ span(r.blockers) }}{% endif %} ({{ r.blockers_count }} answered)</p>
+</section>
+{% endblock %}

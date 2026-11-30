@@ -560,3 +560,9 @@ aside.stack .block-head .muted{font-size:13px}
 /* Claude usage on runner rows (central task #34): amber at the stop threshold, red when full or limited. */
 .usage-warn{color:var(--warn);font-weight:600}
 .usage-full{color:var(--danger);font-weight:600}
+
+/* A finished task's summary (central task #35). */
+.summary h3{margin:18px 0 6px;font-size:1rem}
+.copy-area{align-items:flex-start}
+.copy-area textarea{flex:1;min-height:10em;font-family:inherit}
+.client-view.shared{max-width:720px;margin:0 auto}

@@ -12,7 +12,7 @@ TABLES = (
     "account", "session", "project", "member", "token", "event", "task",
     "plan", "blocker", "decision", "delivery", "issue", "audit", "invite", "device_login", "personal_token",
     "project_task", "claude_identity", "runner", "notification", "push_subscription",
-    "task_attachment", "friction_count", "friction_day", "friction_signature",
+    "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -41,6 +41,8 @@ COLUMNS_ADDED = (
     ("runner", "limited_until", "INTEGER"),
     ("runner", "stop_at_percent", "INTEGER"),
     ("project_task", "facts", "TEXT"),
+    ("project", "client_shows_cost", "INTEGER NOT NULL DEFAULT 0"),
+    ("project", "client_links", "INTEGER NOT NULL DEFAULT 0"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 
