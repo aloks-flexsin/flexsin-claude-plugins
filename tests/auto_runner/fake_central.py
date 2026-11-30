@@ -191,7 +191,8 @@ class FakeTasks:
             if data.get('claim') != task['claim']:
                 return self._reply(409, {'error': 'the claim is not yours'})
             task.update(status='plan_review', plan=data['plan'], items=data['items'])
-            self.posted.append({'number': task['number'], 'plan': data['plan'], 'items': data['items']})
+            self.posted.append({'number': task['number'], 'plan': data['plan'], 'items': data['items'],
+                                'facts': data.get('facts')})
             return self._reply(200, {'task': {k: v for k, v in task.items() if k != 'claim'}})
         return self._reply(405, {'error': 'not allowed'})
 
@@ -246,7 +247,7 @@ class FakeTasks:
         if data.get('result') not in ('done', 'stopped'):
             return self._reply(400, {'error': 'result must be done or stopped'})
         self.reports.append({'number': number, 'claim': data['claim'], 'result': data['result'],
-                             'branch': data.get('branch'), 'note': data.get('note')})
+                             'branch': data.get('branch'), 'note': data.get('note'), 'facts': data.get('facts')})
         task.update(status='done' if data['result'] == 'done' else 'building', branch=data.get('branch'),
                     note=data.get('note'))
         if data['result'] == 'done':

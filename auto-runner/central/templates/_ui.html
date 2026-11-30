@@ -19,6 +19,13 @@
 {%- if ts -%}<time datetime="{{ ts | iso }}" title="{{ ts | when_abs }} UTC" data-ago>{{ ts | ago }}</time>{%- endif -%}
 {%- endmacro %}
 
+{#- When a waiting task will probably be picked (central task #34, picktime.labels): a muted line; a clock time shows in
+    the viewer's zone (app.js, <time data-clock>). -#}
+{% macro estimate(e) -%}
+{%- if e -%}<div class="row-sub muted estimate" title="An estimate from the runners' last beats and recent task times">
+{%- if e.time %}{{ e.before }}<time datetime="{{ e.time.iso }}" data-clock="{{ 'day' if e.time.day else 'time' }}">{{ e.time.text }}</time>{{ e.after }}{% else %}{{ e.text }}{% endif %}</div>{%- endif -%}
+{%- endmacro %}
+
 {% macro progress(done, total, note="") -%}
 <div class="progress"><div class="progress-head"><span>{{ done }} of {{ total }} item{{ "s" if total != 1 }}</span>{% if note %}<span>{{ note }}</span>{% endif %}</div>
 <progress value="{{ done }}" max="{{ total if total else 1 }}">{{ done }} / {{ total }}</progress></div>

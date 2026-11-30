@@ -21,7 +21,8 @@ def test_first_beat_creates_the_runner_and_later_beats_update_it(app, team, conn
     body = resp.get_json()
     assert body['control'] is None
     assert body['runner'] == {'label': LABEL, 'person': 'dev@example.com', 'state': 'watching', 'task': None,
-                              'spend_usd': 0.0, 'beat_at': '2026-11-23T09:00:00Z', 'silent': False, 'control': None}
+                              'spend_usd': 0.0, 'beat_at': '2026-11-23T09:00:00Z', 'silent': False, 'control': None,
+                              'usage': None, 'usage_at': None, 'limited_until': None, 'stop_at_percent': None}
 
     clock.now = START + datetime.timedelta(minutes=5)
     body = beat(app, team, state='building #3', task=3, spend_usd=1.25).get_json()

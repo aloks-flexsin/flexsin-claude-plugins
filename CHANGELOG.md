@@ -9,6 +9,13 @@ All notable changes to this project are written here (Keep a Changelog).
   (the phase: starting, agent, tests, checks, push, pull request; and what the agent is doing, read from its stream as
   labels without contents or arguments), and the task page updates the bar in place every 8 seconds instead of
   reloading. Needs `python -m central init-db` (two columns).
+- Claude usage, task cost and pick times (central task #34): runners send their Claude usage with each beat, and the
+  Runners panel, Runs and My work show each window's share and reset time ("5-hour 72% (resets 15:40)"), amber at the
+  stop threshold and red when full; each task records what it cost (dollars, minutes, attempts, points of the 5-hour
+  window) and its page compares it with similar tasks; board cards and task pages say when a waiting task will
+  probably be picked ("Estimate: Next", "Estimate: after #12 (~40 min)"); the optional `usage_limit.headroom_percent`
+  keeps room for your own Claude use. Needs `python -m central init-db` (five columns). Unverified against the live
+  service.
 
 ## [0.25.0] - 2026-11-30
 

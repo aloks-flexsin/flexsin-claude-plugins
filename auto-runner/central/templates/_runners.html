@@ -10,6 +10,16 @@
 </form>
 {%- endmacro %}
 
+{#- Claude usage a runner sent (central task #34): each window's share and reset, in the viewer's time zone (app.js turns
+    each <time data-clock> into local time), how old the figure is, and the resume time while a usage limit holds. -#}
+{% macro usage(u) -%}
+<div class="row-sub usage usage-{{ u.level }}" data-usage="{{ u.level }}">
+  {%- for w in u.windows %}{% if not loop.first %} · {% endif %}{{ w.name }} {{ w.percent }}% (resets <time datetime="{{ w.reset.iso }}" data-clock="{{ 'day' if w.reset.day else 'time' }}">{{ w.reset.text }}</time>){% endfor %}
+  {%- if u.usage_at %} <span class="muted">· as of {{ ui.when(u.usage_at) }}</span>{% endif %}
+  {%- if u.paused %}<div>Paused: usage limit, resumes <time datetime="{{ u.paused.iso }}" data-clock="{{ 'day' if u.paused.day else 'time' }}">{{ u.paused.text }}</time></div>{% endif %}
+</div>
+{%- endmacro %}
+
 {% macro section(runners, next_url, title="Runners", show_project=False, empty_text="No runner has checked in with this project.") -%}
 <section class="block" id="runners">
   <div class="block-head"><h2>{{ title }}</h2><span class="muted">Watching runners say where they are each step</span></div>
@@ -30,6 +40,7 @@
           {%- if r.task and r.key in ("planning", "building") %} <a href="{{ url_for('tasks.task_page', slug=r.project.slug, number=r.task) }}">Open task</a>{% endif %}
           {%- if r.key == "silent" %} <span class="muted">no beat for 2 hours or more</span>{% endif %}</div>
         <div class="row-sub muted">{% if show_project %}{{ r.project.name }} · {% endif %}Last beat {{ ui.when(r.beat_at) }} · spent today ${{ "%.2f" | format(r.spend_usd or 0) }}</div>
+        {% if r.usage %}{{ usage(r.usage) }}{% endif %}
         {% if r.note %}<div class="warn-line">{{ r.note }}</div>{% endif %}
       </div>
       {% if r.can_control %}

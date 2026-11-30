@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS project_task (
     manual INTEGER NOT NULL DEFAULT 0,  -- 1: a person decides this task's plan; the supervisor leaves it alone
     progress TEXT,             -- JSON {item, phase, step, step_at}: the latest live step of its build (task #37)
     progress_at VARCHAR(32),   -- when that progress arrived
+    facts TEXT,                -- JSON: what the task cost (cost_usd, duration_s, attempts, window_points add up), size (task #34)
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL,
     UNIQUE (project_id, number)
@@ -260,6 +261,10 @@ CREATE TABLE IF NOT EXISTS runner (
     control_at VARCHAR(32),
     beat_at VARCHAR(32) NOT NULL,
     created_at VARCHAR(32) NOT NULL,
+    usage TEXT,                   -- JSON {window: {utilization 0-1, resets_at epoch}}, the newest the runner saw (task #34)
+    usage_at VARCHAR(32),         -- when the runner saw that usage
+    limited_until INTEGER,        -- epoch while a usage limit holds, else NULL
+    stop_at_percent INTEGER,      -- the project's usage_limit.stop_at_percent the runner sent
     UNIQUE (project_id, label)
 );
 
