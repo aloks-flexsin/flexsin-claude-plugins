@@ -37,7 +37,7 @@ SCHEMA = "event.v1"
 TYPES = ("run_start", "run_end", "item_state", "tests", "blocker", "browser", "findings", "changelog", "docs", "publish",
          "friction")
 RUN_TYPES = ("run_start", "run_end", "publish")
-OPTIONAL_ITEM_TYPES = ("friction", "tests")
+OPTIONAL_ITEM_TYPES = ("friction",)
 FRICTION_KINDS = ("permission_denied", "gate_stop", "fix_round", "retry", "usage_stop", "refused_start",
                   "central_error", "plan_changes")
 FRICTION_SUBJECT = re.compile(r"^[A-Za-z0-9_.+:/-]{0,80}$")

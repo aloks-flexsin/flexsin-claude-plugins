@@ -654,10 +654,6 @@ delivered, the pair is also recorded as a Claude identity of the approving accou
 else, or a missing field from an older runner, is ignored). The Runs page shows "Claude account not confirmed" beside the
 Claude account for `mismatch` only (the runner's own report, unverified).
 
-**Full suite red before the push (unverified until seen live).** A run that tested its items with their own tests and then
-found the whole suite red ends with reason `suite_red`, shown as "stopped: the full suite was red before the push", next step
-"Read the run log and fix the failing tests."
-
 **Usage stop (unverified until seen live).** A runner that stops between items at its plan usage threshold ends with reason
 `usage_threshold` (shown as "stopped early: plan usage threshold", next step "Start the runner again after the limit
 resets.") and a `usage` object in the `run_end` detail. `runs.summarise()` reads it only when `window` is `five_hour` or

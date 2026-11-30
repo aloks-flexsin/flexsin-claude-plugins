@@ -332,8 +332,7 @@ def test_event_validation_rejects_bad_events():
     del missing['time']
     assert 'missing field: time' in ev.validate(missing)
     with pytest.raises(ValueError):
-        ev.make('r1', 'proj', 'item_state', None)
-    assert ev.make('r1', 'proj', 'tests', None)['item'] is None     # the full suite before the push belongs to no item
+        ev.make('r1', 'proj', 'tests', None)
 
 
 def test_agent_command_has_expected_flags(project):
@@ -1035,9 +1034,8 @@ def test_item_run_gets_the_named_test_file_and_scope_item(project):
     item_project(project, item_test_command=ITEM_CMD)
     commands = []
     ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands))
-    # A2 names no existing test file: the full command, scope full; then the one full run before the push (T3)
-    assert commands == ['runitem tests/test_a.py', GREEN, GREEN]
-    assert scopes(project) == ['item', 'full', 'full']
+    assert commands == ['runitem tests/test_a.py', GREEN]
+    assert scopes(project) == ['item', 'full']          # A2 names no existing test file: the full command, scope full
     assert all(ar.autoevents.validate(e) == [] for e in events(project))
 
 
@@ -1058,57 +1056,3 @@ def test_red_item_run_fix_note_names_the_item_command(project):
     assert commands[0] == 'runitem tests/test_a.py'
     note = next(a for a in calls[1] if 'own test run (' in a)
     assert 'own test run (runitem tests/test_a.py)' in note and f'({GREEN})' not in note
-
-
-# ---- T3: one full suite before the push
-
-TWO_ITEM_QUEUE = ITEM_QUEUE.replace('tests/test_missing.py', 'tests/test_a.py')
-
-
-def full_suite_project(project, **kw):
-    item_project(project, **kw)
-    (project / '.auto' / 'queue.md').write_text(TWO_ITEM_QUEUE, encoding='utf-8')
-
-
-def spy_publish(monkeypatch):
-    calls = []
-    monkeypatch.setattr(ar, 'publish', lambda *a, **k: calls.append(k.get('draft')) or None)
-    return calls
-
-
-def test_green_full_suite_runs_once_after_the_last_item_and_publishes(project, monkeypatch):
-    full_suite_project(project, item_test_command=ITEM_CMD)
-    published, commands = spy_publish(monkeypatch), []
-    code = ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands))
-    assert code == 0
-    assert commands == ['runitem tests/test_a.py', 'runitem tests/test_a.py', GREEN]
-    assert scopes(project) == ['item', 'item', 'full']
-    last = [e for e in events(project) if e['type'] == 'tests'][-1]
-    assert last['item'] is None and last['detail']['result'] == 'pass'
-    assert published == [False]
-
-
-def test_red_full_suite_stops_the_run_without_publishing(project, monkeypatch, capsys):
-    full_suite_project(project, item_test_command=ITEM_CMD)
-    published, commands = spy_publish(monkeypatch), []
-    code = ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands, 0, 0, 1))
-    assert code == 1 and published == []
-    assert [e for e in events(project) if e['type'] == 'run_end'][-1]['detail']['reason'] == 'suite_red'
-    out = capsys.readouterr().out
-    assert GREEN in out and 'RED' in out
-
-
-def test_no_full_run_without_item_test_command(project, monkeypatch):
-    full_suite_project(project, item_test_command='')
-    spy_publish(monkeypatch)
-    commands = []
-    ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands))
-    assert commands == [GREEN, GREEN]
-
-
-def test_prompt_sentence_depends_on_item_test_command():
-    base = {'rules_files': [], 'test_command': 'pytest -q', 'check_only': False}
-    old = ar.build_prompt(dict(base), '.auto/queue.md', 'A1')
-    new = ar.build_prompt(dict(base, item_test_command='pytest {tests}'), '.auto/queue.md', 'A1')
-    assert 'the runner then runs the whole suite, pytest -q, itself' in old
-    assert 'once before the branch is pushed' in new and 'itself' not in new

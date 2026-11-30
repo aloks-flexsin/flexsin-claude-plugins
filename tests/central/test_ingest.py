@@ -177,7 +177,7 @@ def test_events_written_by_the_real_ledger_are_accepted_unchanged(world, conn, t
 
 
 @pytest.mark.parametrize('broken', [
-    {'type': 'nonsense'}, {'evidence_class': 'rumour'}, {'detail': []}, {'type': 'item_state', 'item': None},
+    {'type': 'nonsense'}, {'evidence_class': 'rumour'}, {'detail': []}, {'item': None},
     {'type': 'run_start'}, {'time': 'yesterday'}, {'id': ''}, {'extra': 1},
 ])
 def test_the_service_and_the_plugin_refuse_the_same_events(broken):
