@@ -22,6 +22,9 @@ rewrites its status line.
 An item may carry one browser line, `  *Browser:* journeys: sign-in, search; roles: admin, viewer` (both parts optional, any
 order, comma-separated names). It opts the item into the runner's browser stage (autobrowser.run_stage); no line, no stage.
 
+An item may carry one release line, `  *Release:* next`: the runner makes the release itself (`autochange.release`,
+no agent) and commits it as `Release x.y.z` (central task #33).
+
 An item may carry one kind line, `  *Kind:* feature` (feature | fix | breaking | internal, any case), the changelog heading its
 change goes under. No line reads as `internal`; `validate(..., require_kind=True)` (used when the changelog is on) asks for one.
 
@@ -46,6 +49,7 @@ STATES = ('queued', 'running', 'done', 'blocked', 'rejected')
 DEPENDS = re.compile(r'^\s*\*Depends[ _]on:\*\s*(.*)$', re.I)
 ITEM_ID = re.compile(r'\b[A-Z]{1,3}\d+\b')
 BROWSER = re.compile(r'^\s*\*Browser:\*\s*(.*)$', re.I)
+RELEASE = re.compile(r'^\s*\*Release:\*\s*(.*)$', re.I)
 BROWSER_PART = re.compile(r'^\s*(journeys|roles)\s*:\s*(.*)$', re.I)
 KIND = re.compile(r'^\s*\*Kind:\*\s*(.*)$', re.I)
 KINDS = ('feature', 'fix', 'breaking', 'internal')
@@ -94,6 +98,18 @@ def parse_depends(block):
         if m:
             return ITEM_ID.findall(m.group(1))
     return []
+
+
+def parse_release(block):
+    """True when the item carries `*Release:* next` (the runner makes the release itself, central task #33); False
+    when it has no such line. Any other value raises ValueError naming it."""
+    for line in block.splitlines():
+        m = RELEASE.match(line)
+        if m:
+            if m.group(1).strip().lower() != 'next':
+                raise ValueError(f'*Release:* "{m.group(1).strip()}" must be "next"')
+            return True
+    return False
 
 
 def parse_browser(block):
@@ -221,6 +237,7 @@ def validate(queue_text, items_text, require_kind=False, require_slice=False):
             errors.append(f'{item_id}: add an *Acceptance:* line that says what proves it is done (a test or a command)')
         try:
             parse_browser(block)
+            parse_release(block)
         except ValueError as e:
             errors.append(f'{item_id}: {e}')
         try:
