@@ -144,19 +144,25 @@ def _marker(db, project, account, role, now):
     return "running" if any(tasks.claim_live(dict(r), now) for r in rows) else None
 
 
+MARKER_ORDER = ("waits", "running", "blocked")
+
+
 def side_projects(db, account, current_slug=None, now=None):
-    """The sidebar: its Projects list (up to SIDE_PROJECTS the person can see, the open one first, and the total) and
-    My work's per-project filters with a marker each (only when the person has more than one project)."""
-    rows = sorted(projects.visible_to(db, account), key=lambda p: p["slug"] != current_slug)   # stable sort
-    out = {"items": [{"name": p["name"], "slug": p["slug"]} for p in rows[:SIDE_PROJECTS]], "total": len(rows),
-           "mine": [], "markers": False}
-    if len(rows) > 1:
-        now = now or auth.now()
-        shown = sorted(rows, key=lambda p: p["name"].lower())[:SIDE_PROJECTS]
-        out["mine"] = [{"name": p["name"], "slug": p["slug"],
-                        "marker": _marker(db, p, account, projects.effective_role(db, p, account), now)} for p in shown]
-        out["markers"] = any(m["marker"] for m in out["mine"])
-    return out
+    """The sidebar's one Projects list: up to SIDE_PROJECTS the person can see, by name (a stable order that does not
+    move as they click around; the open project is swapped in for the last one when it would not be shown), each with
+    its marker (waits for you, running or blocked), the markers in use (for the legend) and the total. My work's
+    per-project filter is on the My work page itself (`filters`: every visible project, by name, with its marker)."""
+    rows = sorted(projects.visible_to(db, account), key=lambda p: (p["name"].lower(), p["slug"]))
+    shown = rows[:SIDE_PROJECTS]
+    if current_slug and len(rows) > SIDE_PROJECTS and all(p["slug"] != current_slug for p in shown):
+        current = next((p for p in rows if p["slug"] == current_slug), None)
+        if current is not None:
+            shown = shown[:-1] + [current]
+    now = now or auth.now()
+    items = [{"name": p["name"], "slug": p["slug"],
+              "marker": _marker(db, p, account, projects.effective_role(db, p, account), now)} for p in shown]
+    used = {i["marker"] for i in items if i["marker"]}
+    return {"items": items, "total": len(rows), "markers": [m for m in MARKER_ORDER if m in used]}
 
 
 def init_app(app):
