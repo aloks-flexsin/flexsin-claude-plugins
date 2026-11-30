@@ -12,6 +12,9 @@ All notable changes to this project are written here (Keep a Changelog).
 - Tasks are now called "T-31" instead of "#31" on every page, notification and confirm question, and a task can be referred to as T-31, #31 or 31 in the depends-on and link fields. _(Y5 T-N in the central service; commit 62889eafa4; acceptance: `python -m pytest -q tests/central/test_task_refs.py tests/central/test_notifications.py tests/central/test_tasks_pages.py tests/central/test_my_work.py` passes, including new tests that notifications, the task list and the activity say "T-N", and that "#N" and "T-N" both resolve in a depends-on field; tests: pass)_
 - Pull requests, commit messages, changelog entries and the task command line now call a task T-N, and the command line accepts T-N, #N or N. _(Y6 T-N in what the runner writes; commit 78b305f0b0; acceptance: `python -m pytest -q tests/auto_runner/test_autopr.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_changelog.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests for the PR title and body, the queue commit message, a changelog entry and `autotasks list` output saying "T-N", and `autotasks.py decide '#12' approve` resolving task 12; tests: pass)_
 
+### Fixed
+- Branch names and task request names now end on a whole word instead of being cut in the middle of one. _(Y7 Slugs end on a whole word; commit b9ba096ddf; acceptance: `python -m pytest -q tests/auto_runner/test_slugs.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests that "PR description rules fro autorunner" and "Supervisor P0 – P1 (decision record 0010)" give slugs and branch names that end on a whole word; tests: pass)_
+
 ## [0.25.0] - 2026-11-30
 
 ### Added
