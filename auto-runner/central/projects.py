@@ -8,11 +8,13 @@
 - Owners and admins manage members. The last owner of a project cannot be removed or demoted.
 - A project names its git repository (`repo_url`), so a runner can check it is pointed at the right checkout. Only
   `https://host/owner/repo`, `ssh://[user@]host[:port]/owner/repo` and `user@host:owner/repo` forms are taken, never
-  with a password or token in them: the service never holds git credentials. Owners and admins change it.
+  with a password or token in them: the service never holds git credentials. The path may have more than two parts
+  and percent-encoded bytes, as Azure DevOps uses (`ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`).
+  Owners and admins change it.
 """
 import re
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from . import accounts
 
@@ -22,7 +24,9 @@ ADMIN = "admin"
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 MAX_NAME = 200
 MAX_REPO_URL = 500
-_REPO_PATH_RE = re.compile(r"^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)+/?$")
+_SEGMENT = r"(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+"     # a path part; %XX is a percent-encoded byte (Azure DevOps
+                                                       # project names with spaces: POC-Microsoft%20Team-Internal)
+_REPO_PATH_RE = re.compile(r"^%s(?:/%s)+/?$" % (_SEGMENT, _SEGMENT))
 _HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 _USER_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SCP_RE = re.compile(r"^(?P<user>[A-Za-z0-9._-]+)@(?P<host>[^:/@]+):(?P<path>[^/].*)$")
@@ -43,8 +47,17 @@ REPO_URL_HELP = ("the repository URL must be https://host/owner/repo, ssh://host
                  " with no password or token in it")
 
 
+def _safe_parts(path):
+    """No part is `..` or `.`, and no percent-encoded byte decodes to a slash, a backslash or a control character."""
+    for part in path.strip("/").split("/"):
+        plain = unquote(part)
+        if plain in ("..", ".") or any(c in "/\\" or ord(c) < 32 for c in plain):
+            return False
+    return True
+
+
 def _repo_parts_ok(host, path):
-    return bool(host and _HOST_RE.match(host) and _REPO_PATH_RE.match(path) and ".." not in path.split("/"))
+    return bool(host and _HOST_RE.match(host) and _REPO_PATH_RE.match(path) and _safe_parts(path))
 
 
 def normalize_repo_url(url):
@@ -75,7 +88,7 @@ def normalize_repo_url(url):
 
 
 _KEY_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
-_KEY_PATH_RE = re.compile(r"^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)+$")
+_KEY_PATH_RE = re.compile(r"^%s(?:/%s)+$" % (_SEGMENT, _SEGMENT))
 
 
 def repo_key(url):
@@ -100,7 +113,7 @@ def repo_key(url):
     path = (path or "").strip("/")
     if path.lower().endswith(".git"):
         path = path[:-4]
-    if not host or not _KEY_HOST_RE.match(host) or not _KEY_PATH_RE.match(path) or ".." in path.split("/"):
+    if not host or not _KEY_HOST_RE.match(host) or not _KEY_PATH_RE.match(path) or not _safe_parts(path):
         return None
     return "%s/%s" % (host.lower(), path.lower())
 

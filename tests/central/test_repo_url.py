@@ -21,6 +21,9 @@ REPO = 'https://github.com/example/alpha.git'
     'ssh://git@github.com/example/alpha.git',
     'ssh://git@git.example.com:2222/example/alpha.git',
     'ssh://github.com/example/alpha',
+    'ssh://git@vs-ssh.visualstudio.com/v3/Flexsin/POC-Microsoft%20Team-Internal/flexsin_notebook_rag',   # Azure DevOps
+    'https://dev.azure.com/Flexsin/POC-Microsoft%20Team-Internal/_git/flexsin_notebook_rag',
+    'git@ssh.dev.azure.com:v3/Flexsin/POC-Microsoft%20Team-Internal/flexsin_notebook_rag',
 ])
 def test_accepted_repo_urls(url):
     assert projects.normalize_repo_url('  %s ' % url) == url
@@ -42,6 +45,10 @@ def test_accepted_repo_urls(url):
     'https://github.com:0/example/alpha', 'https://github.com:99999/example/alpha',
     'https://' + 'a' * 500 + '.com/example/alpha',
     'ext::sh -c touch% /tmp/pwned', 'git@-oProxyCommand=x:example/alpha',
+    'https://github.com/example/%2e%2e/alpha', 'https://github.com/example/a%2Fb',       # encoded .. and /
+    'https://github.com/example/a%5Cb', 'https://github.com/example/a%0Ab',              # backslash, newline
+    'https://github.com/example/alpha%2', 'https://github.com/example/alpha%zz',        # not a %XX byte
+    'https://github.com/example/./alpha',
 ])
 def test_refused_repo_urls(url):
     with pytest.raises(projects.ProjectError):

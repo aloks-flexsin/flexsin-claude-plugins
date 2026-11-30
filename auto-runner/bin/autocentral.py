@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 
@@ -47,18 +47,29 @@ TOKEN_ENV_PREFIX = 'AUTO_RUNNER_TOKEN_'
 SLUG = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$')     # as the central service's projects.SLUG_RE
 SCP = re.compile(r'^(?P<user>[A-Za-z0-9._-]+)@(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*):(?P<path>[^/].*)$')
 HOST = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$')
-PATH = re.compile(r'^[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)+$')
+SEGMENT = r'(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+'   # as central's projects._SEGMENT (%XX: Azure DevOps names)
+PATH = re.compile(r'^%s(?:/%s)+$' % (SEGMENT, SEGMENT))
 
 
 def default_token_env(slug):
     return TOKEN_ENV_PREFIX + re.sub(r'[^A-Za-z0-9]', '_', (slug or '').strip()).upper()
 
 
+def safe_parts(path):
+    """As central's projects._safe_parts: no `..` or `.` part, and no %XX that decodes to a slash, a backslash or a
+    control character."""
+    for part in path.strip('/').split('/'):
+        plain = unquote(part)
+        if plain in ('..', '.') or any(c in '/\\' or ord(c) < 32 for c in plain):
+            return False
+    return True
+
+
 def _key(host, path):
     path = path.strip('/')
     if path.lower().endswith('.git'):
         path = path[:-4]
-    if not host or not HOST.match(host) or not PATH.match(path) or '..' in path.split('/'):
+    if not host or not HOST.match(host) or not PATH.match(path) or not safe_parts(path):
         return None
     return f'{host.lower()}/{path.lower()}'
 

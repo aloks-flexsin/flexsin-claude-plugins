@@ -106,6 +106,9 @@ may not stick over plain http. The API endpoints do not use the cookie.
   page (audited as `project.repo_url` with the old and new value; a refusal as `project.repo_url.refused`, without the value).
   Only `https://host/owner/repo`, `ssh://[user@]host[:port]/owner/repo` and `user@host:owner/repo` are taken; a password, any
   user in an https URL, queries, fragments, other schemes and local paths are refused. The service never holds git credentials.
+  The path may have more than two parts and percent-encoded bytes, as Azure DevOps uses
+  (`ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`); a part that decodes to `..`, `.`, a slash, a
+  backslash or a control character is refused.
 
 ## Tasks (decision record 0007, step 4; `tasks.py`)
 

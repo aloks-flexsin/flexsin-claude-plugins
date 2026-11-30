@@ -93,6 +93,8 @@ def test_a_project_without_a_repo_url_is_refused(tmp_path, central, monkeypatch,
     ('https://github.com/e/r.git', True), ('ssh://git@github.com/e/r.git', True), ('git@github.com:e/r.git', True),
     ('http://github.com/e/r.git', False), ('git://github.com/e/r.git', False), ('-uhttps://github.com/e/r', False),
     ('ext::sh -c x', False), ('/srv/r.git', False), ('file:///srv/e/r.git', False),
+    ('ssh://git@vs-ssh.visualstudio.com/v3/Flexsin/POC-Microsoft%20Team-Internal/flexsin_notebook_rag', True),
+    ('https://github.com/e/%2e%2e/r', False),
 ])
 def test_only_https_and_ssh_urls_are_cloned(url, ok):
     assert aj.clonable(url) is ok
