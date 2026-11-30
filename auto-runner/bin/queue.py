@@ -32,6 +32,12 @@ An item may carry one slice line, `  *Slice:* 2 Customers export orders as CSV` 
 vertical slice it belongs to (docs/engineering-principles.md). `validate(..., require_slice=True)` asks every new item for
 one, and for the slices of one request to come in order (all of slice 1, then slice 2, ...).
 
+Item letters (central task T-36, Y8): every request uses one letter for its items, and the tooling, not the planner,
+makes it the final one. `next_letter(texts)` is the first letter A-Z, then AA, AB, ... (then three letters) not used by
+any item in `texts`; `reletter(text, letter, ids)` renames the request's item IDs (and every reference to them, as whole
+words) to that letter; `assign_letter(items_text, others)` re-letters a request whose letter an item in `others` (the
+queue, the other waiting requests) already uses, and leaves a request alone when it mixes letters.
+
 Note: this file is called queue.py because the plugin layout asks for it. Never put its folder on sys.path ahead of the standard
 library (it would shadow `import queue`); load it by path, as scripts/auto_queue.py and the tests do.
 """
@@ -261,6 +267,54 @@ def validate(queue_text, items_text, require_kind=False, require_slice=False):
         if len(block) < 80:
             errors.append(f'{item_id}: too short to work from; say what to build, where, and what must not change')
     return items, errors
+
+
+LETTER_ID = re.compile(r'\b([A-Z]{1,3})(\d+)\b')
+
+
+def letter_of(item_id):
+    m = LETTER_ID.fullmatch(item_id)
+    return m.group(1) if m else ''
+
+
+def _letters():
+    import itertools
+    import string
+    for width in (1, 2, 3):
+        for parts in itertools.product(string.ascii_uppercase, repeat=width):
+            yield ''.join(parts)
+
+
+def used_letters(texts):
+    """The letters the items of `texts` (queue files, requests) use."""
+    return {letter_of(i) for t in texts for i, _, _ in parse_items(t or '')} - {''}
+
+
+def next_letter(texts):
+    """The first letter not used by any item in `texts`: A-Z, then AA, AB, ..., then AAA ..."""
+    used = used_letters(texts)
+    return next(letter for letter in _letters() if letter not in used)
+
+
+def reletter(text, letter, ids):
+    """`text` with each ID in `ids` (and every reference to it, as a whole word) moved to `letter`: B3 -> AA3."""
+    ids = set(ids)
+    return LETTER_ID.sub(lambda m: letter + m.group(2) if m.group(0) in ids else m.group(0), text)
+
+
+def assign_letter(items_text, others):
+    """-> (items text, old letter, new letter, ids). A request whose one letter is used by an item in `others` gets the
+    next free letter (`next_letter` over `others` and the request); otherwise it comes back unchanged with new None.
+    A request that mixes letters is left alone (its own check says so)."""
+    ids = [i for i, _, _ in parse_items(items_text)]
+    letters = {letter_of(i) for i in ids}
+    if len(letters) != 1 or letters & {''}:
+        return items_text, None, None, ids
+    old = letters.pop()
+    if old not in used_letters(others):
+        return items_text, old, None, ids
+    new = next_letter(list(others) + [items_text])
+    return reletter(items_text, new, ids), old, new, ids
 
 
 def insert(queue_text, items_text, first=False):

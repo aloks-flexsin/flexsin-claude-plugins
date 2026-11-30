@@ -1,4 +1,5 @@
-"""An in-memory Forge for tests (no network). Records merges; like the real interface it cannot write a branch."""
+"""An in-memory Forge for tests (no network). Records merges and branch deletions; like the real interface it can only
+delete a branch (T-36, Y9), never write one."""
 import sys
 from pathlib import Path
 
@@ -12,6 +13,9 @@ class FakeForge(Forge):
         self.prs = prs or {}
         self.merges = []
         self.base = base if base is not None else []      # CI on the base head: list of {name, state}
+        self.deleted = []                                  # branches deleted, in order
+        self.gone = set()                                  # branches that no longer exist (deleting one is a no-op)
+        self.delete_error = None                           # a ForgeError to raise from delete_branch
 
     def _get(self, number):
         if number not in self.prs:
@@ -41,3 +45,12 @@ class FakeForge(Forge):
         cur['merged'] = True
         cur['state'] = 'closed'
         return {'merged': True, 'sha': 'merge-' + sha}
+
+    def delete_branch(self, branch):
+        if self.delete_error is not None:
+            raise self.delete_error
+        if branch in self.gone:
+            return {'deleted': False, 'gone': True}
+        self.deleted.append(branch)
+        self.gone.add(branch)
+        return {'deleted': True, 'gone': False}

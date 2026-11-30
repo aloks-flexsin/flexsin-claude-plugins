@@ -71,6 +71,14 @@ def test_branch_type_follows_the_kind_lines(kinds, expected):
     assert ar.branch_type(text) == expected
 
 
+def test_queue_commit_names_the_task(tmp_path):
+    d = tmp_path / 'task-31-csv'
+    d.mkdir()
+    assert ar.task_label(d.name, d) == 'task-31-csv'
+    (d / 'task.json').write_text('{"number": 31, "claim": "c"}', encoding='utf-8')
+    assert ar.task_label(d.name, d) == 'T-31 (task-31-csv)'
+
+
 def test_brief_and_numbering():
     assert ar.branch_brief('Add Login_Page!!') == 'add-login-page'
     assert ar.branch_brief('x' * 60) == 'x' * 40 and ar.branch_brief('***') == 'work'
@@ -79,6 +87,7 @@ def test_brief_and_numbering():
     assert ar.run_branch(me, 'feat', 'login', used.__contains__) == f'{me}/feat/login-3'
     assert ar.run_branch(me, 'fix', 'login', used.__contains__) == f'{me}/fix/login'
     assert ar.pr_title(f'{me}/fix/login-page', me, 2) == 'fix: login page (alok via bhawish-claude-auto-runner)'
+    assert ar.pr_title(f'{me}/feat/task-31-csv-export', me, 2) == 'feat: T-31 csv export (alok via bhawish-claude-auto-runner)'
     assert ar.pr_title('someone/else/fix/x', me, 2) == 'auto-runner: 2 commit(s) from someone/else/fix/x'
 
 
@@ -129,7 +138,7 @@ def test_a_new_branch_takes_only_the_oldest_request(project, capsys):
     request(project, 'bb-second', 'A4')
     assert ar.run(project, max_iterations=1, claude=picking_agent(), allow_dirty=True) == 0
     queue_text = (project / '.auto' / 'queue.md').read_text(encoding='utf-8')
-    assert '**A3' in queue_text and '**A4' not in queue_text
+    assert '**B3' in queue_text and '**A4' not in queue_text and '**B4' not in queue_text   # the queue uses A (Y8)
     assert (project / '.auto' / 'pending' / 'bb-second').exists()
     assert ar.git(worktree(project), 'branch', '--show-current') == 'tester/acct-claude-auto-runner/feat/aa-first'
     assert "request 'bb-second' waits: tester/acct-claude-auto-runner/feat/aa-first is not merged into main yet" in capsys.readouterr().out

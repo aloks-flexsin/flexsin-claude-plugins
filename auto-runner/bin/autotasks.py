@@ -90,7 +90,7 @@ def _claim(project, number):
     try:
         return json.loads((_auto(project) / CLAIMS / f'{number}.json').read_text(encoding='utf-8'))['claim']
     except (OSError, ValueError, KeyError):
-        raise TaskError(f'this computer holds no claim on task {number}: take it with "next" first') from None
+        raise TaskError(f'this computer holds no claim on {task_ref(number)}: take it with "next" first') from None
 
 
 def runner_label(env=None):
@@ -190,8 +190,18 @@ def post_plan(project, number, plan_text, items_text, env=None, send=None, facts
     return _call(transport(project, env, send), 'POST', f'/api/v1/tasks/{int(number)}/plan', body)['task']
 
 
+def whole_words(slug, limit):
+    """A dashed slug cut to at most `limit` characters at the last '-' (one long word is cut at the limit)."""
+    if len(slug) <= limit:
+        return slug.strip('-')
+    cut = slug[:limit]
+    if slug[limit] != '-' and '-' in cut:
+        cut = cut[:cut.rindex('-')]
+    return cut.strip('-')
+
+
 def brief(title):
-    return re.sub(r'[^a-z0-9]+', '-', (title or '').lower()).strip('-')[:30].strip('-') or 'task'
+    return whole_words(re.sub(r'[^a-z0-9]+', '-', (title or '').lower()).strip('-'), 30) or 'task'
 
 
 def start(project, number, env=None, send=None):
@@ -200,7 +210,7 @@ def start(project, number, env=None, send=None):
     claim = _claim(project, number)
     task = _call(transport(project, env, send), 'GET', f'/api/v1/tasks/{int(number)}')['task']
     if task['status'] not in ('building', 'queued') or not task['items'].strip():
-        raise TaskError(f'task {number} is {task["status"]}, not approved for building')
+        raise TaskError(f'{task_ref(number)} is {task["status"]}, not approved for building')
     slug = f'task-{int(number)}-{brief(task["title"])}'
     folder = _auto(project) / 'pending' / slug
     folder.mkdir(parents=True, exist_ok=True)
@@ -240,14 +250,51 @@ def propose(project, title, plan_text, items_text, env=None, send=None):
     return task['number']
 
 
-def add(project, title, description='', pool=False, env=None, send=None):
+def add(project, title, description='', pool=False, env=None, send=None, follow_up_of=None, depends_on=None):
     """An open task for this person, or for the project's pool (`pool`), to be planned by a runner later
-    (/auto-runner:add; decision record 0012). -> its number."""
+    (/auto-runner:add; decision record 0012). `follow_up_of` is a task number and `depends_on` a list of them; the
+    service checks that they are tasks of this project. -> its number."""
     if not title.strip():
         raise TaskError('add needs a title (--title)')
-    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks',
-                  {'title': title, 'description': description, 'approval': 'open', 'pool': bool(pool)})
+    body = {'title': title, 'description': description, 'approval': 'open', 'pool': bool(pool)}
+    if follow_up_of is not None:
+        body['follow_up_of'] = int(follow_up_of)
+    if depends_on:
+        body['depends_on'] = [int(n) for n in depends_on]
+    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks', body)
     return reply['task']['number']
+
+
+def task_ref(n):
+    """How a task is named for people: 31 -> "T-31" (the API and slugs keep the bare number)."""
+    return f'T-{int(n)}'
+
+
+def parse_task_ref(text):
+    """A task number from "T-31", "t-31", "#31" or "31" -> int, or None when it is not one."""
+    body = str(text if text is not None else '').strip()
+    if body[:1] == '#':
+        body = body[1:]
+    elif body[:2].lower() == 't-':
+        body = body[2:]
+    body = body.strip()
+    return int(body) if body.isascii() and body.isdigit() else None
+
+
+def _number_arg(text):
+    n = parse_task_ref(text)
+    if n is None:
+        raise argparse.ArgumentTypeError(f'{text!r} is not a task number (use T-12, #12 or 12)')
+    return n
+
+
+def parse_numbers(text):
+    """'4,5', '#4, 5' or 'T-4, T-5' -> [4, 5]; TaskError for anything that is not a task number."""
+    parts = [p.strip() for p in (text or '').split(',') if p.strip()]
+    numbers = [parse_task_ref(p) for p in parts]
+    if any(n is None for n in numbers):
+        raise TaskError(f'--depends-on takes task numbers such as T-4,T-5, not {text!r}')
+    return numbers
 
 
 def set_manual(project, number, on, env=None, send=None):
@@ -279,7 +326,7 @@ def line(task):
     """One task as `list` prints it."""
     who = f' (worked by {task["runner"]})' if task.get('runner') else ''
     status = SHOWN.get(task['status'], task['status'])
-    return f'#{task["number"]} [{status}] {task["title"]} - {task["assignee"]}{who}'
+    return f'{task_ref(task["number"])} [{status}] {task["title"]} - {task["assignee"]}{who}'
 
 
 # ---------- used by the runner ----------
@@ -443,11 +490,11 @@ def finish(t, auto_dir, done, branch, pr_url, note, on_error=None, facts=None):
         _report(on_error, e, path)
         if getattr(e, 'status', None) == 409:
             (Path(auto_dir) / CURRENT).unlink(missing_ok=True)
-        return f'task {task["number"]}: could not report to the central service ({e})'
+        return f'{task_ref(task["number"])}: could not report to the central service ({e})'
     if done:
         (Path(auto_dir) / CURRENT).unlink(missing_ok=True)
-        return f'task {task["number"]} reported done'
-    return f'task {task["number"]} reported stopped ({note})'
+        return f'{task_ref(task["number"])} reported done'
+    return f'{task_ref(task["number"])} reported stopped ({note})'
 
 
 def print_screenshots(paths, problems):
@@ -466,10 +513,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=('next', 'attachments', 'plan', 'start', 'record', 'propose', 'list', 'decide', 'add',
                                     'manual'))
-    ap.add_argument('number', nargs='?', type=int)
+    ap.add_argument('number', nargs='?', type=_number_arg)
     ap.add_argument('decision', nargs='?', choices=(*DECISIONS, 'on', 'off'))
     ap.add_argument('--description-file', default='')
     ap.add_argument('--pool', action='store_true', help='add: put the task in the pool instead of taking it yourself')
+    ap.add_argument('--follow-up-of', type=_number_arg, default=None, help='add: the number of the task this one follows up')
+    ap.add_argument('--depends-on', default='', help='add: task numbers this one waits for, e.g. 4,5')
     ap.add_argument('--comment', default='')
     ap.add_argument('--project', default=os.environ.get('CLAUDE_PROJECT_DIR') or '.')
     ap.add_argument('--plan', default='')
@@ -493,7 +542,7 @@ def main(argv=None):
             if not task:
                 print('No task waiting for you in this project. Add one on the central page (Tasks) or give /auto-runner:auto a task.')
                 return 0
-            print(f'Task {task["number"]}: {task["title"]}\nAction: {reply["action"]}\n')
+            print(f'{task_ref(task["number"])}: {task["title"]}\nAction: {reply["action"]}\n')
             for key in ('description', 'comment', 'plan', 'items'):
                 if task.get(key):
                     print(f'--- {key} ---\n{task[key]}\n')
@@ -506,26 +555,27 @@ def main(argv=None):
             print_screenshots(*fetch_attachments(a.project, a.number))
         elif a.cmd == 'plan':
             task = post_plan(a.project, a.number, read(a.plan), read(a.items))
-            print(f'Task {task["number"]}: the plan waits for approval on the central page (Tasks).')
+            print(f'{task_ref(task["number"])}: the plan waits for approval on the central page (Tasks).')
         elif a.cmd == 'start':
             print(start(a.project, a.number))
         elif a.cmd == 'record':
-            print(f'Recorded as task {record(a.project, a.slug, a.title, read(a.plan), read(a.items))}.')
+            print(f'Recorded as {task_ref(record(a.project, a.slug, a.title, read(a.plan), read(a.items)))}.')
         elif a.cmd == 'propose':
             n = propose(a.project, a.title, read(a.plan), read(a.items))
-            print(f'Task {n}: the plan waits for approval on the central page (Tasks); once approved, '
+            print(f'{task_ref(n)}: the plan waits for approval on the central page (Tasks); once approved, '
                   f'"autotasks.py next" hands it back to build.')
         elif a.cmd == 'add':
-            n = add(a.project, a.title, read(a.description_file), a.pool)
-            print(f'Task {n}: added {"to the pool" if a.pool else "for you"}; a runner plans it next'
+            n = add(a.project, a.title, read(a.description_file), a.pool, follow_up_of=a.follow_up_of,
+                    depends_on=parse_numbers(a.depends_on))
+            print(f'{task_ref(n)}: added {"to the pool" if a.pool else "for you"}; a runner plans it next'
                   ' (in auto mode the plan is approved and built without waiting for a person).')
         elif a.cmd == 'manual':
             task = set_manual(a.project, a.number, a.decision == 'on')
-            print(f'Task {task["number"]}: ' + ('manual: a person decides its plan.' if task.get('manual')
+            print(f'{task_ref(task["number"])}: ' + ('manual: a person decides its plan.' if task.get('manual')
                                                else 'decided like the rest of the project.'))
         elif a.cmd == 'decide':
             task = decide(a.project, a.number, a.decision, a.comment)
-            print(f'Task {task["number"]}: {DECISIONS[a.decision]}')
+            print(f'{task_ref(task["number"])}: {DECISIONS[a.decision]}')
         else:
             for t in listing(a.project):
                 print(line(t))

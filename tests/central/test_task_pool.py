@@ -84,6 +84,12 @@ def test_supervisor_adds_a_task_to_the_pool(app, pool, conn):
                                json={'title': 'x', 'from': 'y', 'assignee': 'nobody@example.com'},
                                headers={'Authorization': 'Bearer ' + token})
     assert bad.status_code == 400
+    clean = new_client(app).post('/api/v1/supervisor/tasks?project=alpha', json={'title': '"fix the export�', 'from': 'review #4'},
+                                 headers={'Authorization': 'Bearer ' + token})
+    assert clean.get_json()['task']['title'] == 'Fix the export'
+    chatter = new_client(app).post('/api/v1/supervisor/tasks?project=alpha', json={'title': 'Let me fix it', 'from': 'review #5'},
+                                   headers={'Authorization': 'Bearer ' + token})
+    assert chatter.status_code == 400 and 'chatter' in chatter.get_data(as_text=True)
 
 
 # ---------- order and who may take what ----------

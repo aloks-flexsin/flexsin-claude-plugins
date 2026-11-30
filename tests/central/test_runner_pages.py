@@ -30,7 +30,7 @@ def test_runners_show_on_the_board_and_runs_with_their_state_in_words(app, team,
     assert beat(app, team, state='building #3', task=3, spend_usd=1.5).status_code == 200
     for path in PAGES:
         text = page(team, 'viewer', path)
-        assert LABEL in text and 'Building · task #3' in text and 'spent today $1.50' in text
+        assert LABEL in text and 'Building · task T-3' in text and 'spent today $1.50' in text
     clock.now = START + datetime.timedelta(minutes=10)
     beat(app, team, state='watching')
     assert 'Watching for work' in page(team, 'owner', '/projects/alpha/tasks')

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% from "_project.html" import header with context %}
-{% block title %}Client link for #{{ task.number }}{% endblock %}
+{% block title %}Client link for T-{{ task.number }}{% endblock %}
 {% block content %}
 {{ header(project, "task", ("#" ~ task.number ~ " " ~ task.title, back), "Client link") }}
 <div class="form-card">

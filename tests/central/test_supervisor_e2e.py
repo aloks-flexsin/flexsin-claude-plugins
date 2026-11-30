@@ -593,3 +593,48 @@ def test_the_version_comes_from_the_base_files_when_there_is_no_heading(app, tea
     [out] = sup_mod.release_step('alpha', http, release_reader(package='0.1.0'), 'origin/main')
     assert out['version'] == '0.2.0'
     assert sup_mod.release_item_id([{'items': '- [ ] **R4 x.**'}, {'items': '**R2 y.**'}]) == 'R5'
+
+
+# ---------- a merged runner branch is deleted (T-36, Y9) ----------
+
+def _merged_with_branch(app, team, sup, conn, head, number, protected=None):
+    http = http_for(app, sup)
+    n = add(team, title='Branch %s' % number)
+    finish(app, team, n, number)
+    entry = pr_entry(sha='h%d' % number)
+    entry['pr']['head_ref'] = head
+    forge = FakeForge({number: entry})
+    def read(ref, path):
+        if path == '.claude/auto.json':
+            return json.dumps({'autonomy': 'manual', 'lanes': {'protected': protected or []}}), 'cfg-sha'
+        return POLICY, 'sha-1'
+    [out] = sup_mod.merge_step('alpha', http, read, 'origin/main', forge, MERGER)
+    return out, forge
+
+
+def test_a_merged_runner_branch_is_deleted_and_recorded(app, team, conn, sup):
+    out, forge = _merged_with_branch(app, team, sup, conn, 'alok/bhawish-claude-auto-runner/feat/task-9-x', 41)
+    assert out['outcome'] == 'merged' and forge.deleted == ['alok/bhawish-claude-auto-runner/feat/task-9-x']
+    assert out['branch'] == {'branch': 'alok/bhawish-claude-auto-runner/feat/task-9-x', 'outcome': 'deleted', 'reason': ''}
+    [done] = audit_for(conn, 'supervisor.merge.done')
+    assert done['detail']['branch']['outcome'] == 'deleted'
+
+
+def test_a_persons_branch_the_base_and_a_protected_branch_are_kept(app, team, conn, sup):
+    out, forge = _merged_with_branch(app, team, sup, conn, 'alok/bhawish-claude-browser/feat/x', 42)
+    assert forge.deleted == [] and out['branch']['outcome'] == 'kept' and 'not a runner' in out['branch']['reason']
+    out, forge = _merged_with_branch(app, team, sup, conn, 'alok/a-claude-auto-runner/release/keep', 43,
+                                     protected=['*/release/*'])
+    assert forge.deleted == [] and out['branch'] == {'branch': 'alok/a-claude-auto-runner/release/keep',
+                                                       'outcome': 'kept', 'reason': 'protected (lanes.protected)'}
+    assert sup_mod.delete_merged_branch(FakeForge(), {'head_ref': 'main', 'base': 'main'}, [])['outcome'] == 'kept'
+
+
+def test_a_branch_already_gone_or_a_refused_delete_never_undoes_the_merge(app, team, conn, sup):
+    from tests.auto_runner.fake_forge import ForgeError
+    forge = FakeForge()
+    forge.gone.add('a/x-claude-auto-runner/feat/y')
+    assert sup_mod.delete_merged_branch(forge, {'head_ref': 'a/x-claude-auto-runner/feat/y', 'base': 'main'}, [])['outcome'] == 'gone'
+    forge.delete_error = ForgeError('DELETE failed with HTTP 403', 403)
+    got = sup_mod.delete_merged_branch(forge, {'head_ref': 'a/x-claude-auto-runner/feat/z', 'base': 'main'}, [])
+    assert got['outcome'] == 'failed' and '403' in got['reason']

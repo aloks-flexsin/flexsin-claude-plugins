@@ -68,7 +68,7 @@
   <h3>Client link</h3>
   {% if client_links %}
   <p class="muted">{{ live_links }} live link{{ "s" if live_links != 1 }}. Anyone with a link sees only this Client view, without signing in.</p>
-  <form method="post" action="{{ url_for('reports.share_create', slug=project.slug, number=task.number) }}" class="inline" data-confirm="Make a client link for #{{ task.number }}?" data-confirm-detail="Anyone with the link sees this task's Client view, without signing in, until it is revoked." data-confirm-action="Make link">
+  <form method="post" action="{{ url_for('reports.share_create', slug=project.slug, number=task.number) }}" class="inline" data-confirm="Make a client link for T-{{ task.number }}?" data-confirm-detail="Anyone with the link sees this task's Client view, without signing in, until it is revoked." data-confirm-action="Make link">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn">Make client link</button></form>
   {% if live_links %}{{ ui.danger_form(url_for('reports.share_revoke', slug=project.slug, number=task.number), "Revoke links", "Revoke the client links of #" ~ task.number ~ "?", "Every link made for this task stops working.") }}{% endif %}
   {% else %}<p class="muted">Client links are off for this project; an owner turns them on in Settings › Repository.</p>{% endif %}

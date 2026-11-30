@@ -40,7 +40,7 @@ def test_the_board_shows_each_task_in_its_columns_with_counts(team, conn):
     assert [h for h in re.findall(r'<h2 id="col-\w+"><span>([A-Za-z ]+?) <span', page)] == HEADINGS
     expect = {'open': ['T-open'], 'planning': ['T-planning', 'T-changes-requested'], 'approval': ['T-plan-review'],
               'ready': ['T-approved', 'T-queued'], 'building': ['T-building']}
-    assert 'id="col-done"' not in page and '2 tasks are done. They are under' in page
+    assert 'id="col-done"' not in page and '2 tasks are done. 2 were closed, not done. They are under' in page
     for key, titles in expect.items():
         col = column(page, key)
         assert '<span class="count">%d</span>' % len(titles) in col

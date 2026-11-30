@@ -92,6 +92,36 @@ def pr_number(url):
     return int(parts[-1]) if len(parts) >= 2 and parts[-2] == 'pull' and parts[-1].isdigit() else None
 
 
+RUNNER_BRANCH = '*-claude-auto-runner/*'
+
+
+def protected_branches(read, base_ref):
+    """The `lanes.protected` branch patterns of `.claude/auto.json` on the base (none when it cannot be read)."""
+    try:
+        got = read(base_ref, '.claude/auto.json')
+        lanes = (json.loads(got[0]) if got else {}).get('lanes') or {}
+        patterns = lanes.get('protected') or []
+        return [p for p in patterns if isinstance(p, str)]
+    except Exception:                                      # noqa: BLE001 - an unreadable config protects nothing extra
+        return []
+
+
+def delete_merged_branch(forge, info, protected):
+    """After a merge (T-36, Y9): delete the PR's head branch when it is a runner's (`*-claude-auto-runner/*`), not the
+    base and not `lanes.protected`. -> {branch, outcome: deleted | gone | kept | failed, reason}. Never raises."""
+    import fnmatch
+    branch, base = info.get('head_ref') or '', info.get('base') or ''
+    if not branch or branch == base or not fnmatch.fnmatchcase(branch, RUNNER_BRANCH):
+        return {'branch': branch, 'outcome': 'kept', 'reason': 'not a runner branch'}
+    if any(fnmatch.fnmatchcase(branch, p) for p in protected):
+        return {'branch': branch, 'outcome': 'kept', 'reason': 'protected (lanes.protected)'}
+    try:
+        got = forge.delete_branch(branch)
+    except (autoforge.ForgeError, NotImplementedError) as e:
+        return {'branch': branch, 'outcome': 'failed', 'reason': str(e) or 'the forge cannot delete branches'}
+    return {'branch': branch, 'outcome': 'gone' if got.get('gone') else 'deleted', 'reason': ''}
+
+
 def merge_step(project, http, read, base_ref, forge, merger):
     """Merge the done tasks whose pull request passes `autogates.merge_gate`. -> list of {"task", "verdict", "outcome",
     "reasons"} for the tasks it acted on; `outcome` is "merged", "refused", "failed" or "error".
@@ -105,6 +135,7 @@ def merge_step(project, http, read, base_ref, forge, merger):
     if status != 200 or not isinstance(state, dict):
         return [{'task': None, 'verdict': None, 'outcome': 'error', 'reasons': ['could not read the state']}]
     loaded = gates.gate_inputs(read, base_ref)
+    protected = protected_branches(read, base_ref)
     out = []
     for task in state.get('tasks', []):
         number, pr = task.get('number'), pr_number(task.get('pr_url'))
@@ -134,8 +165,9 @@ def merge_step(project, http, read, base_ref, forge, merger):
             http('POST', path, dict(base, phase='failed', reasons=[str(e)]))
             out.append({'task': number, 'verdict': 'merge', 'outcome': 'failed', 'reasons': [str(e)]})
             continue
-        http('POST', path, dict(base, phase='done', reasons=[], merge_sha=result.get('sha')))
-        out.append({'task': number, 'verdict': 'merge', 'outcome': 'merged', 'reasons': []})
+        cleaned = delete_merged_branch(forge, info, protected)      # a merged runner branch does not pile up (Y9)
+        http('POST', path, dict(base, phase='done', reasons=[], merge_sha=result.get('sha'), branch=cleaned))
+        out.append({'task': number, 'verdict': 'merge', 'outcome': 'merged', 'reasons': [], 'branch': cleaned})
     return out
 
 

@@ -61,7 +61,7 @@ def test_a_long_plan_is_read_first_and_next_never_leaves_the_site(app, team, con
     assert 'value="approve"' not in page and 'class="btn primary" href="/projects/alpha/tasks/%d">Read plan' % n in page
     resp = post(team['clients']['manager'], '/projects/alpha/tasks/%d/decide' % n, decision='approve',
                 next='//evil.example/x')
-    assert resp.headers['Location'].endswith('/projects/alpha/tasks/%d' % n)
+    assert resp.headers['Location'].split('?', 1)[0].endswith('/projects/alpha/tasks/%d' % n)
 
 
 def test_my_work_filters_by_project_and_lists_each_task_once(app, team, conn):
@@ -72,7 +72,7 @@ def test_my_work_filters_by_project_and_lists_each_task_once(app, team, conn):
     send_run(app, team, n)
     page = team['clients']['dev'].get('/my').get_data(as_text=True)
     assert 'aria-current="page">All projects</a>' in page and 'href="/my?project=beta"' in page   # the page's chips
-    assert page.count('href="/projects/alpha/tasks/%d">#%d CSV export' % (n, n)) == 1      # mine, not also "the team's"
+    assert page.count('href="/projects/alpha/tasks/%d">T-%d CSV export' % (n, n)) == 1      # mine, not also "the team's"
     assert '1 of 2 items' in page and 'on E2' in page
     beta_only = team['clients']['dev'].get('/my?project=beta').get_data(as_text=True)
     assert 'CSV export' not in beta_only and 'href="/my?project=beta" aria-current="page">Beta</a>' in beta_only
@@ -126,7 +126,7 @@ def test_new_task_page_and_done_when(team, conn):
     assert 'name="assignee"' in team['clients']['admin'].get('/projects/alpha/tasks/new').get_data(as_text=True)
     assert team['clients']['viewer'].get('/projects/alpha/tasks/new').status_code == 403
     resp = post(c, '/projects/alpha/tasks', title='CSV', description='Users ask.', done_when='A test downloads it.')
-    row = tasks.get(conn, team['alpha']['id'], int(resp.headers['Location'].rsplit('/', 1)[1]))
+    row = tasks.get(conn, team['alpha']['id'], int(resp.headers['Location'].split('?', 1)[0].rsplit('/', 1)[1]))
     assert row['description'] == 'Users ask.\n\nDone when:\nA test downloads it.'
     assert tasks.with_done_when('', 'x') == 'Done when:\nx' and tasks.with_done_when('a', ' ') == 'a'
 
@@ -143,7 +143,7 @@ def test_the_decision_bar_is_for_deciders_only(app, team):
     n = planned(app, team)
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
     assert 'Approve plan' in page and 'Request changes…' in page and 'textarea id="d-comment" name="comment"' in page
-    assert 'data-confirm="Reject task #%d CSV export?"' % n in page
+    assert 'data-confirm="Reject task T-%d CSV export?"' % n in page
     assert 'aria-current="step"><span class="step-dot" aria-hidden="true"></span>Approval' in page
     assert '<strong>CSV</strong>' in page                                        # the plan is rendered, escaped
     viewer = team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)

@@ -46,7 +46,7 @@ def test_header_and_every_heading_once_in_order():
     text = ap.pr_body(facts())
     assert text.startswith('# Pull Request: CSV export\n')
     for line in ('**PR ID:** assigned by GitHub on creation', '**Author:** u/a-claude-auto-runner (AI agent)',
-                 '**Branch:** `u/a-claude-auto-runner/feat/csv` → `main`', '**Linked Issue:** central task #7',
+                 '**Branch:** `u/a-claude-auto-runner/feat/csv` → `main`', '**Linked Issue:** T-7',
                  '**Status:** Ready for Review'):
         assert line in text
     positions = [text.index(h) for h in HEADINGS]

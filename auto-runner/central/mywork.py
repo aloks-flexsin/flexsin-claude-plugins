@@ -43,11 +43,11 @@ def collect(db, account, moment, only=None):
                 t["progress"] = None
             if t["status"] == "plan_review" and (t["assignee_id"] == account["id"] or projects.allows(role, tasks.APPROVER_ROLE)):
                 out["approve"].append(t)
-            elif t["assignee_id"] == account["id"] and t["status"] not in ("done", "rejected"):
+            elif t["assignee_id"] == account["id"] and t["status"] not in tasks.FINISHED:
                 out["mine"].append(t)
             elif t["live"] and t["status"] in tasks.RUNNER_SIDE:
                 out["team"].append(t)
-            if t["status"] == "done":
+            if t["status"] in ("done", "done_elsewhere"):
                 out["done"].append(t)
         if projects.allows(role, "manager"):
             for b in db.query(blockers._ROW + " AND b.status IN (%s) ORDER BY b.created_at"

@@ -93,14 +93,16 @@ def item_facts(block):
     return one(m.group(1) if m else ''), one(acceptance).rstrip('.')
 
 
-def format_entry(item, title, commit, acceptance, tests, sentence):
-    facts = '; '.join(x for x in (f'{item} {title}'.strip(), f'commit {commit}' if commit else '',
+def format_entry(item, title, commit, acceptance, tests, sentence, task=None):
+    """`task`, a central task number, leads the facts as `T-31 · `."""
+    head = f'{item} {title}'.strip()
+    facts = '; '.join(x for x in ((f'T-{task} · {head}' if task else head), f'commit {commit}' if commit else '',
                                   f'acceptance: {acceptance}' if acceptance else '', f'tests: {tests}' if tests else '') if x)
     return f'- {sentence.strip()} _({facts})_'
 
 
 def has_entry(text, item):
-    return re.search(rf'^- .*_\({re.escape(item)}\b', text, re.M) is not None
+    return re.search(rf'^- .*_\((?:T-\d+ · )?{re.escape(item)}\b', text, re.M) is not None
 
 
 def _unreleased_bounds(lines):
@@ -145,14 +147,14 @@ def add_entry(text, kind, entry):
     return '\n'.join(out) + '\n'
 
 
-def append_entry(path, kind, item, title, commit, acceptance, tests, sentence):
+def append_entry(path, kind, item, title, commit, acceptance, tests, sentence, task=None):
     """Add the item's entry to the changelog at `path`. -> True when written, False when the item is already there."""
     path = Path(path)
     text = path.read_text(encoding='utf-8') if path.exists() else ''
     if has_entry(text, item):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(add_entry(text, kind, format_entry(item, title, commit, acceptance, tests, sentence)), encoding='utf-8')
+    path.write_text(add_entry(text, kind, format_entry(item, title, commit, acceptance, tests, sentence, task)), encoding='utf-8')
     return True
 
 

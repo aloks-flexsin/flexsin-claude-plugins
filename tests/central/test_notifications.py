@@ -60,7 +60,7 @@ def test_a_posted_plan_reaches_the_assignee_and_managers_and_owners_only(app, te
     n = add(team)
     claim = take(app, team)['claim']
     assert plan(app, team, n, claim).status_code == 200
-    text = 'Plan waiting: #%d CSV export' % n
+    text = 'Plan waiting: T-%d CSV export' % n
     assert waiting(conn, team, 'plan') == {'dev': [text], 'owner': [text], 'manager': [text]}
     row = rows(conn, team, 'manager', 'plan')[0]
     assert row['link'] == '/projects/alpha/tasks/%d' % n and row['project_slug'] == 'alpha'
@@ -70,7 +70,7 @@ def test_a_posted_plan_reaches_the_assignee_and_managers_and_owners_only(app, te
 
 def test_a_plan_proposed_for_page_approval_notifies_and_a_terminal_one_does_not(app, team, conn):
     n, _ = propose(app, team)
-    assert waiting(conn, team, 'plan') == {who: ['Plan waiting: #%d Fix login' % n] for who in ('dev', 'owner', 'manager')}
+    assert waiting(conn, team, 'plan') == {who: ['Plan waiting: T-%d Fix login' % n] for who in ('dev', 'owner', 'manager')}
     api(app, 'POST', '/api/v1/tasks', team['token']['dev'], {'runner': 'laptop', 'title': 'Other', 'plan': 'p',
                                                              'items': '- [ ] **F2 x.**'})
     assert len(rows(conn, team, 'owner')) == 1
@@ -94,7 +94,7 @@ def test_changes_reach_the_assignee_only_and_the_next_plan_resolves_them(app, te
     claim = take(app, team)['claim']
     plan(app, team, n, claim)
     assert decide(team, n, 'changes', who='manager', comment='Add a header row.').status_code == 302
-    assert waiting(conn, team, 'changes') == {'dev': ['Changes asked on #%d CSV export' % n]}
+    assert waiting(conn, team, 'changes') == {'dev': ['Changes asked on T-%d CSV export' % n]}
     assert rows(conn, team, 'dev', 'changes')[0]['link'] == '/projects/alpha/tasks/%d' % n
     assert waiting(conn, team, 'plan') == {}                          # the decision resolved the plan
 
@@ -110,7 +110,7 @@ def test_changes_reach_the_assignee_only_and_the_next_plan_resolves_them(app, te
 
 def test_an_admin_assigning_to_someone_else_notifies_them(app, team, conn):
     n = add(team, who='admin', assignee=team['accounts']['dev']['id'], title='Pick colours')
-    assert waiting(conn, team, 'assigned') == {'dev': ['Assigned to you: #%d Pick colours' % n]}
+    assert waiting(conn, team, 'assigned') == {'dev': ['Assigned to you: T-%d Pick colours' % n]}
     assert rows(conn, team, 'dev', 'assigned')[0]['link'] == '/projects/alpha/tasks/%d' % n
     add(team, who='dev', title='Mine')                                 # a task for yourself notifies no one
     assert len(rows(conn, team, 'dev')) == 1
@@ -122,17 +122,17 @@ def test_reassigning_through_release_notifies_the_new_assignee_and_resolves_plan
                 assignee=team['accounts']['manager']['id'])
     assert resp.status_code == 302
     assert waiting(conn, team, 'plan') == {}
-    assert waiting(conn, team, 'assigned') == {'manager': ['Assigned to you: #%d Fix login' % n]}
+    assert waiting(conn, team, 'assigned') == {'manager': ['Assigned to you: T-%d Fix login' % n]}
 
     n2 = add(team, title='Second')
     claim = take(app, team)['claim']
     plan(app, team, n2, claim)
     decide(team, n2, 'changes', who='owner', comment='Smaller.')
-    assert waiting(conn, team, 'changes') == {'dev': ['Changes asked on #%d Second' % n2]}
+    assert waiting(conn, team, 'changes') == {'dev': ['Changes asked on T-%d Second' % n2]}
     post(team['clients']['admin'], '/projects/alpha/tasks/%d/release' % n2, confirm='1',
          assignee=team['accounts']['owner']['id'])
     assert waiting(conn, team, 'changes') == {}
-    assert waiting(conn, team, 'assigned')['owner'] == ['Assigned to you: #%d Second' % n2]
+    assert waiting(conn, team, 'assigned')['owner'] == ['Assigned to you: T-%d Second' % n2]
 
 
 def test_taking_a_task_back_without_a_new_person_keeps_a_waiting_plan(app, team, conn):
@@ -236,7 +236,7 @@ def test_a_subscribed_person_gets_one_push_per_notification_with_the_text_and_li
     assert len(sender.sent) == 1                                      # only the manager has a browser subscribed
     sent = sender.sent[0]
     assert sent['subscription']['endpoint'] == ENDPOINT and sent['subscription']['keys']['auth']
-    assert sent['payload']['body'] == 'Plan waiting: #%d CSV export' % n
+    assert sent['payload']['body'] == 'Plan waiting: T-%d CSV export' % n
     assert sent['payload']['link'] == '/projects/alpha/tasks/%d' % n
     assert sent['payload']['title'] == 'Alpha'
     assert sent['vapid'] == {'private_key': KEYS['CENTRAL_VAPID_PRIVATE_KEY'], 'subject': KEYS['CENTRAL_VAPID_SUBJECT']}

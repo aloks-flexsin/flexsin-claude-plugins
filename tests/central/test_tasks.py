@@ -47,7 +47,7 @@ def api(app, method, path, token, body=None):
 def add(team, title='CSV export', who='dev', **form):
     resp = post(team['clients'][who], '/projects/alpha/tasks', title=title, description='Export the table as CSV.', **form)
     assert resp.status_code == 302, resp.get_data(as_text=True)
-    return int(resp.headers['Location'].rsplit('/', 1)[1])
+    return int(resp.headers['Location'].split('?', 1)[0].rsplit('/', 1)[1])
 
 
 def take(app, team, runner='alok/bhawish-claude-auto-runner', who='dev'):
@@ -306,9 +306,9 @@ def test_the_assignee_and_an_admin_close_an_open_task_with_a_reason(app, team, c
     assert tasks.get(conn, team['alpha']['id'], n)['status'] == 'open'
     assert close(team, n, confirm='1').status_code == 302
     row = tasks.get(conn, team['alpha']['id'], n)
-    assert (row['status'], row['note'], row['claim_id']) == ('rejected', 'Not needed any more.', None)
+    assert (row['status'], row['note'], row['claim_id']) == ('closed', 'Not needed any more.', None)
     assert close(team, m, who='admin', reason='Duplicate.', confirm='1').status_code == 302
-    assert tasks.get(conn, team['alpha']['id'], m)['status'] == 'rejected'
+    assert tasks.get(conn, team['alpha']['id'], m)['status'] == 'closed'
     assert take(app, team)['task'] is None                                       # next no longer takes it
     assert len(audit.rows(conn, 'task.close')) == 2
     page = team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)

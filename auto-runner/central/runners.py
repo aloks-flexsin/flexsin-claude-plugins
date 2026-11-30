@@ -333,7 +333,7 @@ def words(row, moment):
         key = "silent"
     text = WORDS.get(key, (row["state"] or "").capitalize())
     if task and key in ("planning", "building"):
-        text += " task #%d" % task
+        text += " task T-%d" % task
     return key, task, text
 
 

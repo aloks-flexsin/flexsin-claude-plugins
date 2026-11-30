@@ -280,7 +280,7 @@ def attachment_delete(slug, number, attachment_id):
         abort(403)
     if not ui.confirmed():
         return ui.confirm_page("Delete the screenshot %s?" % row["filename"],
-                               "It is removed from task #%d for everyone. This cannot be undone." % number,
+                               "It is removed from task T-%d for everyone. This cannot be undone." % number,
                                "Delete screenshot", url_for("tasks.task_page", slug=slug, number=number))
     delete(db, g.project, number, attachment_id, g.account)
     audit.record(db, "task.attachment.delete", sessions.iso(auth.now()), account_id=g.account["id"],

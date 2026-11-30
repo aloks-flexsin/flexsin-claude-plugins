@@ -55,9 +55,9 @@ def test_reject_and_release_ask(world, conn):
     t = tasks.create(conn, world['alpha'], owner, owner, 'CSV export', '', NOW)
     _, claim = tasks.take_next(conn, world['alpha'], owner, 'laptop', NOW)
     tasks.post_plan(conn, world['alpha'], t['number'], claim, 'P', '- [ ] **E1 x.**', NOW)
-    asks(post(world['clients']['owner'], '/projects/alpha/tasks/1/decide', decision='reject'), 'Reject task #1 CSV export?')
+    asks(post(world['clients']['owner'], '/projects/alpha/tasks/1/decide', decision='reject'), 'Reject task T-1 CSV export?')
     assert tasks.get(conn, world['alpha']['id'], 1)['status'] == 'plan_review'
-    asks(post(world['clients']['admin'], '/projects/alpha/tasks/1/release'), 'Take task #1 back from its runner?')
+    asks(post(world['clients']['admin'], '/projects/alpha/tasks/1/release'), 'Take task T-1 back from its runner?')
     assert tasks.get(conn, world['alpha']['id'], 1)['claim_id'] == claim
 
 

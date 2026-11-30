@@ -98,7 +98,7 @@ def test_the_runner_beats_the_claim_and_reports_done(project, central, team, env
     assert row['status'] == 'done' and row['claim_id'] is None and row['branch'].startswith('alok/bhawish-claude-auto-runner/')
     beats = [u for m, u, _ in central.calls if u.endswith(f'/api/v1/tasks/{n}/heartbeat?project={SLUG}')]
     assert len(beats) >= 3                                                     # one before every iteration
-    assert f'task {n} reported done' in capsys.readouterr().out
+    assert f'T-{n} reported done' in capsys.readouterr().out
     assert at.current(project / '.auto') is None
 
 
@@ -145,7 +145,7 @@ def test_propose_sends_the_plan_for_approval_on_the_page(project):
     assert task['runner'] == 'alok/bhawish-claude-auto-runner'
     assert json.loads((project / '.auto' / 'run' / 'tasks' / f'{n}.json').read_text())['claim'] == task['claim']
     lines = [at.line(t) for t in at.listing(project, FAKE_ENV, svc.send)]
-    assert lines == [f'#{n} [waiting for approval] CSV export - dev@example.com (worked by alok/bhawish-claude-auto-runner)']
+    assert lines == [f'T-{n} [waiting for approval] CSV export - dev@example.com (worked by alok/bhawish-claude-auto-runner)']
     with pytest.raises(at.TaskError, match='--items'):
         at.propose(project, 'Empty', 'plan', '  ', FAKE_ENV, svc.send)
     assert len(svc.tasks) == 1
@@ -179,7 +179,7 @@ def test_propose_and_list_from_the_command_line(project, monkeypatch, capsys):
                     '--plan', str(project / 'plan.md'), '--items', str(project / 'items.md')]) == 0
     assert 'waits for approval' in capsys.readouterr().out and svc.tasks[1]['status'] == 'plan_review'
     assert at.main(['list', '--project', str(project)]) == 0
-    assert '#1 [waiting for approval] CSV export' in capsys.readouterr().out
+    assert 'T-1 [waiting for approval] CSV export' in capsys.readouterr().out
 
 
 # ---------- the runner gets the screenshots (S4) ----------
@@ -230,7 +230,7 @@ def test_next_without_screenshots_prints_no_section_and_a_failed_download_does_n
     del svc.files[(1, 'gone')]                                             # deleted on the page meanwhile
     assert at.main(['next', '--project', str(project)]) == 0
     out = capsys.readouterr().out
-    assert 'Not downloaded: x.png: could not download' in out and 'Task 1: Fix the header' in out
+    assert 'Not downloaded: x.png: could not download' in out and 'T-1: Fix the header' in out
     assert not (project / '.auto' / 'run' / 'tasks' / '1' / 'attachments' / 'gone-x.png').exists()
 
 
@@ -449,8 +449,27 @@ def test_decide_approve_from_the_command_line(project, monkeypatch, capsys):
     svc = _fake_cli(project, monkeypatch)
     _waiting(svc)
     assert at.main(['decide', '1', 'approve', '--project', str(project)]) == 0
-    assert capsys.readouterr().out.strip() == 'Task 1: approved'
+    assert capsys.readouterr().out.strip() == 'T-1: approved'
     assert svc.tasks[1]['status'] == 'approved' and svc.decisions == [(1, 'approve', '')]
+
+
+@pytest.mark.parametrize('ref', ['#1', 'T-1', 't-1'])
+def test_decide_takes_a_task_in_any_spelling(project, monkeypatch, capsys, ref):
+    svc = _fake_cli(project, monkeypatch)
+    _waiting(svc)
+    assert at.main(['decide', ref, 'approve', '--project', str(project)]) == 0
+    assert capsys.readouterr().out.strip() == 'T-1: approved'
+    assert svc.decisions == [(1, 'approve', '')]
+
+
+def test_task_refs_and_depends_on(capsys):
+    assert at.task_ref(12) == 'T-12'
+    assert [at.parse_task_ref(x) for x in ('T-3', '#3', '3', 'x', '')] == [3, 3, 3, None, None]
+    assert at.parse_numbers('T-4, #5, 6') == [4, 5, 6]
+    with pytest.raises(at.TaskError):
+        at.parse_numbers('4,abc')
+    with pytest.raises(SystemExit):
+        at.main(['decide', 'abc', 'approve'])
 
 
 def test_decide_changes_with_a_comment_and_reject(project, monkeypatch, capsys):
@@ -458,10 +477,10 @@ def test_decide_changes_with_a_comment_and_reject(project, monkeypatch, capsys):
     _waiting(svc, 1)
     _waiting(svc, 2)
     assert at.main(['decide', '1', 'changes', '--comment', 'Add a header row', '--project', str(project)]) == 0
-    assert capsys.readouterr().out.strip() == 'Task 1: changes requested'
+    assert capsys.readouterr().out.strip() == 'T-1: changes requested'
     assert svc.tasks[1]['status'] == 'changes_requested' and svc.tasks[1]['comment'] == 'Add a header row'
     assert at.main(['decide', '2', 'reject', '--project', str(project)]) == 0
-    assert capsys.readouterr().out.strip() == 'Task 2: rejected'
+    assert capsys.readouterr().out.strip() == 'T-2: rejected'
     assert svc.tasks[2]['status'] == 'rejected' and svc.tasks[2]['claim'] is None
 
 
@@ -513,6 +532,11 @@ def test_add_makes_an_open_task_for_me_or_the_pool(project, central, team, env):
     assert at.take_next(project, env, central.send)['task']['number'] == mine          # the runner takes it and plans it
     with pytest.raises(at.TaskError, match='title'):
         at.add(project, '  ', env=env, send=central.send)
+    with pytest.raises(at.TaskError, match='longer than 70'):
+        at.add(project, 'x' * 71, env=env, send=central.send)
+    with pytest.raises(at.TaskError, match='chatter'):
+        at.add(project, "I'm adding the export", env=env, send=central.send)
+    assert server_task(central, at.add(project, '"export to pdf�', env=env, send=central.send))['title'] == 'Export to pdf'
 
 
 def test_manual_marks_and_unmarks_a_task(project, central, team, env):
@@ -523,6 +547,21 @@ def test_manual_marks_and_unmarks_a_task(project, central, team, env):
     assert at.set_manual(project, n, False, env=env, send=central.send)['manual'] is False
     with pytest.raises(at.TaskError):
         at.set_manual(project, 999, True, env=env, send=central.send)
+
+
+def test_the_cli_add_sends_the_links(project, central, team, monkeypatch, capsys):
+    connect(project)
+    sent = []
+    monkeypatch.setattr(at, 'transport', lambda p, e=None, s=None: None)
+    monkeypatch.setattr(at, '_call', lambda t, method, path, body=None: sent.append((method, path, body)) or {'task': {'number': 9}})
+    assert at.main(['add', '--title', 'Next step', '--follow-up-of', '3', '--depends-on', '4,5', '--project', str(project)]) == 0
+    method, path, body = sent[0]
+    assert (method, path) == ('POST', '/api/v1/tasks')
+    assert body['follow_up_of'] == 3 and body['depends_on'] == [4, 5]
+    sent.clear()
+    assert at.main(['add', '--title', 'Plain', '--project', str(project)]) == 0
+    assert 'follow_up_of' not in sent[0][2] and 'depends_on' not in sent[0][2]
+    assert at.main(['add', '--title', 'Bad', '--depends-on', 'x', '--project', str(project)]) == 1
 
 
 def test_the_cli_adds_and_marks(project, central, team, env, monkeypatch, capsys):

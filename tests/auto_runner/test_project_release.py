@@ -58,9 +58,10 @@ def test_the_notes_are_that_versions_section(tmp_path):
     awk = next(line.strip() for line in wf.splitlines() if line.strip().startswith('awk '))
     (tmp_path / 'CHANGELOG.md').write_text('## [Unreleased]\n\n## [0.2.0] - d\n\n### Added\n- New thing.\n\n## [0.1.0] - d\n- Old.\n',
                                            encoding='utf-8')
-    out = subprocess.run(['bash', '-c', 'version=0.2.0; ' + awk.replace(' > notes.md', '')], cwd=tmp_path,
-                         capture_output=True, text=True, check=True).stdout
-    assert '- New thing.' in out and 'Old.' not in out
+    done = subprocess.run(['bash', '-c', 'version=0.2.0; ' + awk.replace(' > notes.md', '')], cwd=tmp_path,
+                          capture_output=True, text=True, check=True)
+    out = done.stdout
+    assert '- New thing.' in out and 'Old.' not in out, (out, done.stderr)
 
 
 def test_existing_files_and_the_changelog_off_mean_nothing_is_written(tmp_path):

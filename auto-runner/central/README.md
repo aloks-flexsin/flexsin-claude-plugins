@@ -112,6 +112,10 @@ may not stick over plain http. The API endpoints do not use the cookie.
 
 ## Tasks (decision record 0007, step 4; `tasks.py`)
 
+- **`T-N` names a task for people.** Pages, confirm questions, notifications, the activity and error messages say
+  "T-31" (`tasks.task_ref(31)`); URLs (`/tasks/31`), the API and slugs keep the bare number. Every task-number input
+  (`depends_on`, `follow_up_of`, `duplicate_of`) is read by `tasks.parse_task_ref`, which accepts "T-31", "t-31", "#31"
+  and "31".
 - `/projects/<slug>/tasks` (any member): the project's tasks under state tabs with counts (`?state=approval|progress|open|done`;
   with none chosen, the first tab that has tasks), "Mine only" (`?mine=1`) and a title search (`?q=`); each row shows the
   person, state, runner, build progress, pull request and when it last changed.
@@ -147,12 +151,17 @@ may not stick over plain http. The API endpoints do not use the cookie.
   A queued task's heartbeat may carry a `note` (at most 300 characters) saying why it waits, such as "waits:
   <branch> is not merged into origin/main yet"; the task page shows it under the Queued line. The note is cleared when
   the task moves to `building` (a heartbeat or the next-task call) or is released (unverified until seen live).
-- **Close a task** from its page (unverified until used live): `POST /projects/<slug>/tasks/<n>/close` with a required
-  `reason` (at most 500 characters), by the assignee or a project manager, owner or admin, after a confirm step. It works
-  for `open`, `planning`, `changes_requested`, `approved` and `queued` tasks: the task becomes `rejected`, the reason is
-  stored in `note`, the claim ends and `task.close` is audited. A `building` task is refused ("stop its runner first");
-  final states are refused too. The task page shows the Close form for those states and roles only, and its Activity
-  says who closed it and why.
+- **End a task without the runner: two honest states** (unverified until used live): `POST /projects/<slug>/tasks/<n>/close`
+  (and `POST /api/v1/tasks/<n>/close`, `{"as", "reason", "pr_url"}`) with `as` = `closed` (default) or `done_elsewhere`,
+  by the assignee or a project manager, owner or admin, after a confirm step on the page. **Done elsewhere** needs an
+  `https://` pull request link (stored in `pr_url`; an optional note goes in `note`) and counts as done: it sits on the
+  Done tab, in My work "Recently done" and satisfies a dependency, and a friction task it came from is marked fixed.
+  **Closed, not done** needs a `reason` (at most 500 characters, stored in `note`) and is counted apart: it has its own
+  Closed tab (with `rejected`), is counted separately in the board's History line, never satisfies a dependency, and mutes
+  a friction task. Both work for `open`, `planning`, `changes_requested`, `approved` and `queued` tasks, end the claim and
+  audit `task.close` with `{"as": ...}`. A `building` task is refused ("stop its runner first"); final states are
+  refused too. A plan Reject (from plan review) stays `rejected`. The task page shows both forms for those states and
+  roles only, "Done elsewhere" with the link or "Closed" with the reason, and its Activity says who did it.
 - **Plan approval** on the task page: Approve, Request changes (a comment is required) or Reject, by the assignee or a
   project manager, owner or admin. Audited.
 - **Claims:** only the runner holding a task's claim may post its plan, beat or report. A claim lives while its runner
@@ -166,7 +175,21 @@ may not stick over plain http. The API endpoints do not use the cookie.
   taken. Taking one makes the account its assignee and writes `task.take` (number, from, to, reason `unassigned` | `no
   active runner` | `claim expired`, runner, `via: runner`). Only a developer or above takes from the pool (never a viewer
   or the supervisor). On the task page, **Take it** (`POST /projects/<slug>/tasks/<n>/take`, asks first) lets a developer
-  or above make a task theirs when no runner holds it (409 otherwise; `task.take` with `via: page`). **Reassign or
+  or above make a task theirs when no runner holds it (409 otherwise; `task.take` with `via: page`). **Editing**: the
+  assignee, a manager or above and admins change a task's title and description (`tasks.edit`) from **Edit title and
+  description** on the task page (`POST /projects/<slug>/tasks/<n>/edit`; 404 for anyone else) or with
+  `PATCH /api/v1/tasks/<n>` (`{"title", "description"}`, either; 403 for others, 400 when nothing changes). Nothing else
+  on the task changes; each edit writes `task.edit` with `{"number", "fields", "from", "to"}` (`via: api` for the API)
+  and shows in Recent activity. **Title rules**: every way of adding or editing a task (the page, `POST /api/v1/tasks`,
+  `PATCH /api/v1/tasks/<n>`, the supervisor's add, `autotasks.py add`, the friction drafts) goes through
+  `tasks.clean_title`. It trims spaces, stray punctuation (`# : ; , - | / * _`, a trailing full stop or `!`), replacement
+  characters and unbalanced quotes or brackets at both ends, and capitalises the first letter. It **refuses** (400, with
+  the reason) a title over 70 characters ("put the detail in the description") and agent chatter: starting with "I ",
+  "I'm", "Let me", "Now I", "Sure" or "Okay", or six or more words ending in a full stop. It **warns** (the task is still
+  saved) on fewer than three words or only generic words ("UI UX", "fix", "update"): the API reply carries
+  `"warnings": [...]`, and the page sends the browser on to the task page with the notes shown at the top. A drafted
+  "Runner friction[ came back]: <signature>" title is cut at a word boundary to fit 70; the full signature stays in the
+  description. **Reassign or
   release** (`POST /projects/<slug>/tasks/<n>/release`, `assignee` = a member's account id, `pool`, or empty to keep the
   person and only end the claim) is for the assignee, a manager or above and admins (404 for anyone else; a pool task is
   managed by managers and above); it writes `task.release` or `task.reassign` (from, to, pool).
@@ -247,7 +270,8 @@ may not stick over plain http. The API endpoints do not use the cookie.
   `{"phase": "decided" | "done" | "failed" | "refused", "sha": "...", "method": "...", "reasons": [...], "evidence": {...},
   "merge_sha": "..."}`. Supervisor role only (403 otherwise, 401 without a token). It merges nothing: the supervisor's pass
   calls the forge between `decided` and `done` / `failed`. Each call writes one `supervisor.merge.<phase>` audit row (detail:
-  number, sha, method, reasons, evidence, merge_sha); `done` also sets `project_task.merged_at` and makes the task
+  number, sha, method, reasons, evidence, merge_sha, and on `done` the merged branch's fate when the pass sends it:
+  `branch: {branch, outcome: deleted | gone | kept | failed, reason}`, T-36 Y9, unverified against the live service); `done` also sets `project_task.merged_at` and makes the task
   `done` (claim ended, drafted friction fixed, a `task.done` audit row with `via: merge`) unless it is already done or
   rejected. `sha` is required except for
   `refused`. `decided` for a merged task answers 409; `done` and `failed` need an earlier `decided` for the same SHA (else
@@ -292,6 +316,18 @@ may not stick over plain http. The API endpoints do not use the cookie.
   an existing database and keeps all data); until then task queries answer with the "database update needed" error.
   **Rollback:** deploy the previous code; the unused nullable columns are harmless and may stay (to remove them:
   `ALTER TABLE project_task DROP COLUMN priority`, and the same for `depends_on` and `rank`).
+- **Links between tasks** (`project_task.follow_up_of`, `duplicate_of`; nullable integers, a task number of the same
+  project). A task can follow up another one, duplicate one, and `depends_on` one or more (as above). All three are
+  accepted when a task is created (new-task form, `POST /api/v1/tasks`) and edited (the page's edit form, `PATCH
+  /api/v1/tasks/<n>`; an empty value or `null` clears a link, a key left out keeps it). A number that is no task of the
+  project, or the task itself, answers 400. Setting `duplicate_of` closes the task as `closed` with the reason
+  "Duplicate of T-N" (audited as `task.edit` and `task.close`; a task that is building or already finished answers 409,
+  and only an open task is created as a duplicate). The task page lists "Follow-up of", "Duplicate of" and "Depends
+  on" and, looked up the other way, "Follow-ups", "Duplicates" and "Needed by". The task API's task objects carry
+  `follow_up_of` and `duplicate_of`. Tests: `tests/central/test_task_links.py`. **Migration:** run `python -m central
+  init-db` once (it adds the two columns). **Rollback:** deploy the previous code; the unused nullable columns are
+  harmless and may stay (to remove them: `ALTER TABLE project_task DROP COLUMN follow_up_of`, and the same for
+  `duplicate_of`).
 
 ### What a task cost and when it will be picked (central task #34)
 
@@ -424,7 +460,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
 - Table `runner` (init-db adds it to an existing database). The task API is unchanged. Unverified on the live service.
 - **On the pages** (`templates/_runners.html`): the board and Runs list the project's runners to every member, My work
   lists **Your runners** (your own; every runner for an admin). Each shows the person, the label, the state in words
-  (*Watching for work*, *Building · task #3*, *Planning*, *Paused*, *Silent*), the last beat, today's spend and a pending
+  (*Watching for work*, *Building · task T-3*, *Planning*, *Paused*, *Silent*), the last beat, today's spend and a pending
   request ("Asked to pause", "Asked to stop").
 - **Pause, Resume, Stop:** `POST /projects/<slug>/runners/<id>/<pause|resume|stop>`, for the runner's own person and
   admins only (anyone else gets 404, as for every hidden thing). Each asks first (the `data-confirm` dialog, or the
@@ -445,11 +481,11 @@ notification with its key is marked resolved. Each new notification is also push
 
 | Kind | When | Who | Text and link | Resolved when |
 |------|------|-----|---------------|---------------|
-| `plan` | a plan is posted (`tasks.post_plan`) or proposed for page approval (`POST /api/v1/tasks` with `"approval": "page"`) | the assignee, managers and owners | "Plan waiting: #N title" → the task page | any decision on the plan; a reassignment |
-| `changes` | a plan is sent back with changes | the assignee | "Changes asked on #N title" → the task page | the next plan is posted; a reassignment |
-| `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: #N title" → the task page | not resolved |
+| `plan` | a plan is posted (`tasks.post_plan`) or proposed for page approval (`POST /api/v1/tasks` with `"approval": "page"`) | the assignee, managers and owners | "Plan waiting: T-N title" → the task page | any decision on the plan; a reassignment |
+| `changes` | a plan is sent back with changes | the assignee | "Changes asked on T-N title" → the task page | the next plan is posted; a reassignment |
+| `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: T-N title" → the task page | not resolved |
 | `blocker` | a new raised blocker arrives through ingest | managers and owners | "Blocker waiting: question" → `/projects/<slug>/blockers/<id>` | the blocker is answered (`deliveries.record_decision`) |
-| `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on #N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
+| `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on T-N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
 | `runner_silent` | a runner sent no beat for `runners.SILENT_AFTER` (2 h), its last state is not `stopped` and nobody asked it to stop | the runner's person | "Runner silent: <runner> has sent nothing since <time>" → `/projects/<slug>/runs#runners` | the runner beats again |
 
 **When a silence is noticed** (task #31). The service has no scheduler, so `runners.notify_silent` runs at each contact
@@ -707,14 +743,14 @@ Delivery words for real pushes are **unverified** until push is tried live.
   A `drafted` or `muted` signature is never drafted again. Unverified on the live service.
 - **Closing the loop** (`frictions.task_ended`, R9), for the task linked to a `drafted` signature:
   - rejected, through `tasks.decide` (reject, from plan review) or `tasks.close` (an open or other closable task): state
-    `muted` with the reason "task #N rejected", `changed_by` the person, `changed_at`; audited `friction.mute`
+    `muted` with the reason "task T-N rejected", `changed_by` the person, `changed_at`; audited `friction.mute`
     (`"via": "task"`). It is not drafted again until someone unmutes it;
   - reported `done` (`tasks.report`): state `fixed`, `changed_at` = then, `changed_by` the assignee; audited
     `friction.fixed` (`signature`, `task`, `"via": "task"`). A `stopped` report changes nothing;
   - a `fixed` signature counts only `friction_day` rows after the fix's UTC date; reaching the threshold again drafts
     "Runner friction came back: <signature>" (the description names the earlier task), with the earlier task's number
     moved to `previous_task_number` first; the `friction.draft` audit row then also has `previous_task`.
-  - The Frictions page shows the Fixed chip, the task link and, after a regression, "Earlier task #N" linking the first.
+  - The Frictions page shows the Fixed chip, the task link and, after a regression, "Earlier task T-N" linking the first.
 
 ## API
 
