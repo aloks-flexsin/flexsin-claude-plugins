@@ -97,7 +97,7 @@ class Lane:
             label = {"text": "%safter %s (%s)" % (PREFIX, t["text"], what), "time": t,
                      "before": PREFIX + "after ", "after": " (%s)" % what}
         else:
-            label = {"text": "%safter #%d (~%d min)" % (PREFIX, self.last, round(self.start_minutes())), "time": None}
+            label = {"text": "%safter T-%d (~%d min)" % (PREFIX, self.last, round(self.start_minutes())), "time": None}
         self.last, self.ahead = number, self.ahead + 1
         return label
 

@@ -24,7 +24,7 @@ def _runs(world, clock):
 def test_runs_page_live_cards_history_and_next_steps(world, conn, clock):
     _runs(world, clock)
     page = _member(world['app'], conn, world['alpha'], 'viewer').get('/projects/alpha/runs').get_data(as_text=True)
-    assert 'Task #3</a>' in page and 'running for 20 min' in page and 'item A1' in page
+    assert 'Task T-3</a>' in page and 'running for 20 min' in page and 'item A1' in page
     assert 'tests failing' in page and 'Next: Fix the failing test, then run again.' in page
     assert 'took 45 min' in page and 'the runner stopped without saying so' in page
     assert 'Stopped 1</a>' in page and 'Silent 1</a>' in page and 'Finished 1</a>' in page

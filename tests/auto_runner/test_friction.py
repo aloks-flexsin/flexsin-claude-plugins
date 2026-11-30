@@ -176,12 +176,17 @@ def test_a_merged_branch_is_followed_by_a_new_branch_from_the_base(project, caps
     assert ar.run(project, max_iterations=1, claude=fake_agent(), allow_dirty=True) == 0
     new = ar.git(wt, 'branch', '--show-current')
     assert new != branch and new.startswith('tester/acct-claude-auto-runner/feat/') and (wt / 'slice38.txt').exists()
-    assert f'{branch} has no work outside main, so starting new branch {new} from main' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f'{branch} has no work outside main, so starting new branch {new} from main' in out
+    # T-36, Y9: the merged local branch is dropped once the new one is out
+    assert f'deleted the merged local branch {branch}' in out
+    assert not ar.git(project, 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}', check=False)
 
 
 def test_a_branch_with_unmerged_work_is_left_alone_with_a_warning(project, capsys):
     assert ar.run(project, max_iterations=1, claude=fake_agent()) == 0
     wt = worktree(project)
+    kept = ar.git(wt, 'branch', '--show-current')
     commit_on(project, 'other.txt')                                              # main moves on, the branch is not merged
     head = ar.git(wt, 'rev-parse', 'HEAD')
     capsys.readouterr()
@@ -189,6 +194,8 @@ def test_a_branch_with_unmerged_work_is_left_alone_with_a_warning(project, capsy
     out = capsys.readouterr().out
     assert 'warning: main has 1 commit(s)' in out and not (wt / 'other.txt').exists()
     assert ar.git(wt, 'rev-list', '--count', f'{head}..HEAD') in ('0', '1')      # only this run's own work was added
+    assert ar.git(project, 'rev-parse', '--verify', '--quiet', f'refs/heads/{kept}', check=False)   # never deleted (Y9)
+    assert 'deleted the merged local branch' not in out
 
 
 # --- the installed version wins -----------------------------------------------------------------------------------------

@@ -106,10 +106,24 @@ def test_missing_token_refused_without_calling():
 
 def test_interface_exposes_no_write_to_branch_method():
     public = {n for n in dir(Forge) if not n.startswith('_')}
-    assert public == {'pr', 'changed_files', 'checks', 'base_checks', 'reviews', 'merge', 'login'}   # login reads only
+    # login reads only; delete_branch removes a merged runner branch (T-36, Y9): nothing can write or move a branch
+    assert public == {'pr', 'changed_files', 'checks', 'base_checks', 'reviews', 'merge', 'login', 'delete_branch'}
     for cls in (GithubForge, fake_forge.FakeForge):
         extra = {n for n in dir(cls) if not n.startswith('_')} - public
         assert not [n for n in extra if any(w in n for w in ('push', 'commit', 'write', 'update', 'branch', 'ref'))]
+
+
+def test_delete_branch_calls_the_ref_route_and_a_missing_branch_counts_as_done():
+    f, op = forge({('DELETE', '/repos/o/r/git/refs/heads/alok/x-claude-auto-runner/feat/t-1-a'): {}})
+    assert f.delete_branch('alok/x-claude-auto-runner/feat/t-1-a') == {'deleted': True, 'gone': False}
+    assert op.calls[-1][0] == 'DELETE'
+    for code in (404, 422):
+        gone, _ = forge({('DELETE', '/repos/o/r/git/refs/heads/a/b'): urllib.error.HTTPError('u', code, 'x', {}, io.BytesIO(b''))})
+        assert gone.delete_branch('a/b') == {'deleted': False, 'gone': True}
+    denied, _ = forge({('DELETE', '/repos/o/r/git/refs/heads/a/b'): urllib.error.HTTPError('u', 403, 'x', {}, io.BytesIO(b''))})
+    with pytest.raises(ForgeError) as e:
+        denied.delete_branch('a/b')
+    assert e.value.status == 403 and TOKEN not in str(e.value)
 
 
 def test_token_never_in_logged_line_or_error(caplog):

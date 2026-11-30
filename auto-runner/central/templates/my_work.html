@@ -4,7 +4,7 @@
 {% block title %}My work{% endblock %}
 {% block body_attrs %} data-refresh="30"{% endblock %}
 {% macro task_link(t) -%}
-  <a href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}">#{{ t.number }} {{ t.title }}</a>
+  <a href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}">T-{{ t.number }} {{ t.title }}</a>
 {%- endmacro %}
 {% block content %}
 <div class="page-head">

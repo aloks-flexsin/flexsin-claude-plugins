@@ -152,6 +152,22 @@ def write_watch(project, **fields):
     path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
 
 
+def final_letter(project, cfg, text, items):
+    """The plan and its items with a free item letter (T-36, Y8): when the items' letter is used by this checkout's queue
+    or a waiting request, both are re-lettered before posting, so the task page's items match what the runner builds.
+    -> (plan text, items text)."""
+    q = _load('autorunner_queue', 'queue.py')
+    auto = Path(project) / '.auto'
+    queue_file = Path(project) / (cfg.get('queue_file') or '.auto/queue.md')
+    others = [queue_file.read_text(encoding='utf-8') if queue_file.exists() else '']
+    others += [(d / 'items.md').read_text(encoding='utf-8') for d in sorted((auto / 'pending').glob('*'))
+               if (d / 'items.md').exists()]
+    new_items, old, new, ids = q.assign_letter(items, others)
+    if not new:
+        return text, items
+    return q.reletter(text, new, ids), new_items
+
+
 def plan(project, number, claude=None, env=None, send=None):
     """-> {'status': 'posted'|'refused'|'budget'|'failed', 'reason', 'spent_usd', 'findings', 'task'}."""
     project = Path(project).resolve()
@@ -214,8 +230,8 @@ def plan(project, number, claude=None, env=None, send=None):
     try:
         facts = autotasks.cost_facts(calls, attempts=1)
         facts['duration_s'] = round(time.time() - started, 1)
-        posted = autotasks.post_plan(project, number, text, autospec.section(text, 'Queue items') + '\n', env, send,
-                                     facts=facts)
+        text, items = final_letter(project, cfg, text, autospec.section(text, 'Queue items') + '\n')
+        posted = autotasks.post_plan(project, number, text, items, env, send, facts=facts)
     except (autotasks.TaskError, autodeliver.TransportUnavailable) as e:
         return {**result, 'reason': str(e), 'spent_usd': spent[0]}
     return {**result, 'status': 'posted', 'spent_usd': spent[0], 'findings': check['findings'], 'task': posted}

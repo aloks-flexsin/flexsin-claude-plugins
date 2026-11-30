@@ -46,8 +46,8 @@ def test_a_watching_runner_gives_next_then_after_with_the_median(conn, team):
     runner(conn, team, 'dev', 'dev-laptop')
     got = labels(conn, team)
     assert got[a1] == 'Estimate: Next'
-    assert got[a3] == 'Estimate: after #%d (~20 min)' % a1
-    assert got[a2] == 'Estimate: after #%d (~40 min)' % a3
+    assert got[a3] == 'Estimate: after T-%d (~20 min)' % a1
+    assert got[a2] == 'Estimate: after T-%d (~40 min)' % a3
 
 
 def test_a_busy_runner_puts_its_task_ahead_and_no_history_means_30_min(conn, team):
@@ -58,7 +58,7 @@ def test_a_busy_runner_puts_its_task_ahead_and_no_history_means_30_min(conn, tea
                  " WHERE number = ? AND project_id = ?", ('2026-11-23T09:00:00Z', busy, team['alpha']['id']))
     conn.commit()
     got = labels(conn, team)
-    assert busy not in got and got[t] == 'Estimate: after #%d (~30 min)' % busy
+    assert busy not in got and got[t] == 'Estimate: after T-%d (~30 min)' % busy
 
 
 def test_limited_weekly_paused_silent_and_no_runner(conn, team):
@@ -99,8 +99,8 @@ def test_a_pool_task_goes_to_the_earliest_watching_runner_after_its_own(conn, te
     runner(conn, team, 'manager', 'mgr')
     got = labels(conn, team)
     assert got[d1] == 'Estimate: Next' and got[m1] == 'Estimate: Next'
-    assert got[m2] == 'Estimate: after #%d (~30 min)' % m1
-    assert got[pool] == 'Estimate: after #%d (~30 min)' % d1          # dev's lane is free sooner
+    assert got[m2] == 'Estimate: after T-%d (~30 min)' % m1
+    assert got[pool] == 'Estimate: after T-%d (~30 min)' % d1          # dev's lane is free sooner
 
 
 def test_a_watching_runner_wins_over_a_silent_one(conn, team):
@@ -128,8 +128,8 @@ def test_the_board_and_task_page_show_the_estimates(app, conn, team):
     d = done(conn, team, 'dev', 25)
     runner(conn, team, 'dev', 'dev-laptop')
     board = team['clients']['dev'].get('/projects/alpha/tasks').get_data(as_text=True)
-    assert 'Estimate: Next' in board and 'Estimate: after #%d (~25 min)' % a1 in board
+    assert 'Estimate: Next' in board and 'Estimate: after T-%d (~25 min)' % a1 in board
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % a2).get_data(as_text=True)
-    assert 'Estimate: after #%d (~25 min)' % a1 in page
+    assert 'Estimate: after T-%d (~25 min)' % a1 in page
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % d).get_data(as_text=True)
     assert 'Estimate:' not in page

@@ -31,7 +31,8 @@ class ForgeError(Exception):
 
 
 class Forge:
-    """What the Supervisor may do on a forge. Read-only except `merge`; there is deliberately no way to write a branch."""
+    """What the Supervisor may do on a forge. Read-only except `merge` and `delete_branch` (a merged runner branch only,
+    T-36 Y9); there is deliberately no way to write a branch."""
 
     def pr(self, number):
         """-> {number, state, draft, merged, head_sha, base, head_ref, url, author}"""
@@ -60,6 +61,11 @@ class Forge:
     def login(self):
         """-> the login the forge token acts as (the identity that merges), or None when unknown. Read-only."""
         return None
+
+    def delete_branch(self, branch):
+        """Delete branch `branch` (T-36, Y9; the merge step calls it for a merged runner branch only). -> {deleted: bool,
+        gone: bool}: `gone` when it was already deleted (a 404 or 422 counts as done). Raises ForgeError otherwise."""
+        raise NotImplementedError
 
 
 def _check_state(run):
@@ -151,6 +157,15 @@ class GithubForge(Forge):
         return [{'user': (r.get('user') or {}).get('login', ''), 'state': r.get('state', ''),
                  'commit_id': r.get('commit_id', '')}
                 for r in self._pages(f'/repos/{self.repo}/pulls/{int(number)}/reviews')]
+
+    def delete_branch(self, branch):
+        try:
+            self._call('DELETE', f'/repos/{self.repo}/git/refs/heads/{quote(branch, safe="/")}')
+        except ForgeError as e:
+            if e.status in (404, 422):                      # already gone (GitHub answers 422 for a missing ref)
+                return {'deleted': False, 'gone': True}
+            raise
+        return {'deleted': True, 'gone': False}
 
     def merge(self, pr, sha, method):
         if method not in MERGE_METHODS:

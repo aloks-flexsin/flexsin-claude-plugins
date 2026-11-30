@@ -116,7 +116,7 @@ def share_create(slug, number):
         abort(403, description="Client links are off for this project; an owner turns them on in Settings › Repository.")
     back = url_for("tasks.task_page", slug=slug, number=number, view="client")
     if not ui.confirmed():
-        return ui.confirm_page("Make a client link for #%d?" % number,
+        return ui.confirm_page("Make a client link for T-%d?" % number,
                                "Anyone with the link sees this task's Client view, without signing in, until it is revoked.",
                                "Make link", back)
     db, raw = get_db(), secrets.token_urlsafe(32)
@@ -136,7 +136,7 @@ def share_revoke(slug, number):
     row = _task(number)
     back = url_for("tasks.task_page", slug=slug, number=number, view="client")
     if not ui.confirmed():
-        return ui.confirm_page("Revoke the client links of #%d?" % number, "Every link made for this task stops working.",
+        return ui.confirm_page("Revoke the client links of T-%d?" % number, "Every link made for this task stops working.",
                                "Revoke links", back)
     db = get_db()
     cur = db.execute("UPDATE task_share SET revoked_at = ? WHERE project_id = ? AND task_id = ? AND revoked_at IS NULL",

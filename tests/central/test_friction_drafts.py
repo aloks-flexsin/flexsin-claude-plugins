@@ -71,6 +71,14 @@ def test_the_third_event_drafts_one_task_with_evidence_and_a_notification(home, 
     assert detail == {'signature': SIG, 'task': task['number'], 'count': 3, 'projects': 1, 'via': 'reflection'}
 
 
+def test_a_long_signature_gives_a_title_cut_at_a_word_boundary(home, conn, clock):
+    push(home, 3, kind='permission_denied', subject='a_very_long_subject_name_that_runs_on_and_on_and_on_and_on')
+    [task] = drafted(conn, home)
+    assert len(task['title']) <= 70 and task['title'].startswith('Runner friction: permission_denied:a_very_long')
+    assert not task['title'].endswith(('_', ' ')) or len(task['title']) <= 70
+    assert 'and_on_and_on_and_on' in task['description']                  # the full signature stays in the description
+
+
 def test_the_fourth_event_drafts_nothing_more(home, conn):
     push(home, 4)
     assert len(drafted(conn, home)) == 1

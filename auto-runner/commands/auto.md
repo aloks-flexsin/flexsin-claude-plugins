@@ -93,7 +93,9 @@ End the plan with a section **Queue items** that contains the items exactly as t
   a user can see. While `principles.require_slices` is on (the default), the runner refuses items without a `*Slice:*` line.
 - Each item is `- [ ] **ID Title.** what to build, where, and what must not change` followed by an indented `*Acceptance:*` line that says what proves it is done (a named test or a command), not "works".
 - When `.claude/auto.json` has `"changelog": {"enabled": true}`, give each item an indented `*Kind:*` line: `feature`, `fix`, `breaking` or `internal` (the changelog heading its change goes under; the runner refuses items without one while the changelog is on).
-- IDs: a letter plus the next free number not used in the queue file and not used by any waiting request. Use one new letter for the whole task.
+- IDs: one letter for the whole task plus a number (A1, A2, ...). Pick a letter that looks free; the tooling assigns the final one
+  (when the queue or a waiting request already uses your letter, the request and every reference to its IDs move to the next
+  free letter: A-Z, then AA, AB, ...).
 - Only work an unattended run can finish: no secrets, no live services, no real customer data, no open product decision. Write fakes and tests instead.
 - Anything that needs a person (deploying, live checks, accounts, a decision) goes in a separate short list **Needs a person**, not in the items. Say what you assumed for any open question.
 - New behaviour gets tests. End the last item with docs updates, marked unverified unless a test proves otherwise.

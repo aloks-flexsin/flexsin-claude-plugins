@@ -96,6 +96,8 @@ STATUS = {
     ("task", "queued"): ("Queued", "info", "ring"),
     ("task", "building"): ("Building", "info", "dot"),
     ("task", "done"): ("Done", "ok", "dot"),
+    ("task", "done_elsewhere"): ("Done elsewhere", "ok", "dot"),
+    ("task", "closed"): ("Closed", "neutral", "dot"),
     ("task", "rejected"): ("Rejected", "neutral", "dot"),
     # a task's queue items
     ("item", "queued"): ("Not started", "neutral", "ring"),

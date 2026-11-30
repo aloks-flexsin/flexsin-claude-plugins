@@ -78,6 +78,11 @@ def run_key(project, event):
     return "run:%s:%s:stopped" % (project["id"], event.get("run"))
 
 
+def _ref(n):
+    from . import tasks     # tasks imports this module, so it is loaded on first use
+    return tasks.task_ref(n)
+
+
 def run_stopped(db, project, event, account, at):
     """A `run_end` that needs someone -> notify the task's assignee (else the run's person). Does not commit."""
     detail = event["detail"] if isinstance(event.get("detail"), dict) else {}
@@ -90,7 +95,7 @@ def run_stopped(db, project, event, account, at):
     who = [row["assignee_id"]] if row and row["assignee_id"] else []
     if not who and account:
         who = [account["id"]]
-    what = ("#%d %s" % (row["number"], row["title"])) if row else ("task #%d" % task if task else "a run")
+    what = ("%s %s" % (_ref(row["number"]), row["title"])) if row else ("task %s" % _ref(task) if task else "a run")
     step = ui.next_step(reason)
     text = "Run stopped on %s: %s.%s" % (what, ui.reason_text(reason) or "exit %s" % exit_code, (" Next: " + step) if step else "")
     link = task_link(project, task) if task else "/projects/%s/runs" % project["slug"]
@@ -100,7 +105,7 @@ def run_stopped(db, project, event, account, at):
 def task_text(kind, row):
     lead = {"plan": "Plan waiting", "changes": "Changes asked on", "assigned": "Assigned to you"}[kind]
     sep = ":" if kind != "changes" else ""
-    return "%s%s #%d %s" % (lead, sep, row["number"], row["title"])
+    return "%s%s %s %s" % (lead, sep, _ref(row["number"]), row["title"])
 
 
 def members_with(db, project, min_role):

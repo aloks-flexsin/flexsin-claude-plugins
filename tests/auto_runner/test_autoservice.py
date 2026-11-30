@@ -48,7 +48,8 @@ def test_systemd_unit_restarts_only_on_failure_and_never_a_watcher_that_could_no
     assert 'Restart=on-failure' in text and 'Restart=always' not in text
     assert 'RestartPreventExitStatus=2' in text and 'RestartSec=60' in text and 'StartLimitBurst=5' in text
     assert f'WorkingDirectory={project.resolve()}' in text
-    assert f'"{BIN / "autowatch.py"}" --project "{project.resolve()}"' in text and '"/usr/bin/python3"' in text
+    assert f'{sv._systemd_quote(str(BIN / "autowatch.py"))} --project {sv._systemd_quote(str(project.resolve()))}' in text
+    assert '"/usr/bin/python3"' in text
     assert 'EnvironmentFile=-%h/.config/auto-runner/watch.env' in text
     assert 'WantedBy=default.target' in text and sv.MARK in text
 
