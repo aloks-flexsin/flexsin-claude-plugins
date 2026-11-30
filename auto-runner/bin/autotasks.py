@@ -184,8 +184,18 @@ def post_plan(project, number, plan_text, items_text, env=None, send=None):
                  {'claim': _claim(project, number), 'plan': plan_text, 'items': items_text})['task']
 
 
+def whole_words(slug, limit):
+    """A dashed slug cut to at most `limit` characters at the last '-' (one long word is cut at the limit)."""
+    if len(slug) <= limit:
+        return slug.strip('-')
+    cut = slug[:limit]
+    if slug[limit] != '-' and '-' in cut:
+        cut = cut[:cut.rindex('-')]
+    return cut.strip('-')
+
+
 def brief(title):
-    return re.sub(r'[^a-z0-9]+', '-', (title or '').lower()).strip('-')[:30].strip('-') or 'task'
+    return whole_words(re.sub(r'[^a-z0-9]+', '-', (title or '').lower()).strip('-'), 30) or 'task'
 
 
 def start(project, number, env=None, send=None):

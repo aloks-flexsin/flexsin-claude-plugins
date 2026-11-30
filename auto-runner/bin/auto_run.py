@@ -439,8 +439,11 @@ def branch_type(items_text):
 
 
 def branch_brief(text):
-    """A request slug -> the `<brief>` of a run branch: lower case, runs of other characters become '-', at most 40."""
-    brief = re.sub(r'[^a-z0-9]+', '-', (text or '').lower()).strip('-')[:40].strip('-')
+    """A request slug -> the `<brief>` of a run branch: lower case, runs of other characters become '-', at most 40,
+    cut at a whole word. A `task-N-<brief>` slug keeps its whole-word brief (the `task-N-` part is extra)."""
+    slug = re.sub(r'[^a-z0-9]+', '-', (text or '').lower()).strip('-')
+    task = re.match(r'task-\d+-', slug)
+    brief = autotasks.whole_words(slug, max(40, task.end() + 30) if task else 40)
     return brief or 'work'
 
 

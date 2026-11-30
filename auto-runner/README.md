@@ -109,7 +109,8 @@ The runner can also be started by hand: `python bin/auto_run.py [--project DIR] 
   printed, logged, put in an event or sent to the central service.
 - **Branch name:** the team convention `<user>/<account>-claude-<surface>/<type>/<brief>` with the surface `auto-runner`:
   `<user>/<account>-claude-auto-runner/<type>/<brief>`, for example `alok/bhawish-claude-auto-runner/fix/login`. `<brief>` is the
-  request's slug (`queue-<stamp>` when the queue has open items but no request); `<type>` comes from the request's `*Kind:*`
+  request's slug, at most 40 characters and cut at a whole word (a task's `task-N-<brief>` slug has a brief of at most 30,
+  also cut at a whole word, and is not cut again) (`queue-<stamp>` when the queue has open items but no request); `<type>` comes from the request's `*Kind:*`
   lines: any `feature`/`breaking` -> `feat`, else any `fix` -> `fix`, else only `internal` -> `chore`; none -> `feat`.
   A name already taken locally or on the remote gets `-2`, `-3`, ….
 - **Latest base:** each run first runs `git fetch <remote> <base>` (`publish.remote`, default `origin`) and starts from
