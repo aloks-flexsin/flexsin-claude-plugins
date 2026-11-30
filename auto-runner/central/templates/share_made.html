@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_project.html" import header with context %}
+{% block title %}Client link for T-{{ task.number }}{% endblock %}
+{% block content %}
+{{ header(project, "task", ("#" ~ task.number ~ " " ~ task.title, back), "Client link") }}
+<div class="form-card">
+  <p>Send this link to your client. It is shown only now: copy it before you leave this page. Anyone with it sees only
+    this task's Client view, until you revoke it on the task's Client tab.</p>
+  {{ ui.copy_field("Client link", url, "share-url") }}
+  <p><a class="btn" href="{{ back }}">Back to the task</a></p>
+</div>
+{% endblock %}

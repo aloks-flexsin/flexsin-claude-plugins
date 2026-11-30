@@ -16,6 +16,7 @@
       {% if t.pr_url %}<div class="row-sub muted"><a href="{{ t.pr_url }}" rel="noopener noreferrer">PR {{ t.pr_url | pr_label }}</a></div>{% endif %}
       {% if t.merged_at %}<div class="row-sub muted">Merged {{ t.merged_at | when_abs }}</div>{% endif %}
       {{ ui.status("task", t.status) }}
+      {{ ui.estimate(t.estimate) }}
       {% if t.progress %}{{ ui.progress(t.progress.done, t.progress.total, ("on " ~ t.progress.current) if t.progress.current else "") }}{% endif %}
     </div>
 {% endmacro %}
@@ -68,6 +69,7 @@
       <div class="row-sub">{{ ui.person(t.assignee_email) }}{% if t.live %} <span class="muted">· {{ ui.runner(t.claim_runner) }}</span>{% elif t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') %} <span class="warn-line">· runner quiet, claim expired</span>{% endif %}
         {% if t.pr_url %}<span class="muted">· <a href="{{ t.pr_url }}" rel="noopener noreferrer">PR {{ t.pr_url | pr_label }}</a></span>{% endif %}
         {% if t.merged_at %}<span class="muted">· Merged {{ t.merged_at | when_abs }}</span>{% endif %}</div>
+      {{ ui.estimate(t.estimate) }}
     </div>
     {{ ui.status("task", t.status) }}
     {% if t.progress %}{{ ui.progress(t.progress.done, t.progress.total, ("on " ~ t.progress.current) if t.progress.current else "") }}{% endif %}

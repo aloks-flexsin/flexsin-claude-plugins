@@ -139,11 +139,12 @@
     },
     "usage_limit": {
       "type": "object", "additionalProperties": false,
-      "description": "When Claude's usage limit stops an item: wait for the reset (up to max_wait_minutes, default 360) and continue, instead of stopping. Off by default. stop_at_percent (1-100, default 90; 100 = never) stops the run between items when a plan-usage window reaches it.",
+      "description": "When Claude's usage limit stops an item: wait for the reset (up to max_wait_minutes, default 360) and continue, instead of stopping. Off by default. stop_at_percent (1-100, default 90; 100 = never) stops the run between items when a plan-usage window reaches it. headroom_percent (1-100, unset = off) keeps room for your own Claude use: while a usage window is at or above it and its reset is ahead, the watcher takes no new build (it still plans, and finishes the build it holds).",
       "properties": {
         "wait": {"$ref": "#/$defs/flag"},
         "max_wait_minutes": {"$ref": "#/$defs/count"},
-        "stop_at_percent": {"$ref": "#/$defs/percent"}
+        "stop_at_percent": {"$ref": "#/$defs/percent"},
+        "headroom_percent": {"$ref": "#/$defs/percent"}
       }
     },
     "acceptance": {

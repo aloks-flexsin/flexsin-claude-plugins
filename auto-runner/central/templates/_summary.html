@@ -1,0 +1,77 @@
+{#- A done task's summary views (central task #35, summary.views): Developer, Project, Product and Client, as plain
+    links (`?view=`), no JavaScript needed. Every line is a recorded fact; "not recorded" where nothing was. -#}
+{% import "_ui.html" as ui %}
+{% macro nr(value) -%}{% if value is none or value == "" or value == [] %}<span class="muted">not recorded</span>{% else %}{{ value }}{% endif %}{%- endmacro %}
+{% macro listing(values) -%}
+{%- if values %}<ul>{% for v in values %}<li>{{ v }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif -%}
+{%- endmacro %}
+<section class="block summary" id="summary">
+  <div class="block-head"><h2>What this task did</h2><span class="muted">From recorded facts only</span></div>
+  <nav class="state-tabs" aria-label="Summary views">
+    {% for key, label in summary_views %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=task.number, view=key) }}#summary"{% if key == summary_view %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  {% if summary_view == "developer" %}{% set d = summary.developer %}
+  <h3>Pull request and checks</h3>
+  <p>{% if d.pr_url %}<a href="{{ d.pr_url }}" rel="noopener noreferrer">{{ d.pr_url | pr_label }}</a>{% else %}{{ nr(None) }}{% endif %}</p>
+  {{ listing(d.ci) }}
+  {% if d.suite %}<p class="muted">Suite: {{ d.suite }}</p>{% endif %}
+  <h3>Commits</h3>{{ listing(d.commits) }}
+  <h3>Flagged files (hotspots)</h3>
+  {% if d.flagged %}<ul>{% for f in d.flagged %}<li><code>{{ f.path }}</code> · {{ f.flags | join(", ") | replace("_", " ") }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>Tests per item</h3>
+  {% if d.tests %}<ul>{% for t in d.tests %}<li><code>{{ t.id }}</code> {{ t.title }}: {{ nr(t.result) }}{% if t.added %} · added {% for a in t.added %}<code>{{ a }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>Decisions and blocker answers</h3>
+  {% if d.blocker_answers %}<ul>{% for b in d.blocker_answers %}<li>{{ b.question }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>How to verify</h3>
+  {% if d.verify %}<ul>{% for v in d.verify %}<li><code>{{ v.id }}</code> {{ nr(v.acceptance) }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>Follow-ups</h3>{{ listing(d.follow_ups) }}
+
+  {% elif summary_view == "project" %}{% set p = summary.project %}
+  <h3>Where the time went</h3>
+  {% if p.time.phases %}<table class="table"><tbody>
+    {% for ph in p.time.phases %}<tr data-phase="{{ ph.key }}"><td>{{ ph.label }}</td><td>{% if ph.open %}not deployed{% else %}{{ span(ph.seconds) }}{% endif %}</td></tr>{% endfor %}
+    <tr><th>Total</th><th>{{ span(p.time.total) }}</th></tr></tbody></table>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <ul>
+    <li>Attempts: {{ nr(p.attempts) }} · retries: {{ p.retries }} · plan rounds: {{ p.plan_rounds }}</li>
+    <li>Cost: {% if p.cost_usd is number %}${{ "%.2f" | format(p.cost_usd) }}{% else %}{{ nr(None) }}{% endif %} · runner time: {% if p.duration_s is number %}{{ span(p.duration_s) }}{% else %}{{ nr(None) }}{% endif %} · 5-hour window: {% if p.window_points is number %}{{ p.window_points }} points{% else %}{{ nr(None) }}{% endif %}{% if p.size %} · size {{ p.size }}{% endif %}</li>
+    <li>Approved by {{ nr(p.approved_by) }} · merged by {{ nr(p.merged_by) }}</li>
+  </ul>
+
+  {% elif summary_view == "product" %}{% set p = summary.product %}
+  <p>Status: <strong>{{ p.status }}</strong>{% if p.release %} · release {{ p.release }}{% endif %} · {{ "live" if p.live else "not live yet" }}</p>
+  <h3>Why</h3><p>{{ nr(p.intent) }}</p>
+  {% if p.out_of_scope %}<p class="muted">{{ p.out_of_scope }}</p>{% endif %}
+  <h3>What users get</h3>
+  {% if p.changes %}<ul>{% for c in p.changes %}<li>{{ c.sentence }} <span class="muted">({{ c.kind }})</span></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>Acceptance</h3>
+  {% if p.acceptance %}<ul>{% for a in p.acceptance %}<li data-acceptance="{{ a.result }}"><code>{{ a.id }}</code> {{ a.title }}: {{ a.result }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  {% if p.evidence %}<h3>Browser evidence</h3><ul>{% for e in p.evidence %}<li>{{ e.caption }} <code>{{ e.path }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if p.screenshots %}<h3>Screenshots on this task</h3>{{ listing(p.screenshots) }}{% endif %}
+  <h3>Product decisions</h3>
+  {% if p.decisions %}<ul>{% for b in p.decisions %}<li>{{ b.question }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  <h3>Limitations</h3>
+  {% if p.limitations %}<ul>{% for s in p.limitations %}<li><code>{{ s.id }}</code> {{ s.title }}: {{ s.detail }}</li>{% endfor %}</ul>{% else %}<p class="muted">none recorded</p>{% endif %}
+  <h3>Follow-ups</h3>{{ listing(p.follow_ups) }}
+
+  {% else %}{% set c = summary.client %}
+  <div class="client-view" data-client>
+    <h3>{{ c.title }}</h3>
+    <p>Status: <strong>{{ c.status }}</strong>{% if c.delivered %} · delivered {{ c.delivered }}{% endif %}{% if c.duration %} · time taken {{ c.duration }} · cost {{ c.cost }}{% endif %}</p>
+    <h4>What changed</h4>{{ listing(c.changes) }}
+    {% if c.checked %}<h4>Checked in the browser</h4>{{ listing(c.checked) }}{% endif %}
+    {% if c.actions %}<h4>What we need from you</h4>{{ listing(c.actions) }}{% endif %}
+  </div>
+  <h3>Copy client summary</h3>
+  {{ ui.copy_area("Client summary", client_md, "client-summary") }}
+  <p><a href="{{ url_for('reports.client_summary', slug=project.slug, number=task.number) }}">Download as markdown</a></p>
+  {% if can_share %}
+  <h3>Client link</h3>
+  {% if client_links %}
+  <p class="muted">{{ live_links }} live link{{ "s" if live_links != 1 }}. Anyone with a link sees only this Client view, without signing in.</p>
+  <form method="post" action="{{ url_for('reports.share_create', slug=project.slug, number=task.number) }}" class="inline" data-confirm="Make a client link for T-{{ task.number }}?" data-confirm-detail="Anyone with the link sees this task's Client view, without signing in, until it is revoked." data-confirm-action="Make link">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn">Make client link</button></form>
+  {% if live_links %}{{ ui.danger_form(url_for('reports.share_revoke', slug=project.slug, number=task.number), "Revoke links", "Revoke the client links of #" ~ task.number ~ "?", "Every link made for this task stops working.") }}{% endif %}
+  {% else %}<p class="muted">Client links are off for this project; an owner turns them on in Settings › Repository.</p>{% endif %}
+  {% endif %}
+  {% endif %}
+</section>

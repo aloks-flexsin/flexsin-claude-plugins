@@ -129,20 +129,91 @@ def add_spend(project, now, cost, task=None, action=None):
     return data['spent_usd']
 
 
+def last_usage(project):
+    """The newest Claude usage in `.auto/runs.jsonl` -> (usage, time): `usage` is the line's `plan_usage`
+    ({window: {"utilization", "resets_at"}}) and `time` its ISO time; ({}, None) when no line has any (central task #34)."""
+    path = Path(project) / '.auto' / 'runs.jsonl'
+    try:
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return {}, None
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get('plan_usage'), dict) and entry['plan_usage']:
+            return entry['plan_usage'], entry.get('time')
+    return {}, None
+
+
+def _when(text):
+    try:
+        t = datetime.datetime.fromisoformat(str(text).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo else t.astimezone()
+
+
+def newest_usage(*pairs):
+    """The newest of several (usage, time) pairs whose usage is not empty -> (usage, time), or ({}, None)."""
+    found = [(u, t) for u, t in pairs if u and _when(t) is not None]
+    return max(found, key=lambda p: _when(p[1])) if found else ({}, None)
+
+
+def headroom_until(usage, headroom, now):
+    """The headroom pause (central task #34): -> the latest reset epoch among the usage windows at or above `headroom`
+    percent whose reset is ahead, or None (no headroom set, or no window holds)."""
+    if not headroom:
+        return None
+    held = [w.get('resets_at') for w in (usage or {}).values()
+            if isinstance(w, dict) and isinstance(w.get('utilization'), (int, float)) and isinstance(w.get('resets_at'), int)
+            and w['utilization'] * 100 >= headroom and w['resets_at'] > now]
+    return max(held) if held else None
+
+
+def _headroom(project):
+    try:
+        value = autocfg.section(autocfg.load(project), 'usage_limit').get('headroom_percent')
+    except (autocfg.ConfigError, OSError):
+        return None
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 100 else None
+
+
+def usage_body(project, seen, limited_until, now, cfg=None):
+    """The usage fields of a beat (central task #34): the newest usage seen (runs.jsonl or the watcher's own calls),
+    when, the usage limit's reset while it holds (else null) and the project's stop threshold."""
+    usage, at = newest_usage(last_usage(project), seen or ({}, None))
+    try:
+        cfg = cfg if cfg is not None else autocfg.load(project)
+        stop = autocfg.section(cfg, 'usage_limit').get('stop_at_percent')
+    except (autocfg.ConfigError, OSError):
+        stop = None
+    body = {'limited_until': int(limited_until) if limited_until and limited_until > now else None,
+            'stop_at_percent': stop if isinstance(stop, int) and not isinstance(stop, bool) and 1 <= stop <= 100 else 90}
+    if usage:
+        when = _when(at)
+        body.update(usage=usage, usage_at=when.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    return body
+
+
 class Meter:
     """Wraps the `claude(cmd, cwd)` the planner and the runner call: adds each call's cost to the day's spend file and
-    remembers a usage limit seen in its output."""
+    remembers a usage limit seen in its output, and the newest Claude usage (`usage`: (plan_usage, ISO time))."""
 
     def __init__(self, project, clock):
-        self.project, self.clock, self.limit = project, clock, None
+        self.project, self.clock, self.limit, self.usage = project, clock, None, ({}, None)
 
     def wrap(self, claude, task, action):
-        def counted(cmd, cwd):
-            code, out = claude(cmd, cwd)
+        def counted(cmd, cwd, on_line=None):
+            code, out = _runner().call_claude(claude, cmd, cwd, on_line)    # live step labels pass through (task #37)
             cost = autoplan.parse_cost(out)
             if cost:
                 add_spend(self.project, self.clock(), cost, task, action)
             now = datetime.datetime.fromtimestamp(self.clock()).astimezone()
+            seen = _runner().plan_usage(out)
+            if seen:
+                self.usage = (seen, now.isoformat(timespec='seconds'))
             hit = _runner().usage_limit(out, now=now)
             if hit:
                 self.limit = hit
@@ -160,12 +231,14 @@ def heartbeat(project, state, now, last=None, **extra):
     path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
 
 
-def beat(project, state, task=None, spend=0.0, env=None, send=None):
+def beat(project, state, task=None, spend=0.0, env=None, send=None, usage=None):
     """POST /api/v1/runners/beat -> the service's control: None (carry on), 'pause' or 'stop'. Raises TaskError (not
-    connected, no personal token, refused) or TransportUnavailable; the loop reports those and carries on."""
+    connected, no personal token, refused) or TransportUnavailable; the loop reports those and carries on. `usage` is
+    `usage_body(...)`, sent with the beat (central task #34)."""
     t = autotasks.transport(project, env, send)
-    reply = autotasks._call(t, 'POST', '/api/v1/runners/beat', {'label': autotasks.runner_label(env), 'state': state,
-                                                                 'task': task, 'spend_usd': round(spend, 4)})
+    body = {'label': autotasks.runner_label(env), 'state': state, 'task': task, 'spend_usd': round(spend, 4)}
+    body.update(usage or {})
+    reply = autotasks._call(t, 'POST', '/api/v1/runners/beat', body)
     control = reply.get('control')
     return control if control in ('pause', 'stop', 'wake') else None
 
@@ -247,14 +320,15 @@ def _plan_title(folder):
     return next((line.lstrip('#').strip() for line in lines if line.startswith('#')), '')
 
 
-def step(project,claude=None, env=None, send=None, build=None, meter=None, on_start=None):
+def step(project, claude=None, env=None, send=None, build=None, meter=None, on_start=None, plans_only=False):
     """Claim the next task and plan or build it -> the outcome {'task', 'action', 'ok', 'detail'} (and 'exit' for a
     build), or None when there is nothing to do. Never raises for a failed task: the failure is the outcome. With a
     `meter`, every `claude -p` of the step goes through it (spend and usage limit); `on_start(number, action)` is called
     once the task is claimed, before it is planned or built (the loop beats from it).
     A task request already waiting in `.auto/pending/` (first in line, its claim still the one this computer holds) is
     built again before anything new is claimed; a claim the service says is lost drops the claim file and the folder.
-    When that resumed build only waits, the next task is claimed in the same step (`_while_waiting`)."""
+    When that resumed build only waits, the next task is claimed in the same step (`_while_waiting`).
+    `plans_only` (the headroom pause, central task #34) claims only a task to plan; a waiting build still resumes."""
     base = claude
     waiting = _waiting_request(project)
     if waiting:
@@ -275,7 +349,7 @@ def step(project,claude=None, env=None, send=None, build=None, meter=None, on_st
             if out.get('waiting'):
                 return _while_waiting(project, out, base, env, send, meter, on_start)
             return out
-    reply = autotasks.take_next(project, env, send)
+    reply = autotasks.take_next(project, env, send, plans_only=True) if plans_only else autotasks.take_next(project, env, send)
     task = reply.get('task')
     if not task:
         return None
@@ -369,6 +443,9 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
     blocked = None          # a setup problem: no claim until this watcher is restarted (decision 0012, from task #20)
     check_setup = check_setup or setup_problem
     pending = None          # a control the idle wait's beat received; the next turn of the loop obeys it
+    seen = ({}, None)       # the newest Claude usage the watcher's own calls saw (central task #34)
+    limited_until = None    # epoch of the usage limit's reset while one holds
+    headroom_said = False   # the headroom pause was said (once per pause)
 
     def say(text):
         print(f'[watch] {text}', file=out or sys.stdout, flush=True)
@@ -378,7 +455,8 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
         nonlocal beat_problem, reported
         reported = True
         try:
-            control = beat(project, state, task, spent_today(project, clock()), env, send)
+            control = beat(project, state, task, spent_today(project, clock()), env, send,
+                           usage_body(project, seen, limited_until, clock()))
         except (autotasks.TaskError, autodeliver.TransportUnavailable, autocfg.ConfigError, OSError) as e:
             if str(e) != beat_problem:
                 say(f'could not report to the service ({e}); carrying on')
@@ -417,7 +495,14 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
             wait(min(until - clock(), poll))          # beat again each poll so the pages do not show it silent
             continue
         over_budget = False
-        control, pending = pending or report('paused' if paused else 'watching'), None
+        room = headroom_until(newest_usage(last_usage(project), seen)[0], _headroom(project), clock())
+        idle = ('paused: headroom (resets %s)' % datetime.datetime.fromtimestamp(room).astimezone().strftime('%H:%M')
+                if room else 'watching')
+        if room and not headroom_said:
+            say(f'usage is at the headroom you keep for yourself: taking no new build until {_iso(room)} '
+                '(still planning)')
+        headroom_said = bool(room)
+        control, pending = pending or report('paused' if paused else idle), None
         if control == 'wake':
             say('woken from the service: polling now')
         if control == 'stop':
@@ -447,7 +532,8 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
         meter = Meter(project, clock)
         try:
             result = step(project, claude, env, send, build, meter,
-                          on_start=lambda n, a: report(f'{"planning" if a == "plan" else "building"} #{n}', n))
+                          on_start=lambda n, a: report(f'{"planning" if a == "plan" else "building"} #{n}', n),
+                          plans_only=bool(room))
         except (autotasks.TaskError, autodeliver.TransportUnavailable, autocfg.ConfigError, OSError) as e:
             result = {'task': None, 'action': 'claim', 'ok': False, 'detail': f'could not claim a task: {e}'}
         if result is None:
@@ -456,8 +542,9 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
             while not stop.exists() and clock() < end and not pending:       # beat now and then: a wake ends the wait
                 wait(min(IDLE_BEAT, end - clock()))
                 if not stop.exists() and clock() < end:
-                    pending = report('watching')
+                    pending = report(idle)
             continue
+        seen = newest_usage(seen, meter.usage)
         last = {**result, 'at': _iso(clock())}
         what = f'task {result["task"]} ({result["action"]})' if result['task'] else result['action']
         verdict = 'waiting' if result.get('waiting') else 'done' if result['ok'] else 'failed'
@@ -470,7 +557,9 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
             cap = runner.LIMIT_POLL_MINUTES * 60
             pause = min(max(reset.timestamp() - clock() + 60, 0), cap) if reset else cap
             when = _iso(reset.timestamp()) if reset else 'an unknown time'
+            limited_until = reset.timestamp() if reset else None
             heartbeat(project, 'waiting_usage_limit', clock(), last, reset=when)
+            pending = report('paused: usage limit')          # the pages show the resume time (central task #34)
             say(f'usage limit reached (resets {when}): waiting {pause / 60:.0f} minute(s) before the next claim')
             wait(pause)
         elif not result['ok']:

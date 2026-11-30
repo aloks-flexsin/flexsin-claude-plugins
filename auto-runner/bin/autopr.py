@@ -33,6 +33,7 @@ MIGRATIONS = re.compile(r'(^|/)(migrations?/|schema\.sql$|db\.py$)')
 MANIFESTS = re.compile(r'(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|poetry\.lock|'
                        r'requirements[^/]*\.txt|Pipfile(\.lock)?|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock)$')
 CONFIGS = re.compile(r'(^|/)(\.claude/auto\.json|config\.schema\.json|\.env\.example)$')
+AUTH_SECURITY = re.compile(r'(^|/)(auth|security|permissions?|sessions?|tokens?|crypto)[^/]*', re.I)
 TESTS_BOXES = ('Unit tests passed', 'Existing regression tests passed')
 SECTION5 = ('Unit tests passed', 'Integration tests passed', 'Existing regression tests passed', 'Build successful',
             'Linting/type checks passed', 'Edge cases validated')
@@ -152,6 +153,190 @@ def gather(project, wt, cfg, base, branch, start=None, suite=None, task=None, na
             'items': items, 'commits': _git(wt, 'log', '--oneline', '--no-decorate', f'{start}..{branch}').splitlines(),
             'files': [{'status': s, 'path': p} for s, p in files], 'tests': tests, 'checks': checks,
             'evidence': evidence, 'suite': suite}
+
+
+# ---------- the facts a finished task keeps on central (central task #35) ----------
+
+FOLLOW_UP = re.compile(r'\b(TODO|FIXME)\b')
+MAX_FOLLOW_UPS = 20
+RELEASE_HEADING = re.compile(r'^## \[v?(\d+\.\d+\.\d+)\]', re.M)
+TRAILER = re.compile(r'^Auto-Runner-Done:\s*([A-Za-z][A-Za-z0-9-]*)\s*$', re.M)
+
+
+def _is_test(rel):
+    return _load('autorunner_core_pr', 'auto_run.py')._is_test_path(rel)
+
+
+def file_flags(path):
+    """-> the flags of a changed file: migration, auth_security, dependency, config (only those that hold)."""
+    flags = {'migration': MIGRATIONS, 'auth_security': AUTH_SECURITY, 'dependency': MANIFESTS, 'config': CONFIGS}
+    return [name for name, pattern in flags.items() if pattern.search(path)]
+
+
+def item_commits(wt, start, branch):
+    """-> {item: [sha, ...]}: each item's commits, oldest first. A commit with the `Auto-Runner-Done: <item>` trailer
+    closes that item's run of commits (the ones since the previous trailer)."""
+    log = _git(wt, 'log', '--reverse', '--format=%H%x00%B%x1e', f'{start}..{branch}')
+    out, pending = {}, []
+    for record in log.split('\x1e'):
+        if '\x00' not in record:
+            continue
+        sha, body = record.strip('\n').split('\x00', 1)
+        pending.append(sha)
+        done = TRAILER.findall(body)
+        if done:
+            out.setdefault(done[-1], []).extend(pending)
+            pending = []
+    return out
+
+
+def tests_added(wt, commits, is_test=None):
+    """-> sorted test files (`is_test`, default auto_run._is_test_path) added or changed by `commits`."""
+    is_test = is_test or _is_test
+    found = set()
+    for sha in commits:
+        for rel in _git(wt, 'show', '--name-only', '--format=', sha).splitlines():
+            if rel and is_test(rel):
+                found.add(rel)
+    return sorted(found)
+
+
+def follow_ups(wt, start, branch):
+    """-> up to MAX_FOLLOW_UPS added lines that say TODO or FIXME, as `path:line text`."""
+    out, path, line_no = [], None, 0
+    for line in _git(wt, 'diff', '--unified=0', '--no-color', f'{start}...{branch}').splitlines():
+        if line.startswith('+++ '):
+            path = line[6:] if line.startswith('+++ b/') else None
+        elif line.startswith('@@'):
+            m = re.search(r'\+(\d+)', line)
+            line_no = int(m.group(1)) if m else 0
+        elif line.startswith('+') and path:
+            if FOLLOW_UP.search(line):
+                out.append(f'{path}:{line_no} {line[1:].strip()[:200]}')
+                if len(out) >= MAX_FOLLOW_UPS:
+                    return out
+            line_no += 1
+    return out
+
+
+def blocker_answers(project, ids):
+    """-> [{item, question, answer}] for the blockers resumed for the items `ids` (the ledger's `blocker` events with
+    action `resumed`), the answer being the newest decision's option and text."""
+    path = Path(project) / '.auto' / 'events.jsonl'
+    if not path.exists():
+        return []
+    store = _load('autorunner_block_pr', 'autoblock.py').Store(Path(project) / '.auto')
+    out, seen = [], set()
+    for line in path.read_text(encoding='utf-8').splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        detail = ev.get('detail') or {}
+        if ev.get('type') != 'blocker' or detail.get('action') != 'resumed' or ev.get('item') not in ids:
+            continue
+        bid = detail.get('id')
+        if not bid or bid in seen:
+            continue
+        seen.add(bid)
+        try:
+            question = store.load(bid).get('question', '')
+            decided = store.decisions(bid)
+        except Exception:                         # noqa: BLE001 - a missing or unreadable record: say what we know
+            question, decided = '', []
+        answer = decided[-1]['answer'] if decided else {}
+        out.append({'item': ev['item'], 'question': question,
+                    'answer': ' - '.join(v for v in (answer.get('option'), answer.get('text')) if v)})
+    return out
+
+
+def browser_evidence(project, ids):
+    """-> [{path, caption}] from the ledger's `browser` events of the items `ids`: `<item> browser acceptance <result>`."""
+    path = Path(project) / '.auto' / 'events.jsonl'
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding='utf-8').splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        detail = ev.get('detail') or {}
+        if ev.get('type') != 'browser' or ev.get('item') not in ids or not detail.get('evidence'):
+            continue
+        result = 'pass' if detail.get('result') == 'pass' else 'fail'
+        paths = detail['evidence'] if isinstance(detail['evidence'], list) else [detail['evidence']]
+        for e in paths:
+            if isinstance(e, str) and e:
+                out.append({'path': e, 'caption': f'{ev["item"]} browser acceptance {result}'})
+    return out
+
+
+def out_of_scope(plan):
+    """The plan's sentence that starts with "Out of scope" (any heading or bullet), or ''."""
+    for line in (plan or '').splitlines():
+        text = line.strip().lstrip('-*').strip()
+        if text.lower().startswith('out of scope'):
+            return text[:1000]
+    return ''
+
+
+def release_of(wt, cfg):
+    """The newest `## [x.y.z]` heading of the worktree's changelog, or None."""
+    rel = ((cfg.get('changelog') or {}).get('file') if isinstance(cfg.get('changelog'), dict) else None) or 'CHANGELOG.md'
+    path = Path(wt) / rel
+    try:
+        found = RELEASE_HEADING.findall(path.read_text(encoding='utf-8'))
+    except OSError:
+        return None
+    return max(found, key=lambda v: tuple(int(x) for x in v.split('.'))) if found else None
+
+
+def task_facts(project, wt, cfg, base, branch, start=None, suite=None, is_test=None):
+    """What a finished task's summary views are made from (central task #35), built on `gather`: the problem (the
+    plan's Intent), out of scope, the items (state, kind, acceptance, change sentence, detail) each with its own tests
+    added, the commits, the changed files with their flags, the run's test and check results, blockers answered,
+    items set aside, browser evidence with captions, follow-ups (TODO and FIXME lines added), the suite line and the
+    release version. Only recorded facts: nothing here is written by an agent."""
+    start = start or base
+    g = gather(project, wt, cfg, base, branch, start, suite, task=0, name='')
+    by_item = item_commits(wt, start, branch)
+    ids = {i['id'] for i in g['items']}
+    _plan_path, plan = plan_of(wt, start, branch)
+    items = [{'id': i['id'], 'title': i['title'], 'state': i['state'], 'kind': i['kind'], 'acceptance': i['acceptance'],
+              'change': i['change'], 'detail': i['detail'],
+              'tests_added': tests_added(wt, by_item.get(i['id'], []), is_test)} for i in g['items']]
+    return {'problem': g['problem'], 'out_of_scope': out_of_scope(plan), 'items': items,
+            'commits': g['commits'][:200],
+            'files': [{'status': f['status'], 'path': f['path'], 'flags': file_flags(f['path'])} for f in g['files'][:500]],
+            'tests': g['tests'], 'checks': g['checks'], 'blocker_answers': blocker_answers(project, ids),
+            'set_aside': [{'id': i['id'], 'title': i['title'], 'detail': i['detail']} for i in g['items']
+                          if i['state'] == 'blocked'],
+            'browser_evidence': browser_evidence(project, ids), 'follow_ups': follow_ups(wt, start, branch),
+            'suite': suite, 'release': release_of(wt, cfg)}
+
+
+MAX_FACTS = 64 * 1024
+
+
+def _size(facts):
+    return len(json.dumps(facts))
+
+
+def cut_facts(facts, limit=MAX_FACTS):
+    """`facts` made to fit `limit` bytes of JSON (central keeps at most 64 KB per task) by dropping, in this order and
+    only as far as needed: the follow-ups, the files' flags, the items' tests; then the files and the commits."""
+    out = json.loads(json.dumps(facts))
+    steps = [lambda f: f.pop('follow_ups', None),
+             lambda f: [x.pop('flags', None) for x in f.get('files') or []],
+             lambda f: [x.pop('tests_added', None) for x in f.get('items') or []],
+             lambda f: f.pop('files', None),
+             lambda f: f.pop('commits', None)]
+    for step in steps:
+        if _size(out) <= limit:
+            break
+        step(out)
+    return out
 
 
 # ---------- the description ----------

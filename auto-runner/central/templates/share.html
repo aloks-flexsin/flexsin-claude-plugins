@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{#- A shared task's Client view (central task #35, Y7): no sign-in, read-only, nothing but summary.client_view. -#}
+{% block title %}{{ client.title }}{% endblock %}
+{% block side %}{% endblock %}
+{% block content %}
+<div class="client-view shared" data-client>
+  <h1>{{ client.title }}</h1>
+  <p>Status: <strong>{{ client.status }}</strong>{% if client.delivered %} · delivered {{ client.delivered }}{% endif %}{% if client.duration %} · time taken {{ client.duration }} · cost {{ client.cost }}{% endif %}</p>
+  <h2>What changed</h2>
+  {% if client.changes %}<ul>{% for s in client.changes %}<li>{{ s }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  {% if client.checked %}<h2>Checked in the browser</h2><ul>{% for s in client.checked %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  {% if client.actions %}<h2>What we need from you</h2><ul>{% for s in client.actions %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endblock %}

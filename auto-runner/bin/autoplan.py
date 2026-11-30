@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +53,13 @@ NEEDS = 'Needs a person'
 
 class BudgetHit(Exception):
     pass
+
+
+def _usage(output):
+    """The `rate_limit_event` usage in a call's output (auto_run.plan_usage, loaded only when a line has one)."""
+    if 'rate_limit_event' not in (output or ''):
+        return {}
+    return _load('autorunner_core_for_plan', 'auto_run.py').plan_usage(output)
 
 
 def parse_cost(output):
@@ -163,10 +171,14 @@ def plan(project, number, claude=None, env=None, send=None):
     except (autocfg.ConfigError, autotasks.TaskError, autodeliver.TransportUnavailable, OSError) as e:
         return {**result, 'reason': str(e)}
 
+    calls = []                  # one line per planner call, in runs.jsonl's shape: what planning cost (task #34)
+    started = time.time()
+
     def counted(cmd, cwd):
         if spent[0] >= cap:
             raise BudgetHit()
         code, out = claude(cmd, cwd)
+        calls.append({'cost_usd': parse_cost(out), 'plan_usage': _usage(out)})
         spent[0] += parse_cost(out) or 0.0
         if spent[0] >= cap:
             raise BudgetHit()
@@ -200,7 +212,10 @@ def plan(project, number, claude=None, env=None, send=None):
     elif check['status'] == 'failed':
         text = add_needs(text, ['The spec check could not be done: ' + '; '.join(check['problems'])])
     try:
-        posted = autotasks.post_plan(project, number, text, autospec.section(text, 'Queue items') + '\n', env, send)
+        facts = autotasks.cost_facts(calls, attempts=1)
+        facts['duration_s'] = round(time.time() - started, 1)
+        posted = autotasks.post_plan(project, number, text, autospec.section(text, 'Queue items') + '\n', env, send,
+                                     facts=facts)
     except (autotasks.TaskError, autodeliver.TransportUnavailable) as e:
         return {**result, 'reason': str(e), 'spent_usd': spent[0]}
     return {**result, 'status': 'posted', 'spent_usd': spent[0], 'findings': check['findings'], 'task': posted}

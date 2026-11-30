@@ -19,6 +19,13 @@
 {%- if ts -%}<time datetime="{{ ts | iso }}" title="{{ ts | when_abs }} UTC" data-ago>{{ ts | ago }}</time>{%- endif -%}
 {%- endmacro %}
 
+{#- When a waiting task will probably be picked (central task #34, picktime.labels): a muted line; a clock time shows in
+    the viewer's zone (app.js, <time data-clock>). -#}
+{% macro estimate(e) -%}
+{%- if e -%}<div class="row-sub muted estimate" title="An estimate from the runners' last beats and recent task times">
+{%- if e.time %}{{ e.before }}<time datetime="{{ e.time.iso }}" data-clock="{{ 'day' if e.time.day else 'time' }}">{{ e.time.text }}</time>{{ e.after }}{% else %}{{ e.text }}{% endif %}</div>{%- endif -%}
+{%- endmacro %}
+
 {% macro progress(done, total, note="") -%}
 <div class="progress"><div class="progress-head"><span>{{ done }} of {{ total }} item{{ "s" if total != 1 }}</span>{% if note %}<span>{{ note }}</span>{% endif %}</div>
 <progress value="{{ done }}" max="{{ total if total else 1 }}">{{ done }} / {{ total }}</progress></div>
@@ -26,6 +33,11 @@
 
 {% macro copy_field(label, value, id) -%}
 <div class="copy-field"><label for="{{ id }}" class="sr-only">{{ label }}</label><input id="{{ id }}" type="text" readonly value="{{ value }}"><button type="button" class="btn" data-copy="{{ id }}">Copy</button></div>
+{%- endmacro %}
+
+{#- A read-only multi-line field with a Copy button (app.js copies the field's value). -#}
+{% macro copy_area(label, value, id, rows=10) -%}
+<div class="copy-field copy-area"><label for="{{ id }}" class="sr-only">{{ label }}</label><textarea id="{{ id }}" rows="{{ rows }}" readonly>{{ value }}</textarea><button type="button" class="btn" data-copy="{{ id }}">Copy</button></div>
 {%- endmacro %}
 
 {% macro empty(text, href=None, action=None) -%}

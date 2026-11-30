@@ -30,6 +30,7 @@ The task API takes personal tokens only (a task is someone's), with the project 
 """
 import datetime
 import json
+import math
 import re
 import secrets
 
@@ -341,16 +342,21 @@ def pool_reason(db, project, row, account, moment):
     return None
 
 
-def take_next(db, project, account, runner, moment):
-    """Claim the account's next task in this project for `runner` and commit -> (row, claim id) or (None, None).
-    Own tasks first; then the project's pool (decision: shared task pool): unassigned tasks, and other members' tasks
-    whose person has no active runner or whose claim expired (pool_reason). Taking one from the pool makes the account
-    its assignee and writes a `task.take` audit row (from, to, reason). Only a developer or above takes from the pool.
-    Order within each group: approved (build it), building (resume), changes requested, planning, open; within each status
-    by priority (lower first, unset last), then rank (unset last), then number. A task is skipped while a task it depends
-    on is not done, and while another runner holds a live claim on it."""
+PLAN_STATUSES = ("changes_requested", "planning", "open")
+
+
+def candidates(db, project, account, runner, moment, plans_only=False):
+    """The tasks `account`'s `runner` could claim now, in the order take_next tries them -> [(row, pool reason or None)].
+    Read-only (picktime estimates from it too). Own tasks first; then the project's pool (decision: shared task pool):
+    unassigned tasks, and other members' tasks whose person has no active runner or whose claim expired (pool_reason);
+    only a developer or above takes from the pool. Order within each group: approved (build it), building (resume),
+    changes requested, planning, open; within each status by priority (lower first, unset last), then rank (unset last),
+    then number. A task is left out while a task it depends on is not done, and while another runner (any runner when
+    `runner` is None) holds a live claim on it. `plans_only` (a runner keeping headroom for its person, central task
+    #34) lists only tasks to plan."""
+    wanted = PLAN_STATUSES if plans_only else TAKE_ORDER
     rows = db.query("SELECT * FROM project_task WHERE project_id = ? AND status IN (%s) ORDER BY number"
-                    % ", ".join("?" * len(TAKE_ORDER)), (project["id"],) + TAKE_ORDER)
+                    % ", ".join("?" * len(wanted)), (project["id"],) + wanted)
     own = _order([r for r in rows if r["assignee_id"] == account["id"]])
     pool = []
     if _can_run(db, project, account):
@@ -363,12 +369,22 @@ def take_next(db, project, account, runner, moment):
     if waiting:
         unfinished = {r["number"] for r in db.query("SELECT number, status FROM project_task WHERE project_id = ?",
                                                     (project["id"],)) if r["number"] in waiting and r["status"] not in ("done", "done_elsewhere")}
-    at = _at(moment)
+    out = []
     for row, reason in [(r, None) for r in own] + pool:
         if unfinished and unfinished.intersection(depends_of(row)):
             continue                                       # waits for a task that is not done
-        if claim_live(row, moment) and row["claim_runner"] != runner:
+        if claim_live(row, moment) and (runner is None or row["claim_runner"] != runner):
             continue                                       # another runner holds it
+        out.append((row, reason))
+    return out
+
+
+def take_next(db, project, account, runner, moment, plans_only=False):
+    """Claim the account's next task in this project for `runner` and commit -> (row, claim id) or (None, None): the
+    first of `candidates` (their order and rules) that it can claim. Taking one from the pool makes the account its
+    assignee and writes a `task.take` audit row (from, to, reason)."""
+    at = _at(moment)
+    for row, reason in candidates(db, project, account, runner, moment, plans_only):
         status = row["status"]
         claim = secrets.token_urlsafe(16)
         new_status = {"open": "planning", "approved": "building"}.get(status, status)
@@ -406,11 +422,62 @@ def _held(db, project, number, claim, moment):
 MAX_WAIT_NOTE = 300
 
 
-def beat(db, project, number, claim, moment, state=None, note=None):
+PHASES = ("starting", "agent", "tests", "checks", "push", "pr", "done")
+PHASE_LABELS = (("starting", "Starting"), ("agent", "Agent working"), ("tests", "Tests"), ("checks", "Checks"),
+                ("push", "Push"), ("pr", "Pull request"), ("done", "Done"))
+PROGRESS_ITEM = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,39}$")
+MAX_STEP = 120
+
+
+def clean_progress(value):
+    """The live step a runner sends with its heartbeat (task #37) -> {item, phase, step, step_at} or raise TaskError.
+    `phase` is one of PHASES; `step` is a short label (at most MAX_STEP characters, control characters removed and
+    secret-looking strings redacted, like events); `item` a queue item id or empty; `step_at` an ISO time or empty."""
+    if not isinstance(value, dict):
+        raise TaskError("progress must be an object")
+    phase = value.get("phase")
+    if phase not in PHASES:
+        raise TaskError("progress.phase is one of %s" % ", ".join(PHASES))
+    item = value.get("item") or ""
+    if not isinstance(item, str) or (item and not PROGRESS_ITEM.match(item)):
+        raise TaskError("progress.item must be a queue item id")
+    step = value.get("step") or ""
+    if not isinstance(step, str):
+        raise TaskError("progress.step must be text")
+    from .ingest import redact_text
+    step = redact_text(re.sub(r"[\x00-\x1f\x7f]+", " ", step)).strip()[:MAX_STEP]
+    step_at = value.get("step_at") or ""
+    if not isinstance(step_at, str) or len(step_at) > 40:
+        raise TaskError("progress.step_at must be an ISO time")
+    if step_at:
+        try:
+            parsed = datetime.datetime.fromisoformat(step_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise TaskError("progress.step_at must be an ISO time") from None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        step_at = sessions.iso(parsed)                    # one format, so the page's times always read it
+    return {"item": item, "phase": phase, "step": step, "step_at": step_at}
+
+
+def progress_of(row):
+    """The task's latest live step as stored, or None."""
+    try:
+        data = json.loads(row["progress"]) if row["progress"] else None
+    except (ValueError, TypeError, KeyError, IndexError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return dict(data, at=row["progress_at"])
+
+
+def beat(db, project, number, claim, moment, state=None, note=None, progress=None):
     """Keep the claim alive. `state` "queued" moves an approved or building task to queued; "building" (or no state on
     a queued task) moves queued to building. `note` (at most MAX_WAIT_NOTE characters) says why a queued task waits; it is
-    kept only while the task is queued and cleared when it moves to building."""
+    kept only while the task is queued and cleared when it moves to building. `progress` (task #37): the run's latest
+    live step (`clean_progress`); only the latest is kept."""
     row = _held(db, project, number, claim, moment)
+    live_step = clean_progress(progress) if progress is not None else None
     if state not in (None, "queued", "building"):
         raise TaskError('state is "queued" or "building"')
     if note is not None and not isinstance(note, str):
@@ -430,16 +497,144 @@ def beat(db, project, number, claim, moment, state=None, note=None):
         kept = note
     db.execute("UPDATE project_task SET heartbeat_at = ?, status = ?, note = ?, updated_at = ? WHERE id = ?",
                (_at(moment), status, kept, _at(moment) if status != row["status"] else row["updated_at"], row["id"]))
+    if live_step is not None:
+        db.execute("UPDATE project_task SET progress = ?, progress_at = ? WHERE id = ?",
+                   (json.dumps(live_step, sort_keys=True), _at(moment), row["id"]))
     db.commit()
     return get(db, project["id"], number)
 
 
-def post_plan(db, project, number, claim, plan, items, moment):
+# ---------- what a task cost (central task #34): facts sent with plan posts and reports, merged per task ----------
+
+MAX_FACTS = 64 * 1024
+SUMMED = ("cost_usd", "duration_s", "attempts", "window_points")
+
+
+def clean_facts(value):
+    """A report's or plan post's `facts` -> the dict, or None when not sent. 400 when it is not an object or its JSON is
+    over MAX_FACTS bytes."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise TaskError("facts must be an object")
+    if len(json.dumps(value)) > MAX_FACTS:
+        raise TaskError("facts are over %d KB" % (MAX_FACTS // 1024))
+    return value
+
+
+def facts_of(row):
+    """The task's stored facts ({} when none or unreadable)."""
+    try:
+        data = json.loads(row.get("facts") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def merge_facts(stored, new):
+    """`new` merged into `stored`: the SUMMED keys add up (a missing or null side counts as nothing; both null stays
+    null), `runs` counts the merges, every other key is replaced by the newest."""
+    out = dict(stored)
+    for key, value in new.items():
+        if key in SUMMED:
+            a, b = stored.get(key), value
+            if _number(a) or _number(b):
+                total = (a if _number(a) else 0) + (b if _number(b) else 0)
+                out[key] = round(total, 4) if isinstance(total, float) else total
+            else:
+                out[key] = None
+        elif key != "runs":
+            out[key] = value
+    out["runs"] = int(stored.get("runs") or 0) + 1
+    return out
+
+
+def size_of(items):
+    """S for 1-2 queue items, M for 3-5, L for 6 or more (None for none)."""
+    from . import runs as _runs
+    n = len(_runs.parse_items(items or ""))
+    return None if n == 0 else "S" if n <= 2 else "M" if n <= 5 else "L"
+
+
+def _store_facts(db, row, facts, extra=None):
+    if facts is None and not extra:
+        return
+    merged = merge_facts(facts_of(row), facts) if facts is not None else facts_of(row)
+    merged.update(extra or {})
+    text = json.dumps(merged)
+    if len(text) > MAX_FACTS:
+        raise TaskError("facts are over %d KB" % (MAX_FACTS // 1024))
+    db.execute("UPDATE project_task SET facts = ? WHERE id = ?", (text, row["id"]))
+
+
+def _median(values):
+    values = sorted(values)
+    if not values:
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
+SIMILAR_MIN = 3
+
+
+def similar(db, project, row):
+    """-> "Similar tasks took ~X min and ~Y% of a 5-hour window" from the medians over the project's other done tasks
+    of the same size, "Not enough done tasks yet" under SIMILAR_MIN, or None when the task has no size."""
+    size = facts_of(row).get("size")
+    if size not in ("S", "M", "L"):
+        return None
+    durations, points = [], []
+    for r in db.query("SELECT number, facts FROM project_task WHERE project_id = ? AND status = 'done' AND number <> ?",
+                      (project["id"], row["number"])):
+        f = facts_of(r)
+        if f.get("size") != size:
+            continue
+        if _number(f.get("duration_s")):
+            durations.append(f["duration_s"])
+        if _number(f.get("window_points")):
+            points.append(f["window_points"])
+    if len(durations) < SIMILAR_MIN:
+        return "Not enough done tasks of size %s yet to compare" % size
+    text = "Similar tasks (size %s) took ~%d min" % (size, round(_median(durations) / 60))
+    if len(points) >= SIMILAR_MIN:
+        text += " and ~%g%% of a 5-hour window" % round(_median(points), 1)
+    return text
+
+
+def cost_view(db, project, row):
+    """The task page's cost line -> None when nothing was recorded, else {"text", "similar"}."""
+    f = facts_of(row)
+    parts = []
+    if _number(f.get("cost_usd")):
+        parts.append("$%.2f" % f["cost_usd"])
+    if _number(f.get("duration_s")):
+        parts.append("%d min" % round(f["duration_s"] / 60))
+    if _number(f.get("window_points")):
+        parts.append("%g points of the 5-hour window" % round(f["window_points"], 1))
+    if _number(f.get("attempts")):
+        parts.append("%d attempt%s" % (f["attempts"], "" if f["attempts"] == 1 else "s"))
+    if f.get("size"):
+        parts.append("size %s" % f["size"])
+    sim = similar(db, project, row)
+    if not parts and not sim:
+        return None
+    return {"text": " · ".join(parts) if parts else "Not recorded yet", "similar": sim}
+
+
+def post_plan(db, project, number, claim, plan, items, moment, facts=None):
     row = _held(db, project, number, claim, moment)
     if row["status"] not in ("planning", "changes_requested"):
         raise TaskError("task %d is %s; a plan is posted while planning" % (number, row["status"]), 409)
     plan = _text(plan, MAX_PLAN, "the plan", required=True)
     items = _text(items, MAX_PLAN, "the items", required=True)
+    facts = clean_facts(facts)
+    size = size_of(items)
+    _store_facts(db, row, facts, {"size": size} if size else None)
     db.execute("UPDATE project_task SET plan = ?, items = ?, status = 'plan_review', heartbeat_at = ?, updated_at = ?"
                " WHERE id = ?", (plan, items, _at(moment), _at(moment), row["id"]))
     notifications.resolve(db, notifications.task_key(project, number, "changes"), moment)
@@ -463,12 +658,13 @@ def notify_assigned(db, project, row, moment):
                          notifications.task_key(project, row["number"], "assigned"), moment)
 
 
-def report(db, project, number, claim, result, branch, pr_url, note, moment):
+def report(db, project, number, claim, result, branch, pr_url, note, moment, facts=None):
     row = _held(db, project, number, claim, moment)
     if row["status"] not in ("building", "queued"):
         raise TaskError("task %d is %s; only a task being built is reported" % (number, row["status"]), 409)
     if result not in ("done", "stopped"):
         raise TaskError("result must be done or stopped")
+    facts = clean_facts(facts)
     pr_url = pr_url if isinstance(pr_url, str) and pr_url.startswith("https://") else None
     # done ends the claim; stopped releases it too (the task goes back to approved, branch and pull request kept), so a
     # stalled task returns to the pool: its person's next runner, or another member's when theirs is not active, takes it
@@ -476,6 +672,7 @@ def report(db, project, number, claim, result, branch, pr_url, note, moment):
                " heartbeat_at = NULL, updated_at = ?, claim_id = NULL, claim_runner = NULL"
                " WHERE id = ?", ("done" if result == "done" else "approved", _text(branch, 300, "the branch") or None,
                                  pr_url, _text(note, 2000, "the note") or None, _at(moment), row["id"]))
+    _store_facts(db, row, facts)
     if result == "done":
         frictions.task_ended(db, project, row, "done", row["assignee_id"], _at(moment))   # a drafted friction is fixed
     db.commit()
@@ -713,11 +910,11 @@ def public(row, moment, full=False):
     out = {"number": row["number"], "title": row["title"], "status": row["status"], "assignee": row["assignee_email"],
            "runner": row["claim_runner"] if claim_live(row, moment) else None, "branch": row["branch"],
            "pr_url": row["pr_url"], "updated_at": row["updated_at"], "priority": row["priority"],
-           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row),
+           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row), "progress": progress_of(row),
            "follow_up_of": row["follow_up_of"], "duplicate_of": row["duplicate_of"]}
     if full:
         out.update(description=row["description"] or "", plan=row["plan"] or "", items=row["items"] or "",
-                   comment=row["decision_comment"] or "", note=row["note"] or "")
+                   comment=row["decision_comment"] or "", note=row["note"] or "", facts=facts_of(row))
     return out
 
 
@@ -781,7 +978,7 @@ def api_next():
     account, moment = _api_account(), auth.now()
     runner = _text(_body().get("runner"), 200, "the runner") or "a runner"
     db = get_db()
-    row, claim = take_next(db, g.token_project, account, runner, moment)
+    row, claim = take_next(db, g.token_project, account, runner, moment, plans_only=_body().get("plans_only") is True)
     if row is None:
         return jsonify(task=None)
     _note_identity(db, account, runner, moment)
@@ -906,7 +1103,8 @@ def api_plan(number):
 
     def run():
         db, moment = get_db(), auth.now()
-        row = post_plan(db, g.token_project, number, body.get("claim"), body.get("plan"), body.get("items"), moment)
+        row = post_plan(db, g.token_project, number, body.get("claim"), body.get("plan"), body.get("items"), moment,
+                        body.get("facts"))
         _note_identity(db, account, _text(body.get("runner"), 200, "the runner"), moment)
         audit.record(db, "task.plan.post", _at(moment), account_id=account["id"], project_id=g.token_project["id"],
                      detail={"number": number})
@@ -921,7 +1119,7 @@ def api_beat(number):
     _api_account()
     body = _body()
     return _api(lambda: jsonify(task=public(beat(get_db(), g.token_project, number, body.get("claim"), auth.now(),
-                                                 body.get("state"), body.get("note")), auth.now())))
+                                                 body.get("state"), body.get("note"), body.get("progress")), auth.now())))
 
 
 @bp.post("/api/v1/tasks/<int:number>/report")
@@ -932,7 +1130,7 @@ def api_report(number):
     def run():
         db, moment = get_db(), auth.now()
         row = report(db, g.token_project, number, b.get("claim"), b.get("result"), b.get("branch"), b.get("pr_url"),
-                     b.get("note"), moment)
+                     b.get("note"), moment, b.get("facts"))
         audit.record(db, "task.report", _at(moment), account_id=account["id"], project_id=g.token_project["id"],
                      detail={"number": number, "result": row["status"] if row["status"] == "done" else "stopped"})
         db.commit()
@@ -1022,6 +1220,11 @@ def _list_page():
         if state not in [t["key"] for t in tabs]:
             state = next((t["key"] for t in tabs if t["rows"]), "approval")
         shown = next(t["rows"] for t in tabs if t["key"] == state)
+    if any(r["status"] in TAKE_ORDER for r in shown):      # estimates, computed once per page (central task #34)
+        from . import picktime
+        estimates = picktime.labels(db, g.project, moment)
+        for r in shown:
+            r["estimate"] = estimates.get(r["number"])
     building = [r for r in shown if r["status"] == "building" or r["live"]]
     if building:
         from . import runs as _runs
@@ -1195,14 +1398,47 @@ def links_of(db, project, row):
             "needed_by": pick([r["number"] for r in rows if number in depends_of(r)])}
 
 
+def _live(db, row, moment):
+    """What the live part of a task page shows (templates/_task_live.html): -> (runs, context)."""
+    from . import runs as _runs
+    task_runs = _runs.for_task(db, g.project["id"], row["number"], moment)
+    return task_runs, {"progress": _runs.task_progress(task_runs, row["items"]), "live_step": progress_of(row),
+                       "phases": list(PHASES), "phase_labels": PHASE_LABELS}
+
+
+SUMMARY_VIEWS = (("developer", "Developer"), ("project", "Project"), ("product", "Product"), ("client", "Client"))
+
+
+def _summary_ctx(db, row, moment):
+    """A done task's summary tabs (central task #35): links to `?view=developer|project|product|client`."""
+    if row["status"] != "done":
+        return {"summary": None}
+    from . import reports, summary
+    chosen = request.args.get("view")
+    chosen = chosen if chosen in dict(SUMMARY_VIEWS) else "developer"
+    out = summary.views(db, g.project, row, moment)
+    can_share = reports.can_share(g.project_role)
+    return {"summary": out, "summary_view": chosen, "summary_views": SUMMARY_VIEWS, "span": summary.span,
+            "client_md": summary.client_markdown(out["client"]) if chosen == "client" else "",
+            "can_share": can_share, "client_links": bool(g.project.get("client_links")),
+            "live_links": len(reports.live_shares(db, g.project["id"], row["id"])) if can_share else 0}
+
+
+def _estimate(db, project, row, moment):
+    if row["status"] not in TAKE_ORDER:
+        return None
+    from . import picktime
+    return picktime.labels(db, project, moment).get(row["number"])
+
+
 def _detail(number, error=None, status=200, warnings=None):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
     if row is None:
         abort(404)
     from . import runs as _runs
-    task_runs = _runs.for_task(db, g.project["id"], number, moment)
-    progress = _runs.task_progress(task_runs, row["items"])
+    task_runs, live_ctx = _live(db, row, moment)
+    progress = live_ctx["progress"]
     states = (progress or {}).get("states", {})
     items = [dict(i, state="done" if i["ticked"] and i["id"] not in states else states.get(i["id"], "queued"),
                   show_state=row["status"] != "done" or i["id"] in states)
@@ -1212,7 +1448,7 @@ def _detail(number, error=None, status=200, warnings=None):
     from . import attachments as _att
     shots = [dict(a, can_delete=_att.can_delete(a, g.account)) for a in _att.for_task(db, g.project["id"], number)]
     page = render_template("task.html", project=g.project, task=row, describe=DESCRIBE.get(row["status"], row["status"]),
-                           runs=task_runs, progress=progress, items=items, steps=STEPS, closed=closed,
+                           runs=task_runs, items=items, steps=STEPS, closed=closed, **live_ctx,
                            step=STEP_OF.get(row["status"]), stale_hours=int(_runs.STALE.total_seconds() // 3600),
                            live=live, quiet=bool(row["claim_id"]) and not live and row["status"] in RUNNER_SIDE,
                            can_decide=row["status"] == "plan_review" and can_decide(db, g.project, row, g.account),
@@ -1224,6 +1460,8 @@ def _detail(number, error=None, status=200, warnings=None):
                            project_auto=projects.autonomy(g.project) == "auto",
                            can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in FINISHED,
                            activity=_activity(db, g.project, number, task_runs), error=error, warnings=warnings or [],
+                           cost=cost_view(db, g.project, row), estimate=_estimate(db, g.project, row, moment),
+                           **_summary_ctx(db, row, moment),
                            ttl_hours=int(CLAIM_TTL.total_seconds() // 3600), shots=shots,
                            can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE) and row["status"] not in FINISHED,
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE})
@@ -1236,6 +1474,22 @@ def task_page(slug, number):
     from . import attachments as _att
     return _detail(number, error=_att.read_refused(g.project["id"], number, request.args.get("refused")),
                    warnings=[w[:200] for w in request.args.getlist("warn")[:3]])
+
+
+@bp.get("/projects/<slug>/tasks/<int:number>/progress")
+@project_access("viewer")
+def task_progress(slug, number):
+    """The live part of the task page alone (task #37), fetched by the page's script every few seconds while the task is
+    being built. `X-Live: off` tells the script to stop polling once the task is no longer building or queued."""
+    db, moment = get_db(), auth.now()
+    row = get(db, g.project["id"], number)
+    if row is None:
+        abort(404)
+    _, live_ctx = _live(db, row, moment)
+    response = make_response(render_template("_task_live.html", project=g.project, task=row, **live_ctx))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Live"] = "on" if row["status"] in ("building", "queued") else "off"
+    return response
 
 
 @bp.post("/projects/<slug>/tasks/<int:number>/decide")

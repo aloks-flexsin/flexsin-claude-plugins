@@ -1,7 +1,10 @@
 """Runner presence (decision record 0009): each watching runner says where it is, and hears whether to pause or stop.
 
 A runner sends `POST /api/v1/runners/beat?project=<slug>` with a personal token each step and when idle:
-`{"label": ..., "state": ..., "task": N or null, "spend_usd": today's spend}`. The first beat for a label creates the
+`{"label": ..., "state": ..., "task": N or null, "spend_usd": today's spend}`, and from plugin 0.26 (central task #34)
+also `usage` ({window: {"utilization": 0-1, "resets_at": epoch}}, the newest Claude usage the runner saw), `usage_at`
+(when it saw it), `limited_until` (epoch while a usage limit holds, else null) and `stop_at_percent` (the project's
+`usage_limit.stop_at_percent`). A beat without those keys leaves the stored values as they are. The first beat for a label creates the
 runner, owned by the token's account; a label belongs to one person in a project, so another person's token gets 403
 until the label's person or a manager or above gives it to them (`hand_over`, "Give runner" on the Runs page).
 The reply carries `control`: null (carry on), "pause" (wait without claiming), "stop" (end cleanly) or "wake" (the
@@ -10,6 +13,7 @@ last beat is older than SILENT_AFTER is shown as silent. People set `control` fr
 file); the task API does not change.
 """
 import datetime
+import json
 import math
 import re
 import secrets
@@ -60,6 +64,65 @@ def _spend(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         raise RunnerError("spend_usd must be a number of dollars, 0 or more")
     return round(float(value), 4)
+
+
+MAX_WINDOWS, MAX_WINDOW_NAME = 8, 32
+
+
+def _usage(value):
+    """{window: {"utilization": 0..1, "resets_at": epoch int}} -> the JSON text to store; None stays None."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or len(value) > MAX_WINDOWS:
+        raise RunnerError("usage must be an object of at most %d windows" % MAX_WINDOWS)
+    clean = {}
+    for name, w in value.items():
+        if not isinstance(name, str) or not name or len(name) > MAX_WINDOW_NAME or not isinstance(w, dict):
+            raise RunnerError("each usage window must be a name and an object")
+        u, r = w.get("utilization"), w.get("resets_at")
+        if isinstance(u, bool) or not isinstance(u, (int, float)) or not math.isfinite(u) or not 0 <= u <= 1:
+            raise RunnerError("a window's utilization must be a number from 0 to 1")
+        if isinstance(r, bool) or not isinstance(r, int) or r < 0:
+            raise RunnerError("a window's resets_at must be a whole number of seconds since 1970")
+        clean[name] = {"utilization": float(u), "resets_at": r}
+    return json.dumps(clean, sort_keys=True)
+
+
+def _epoch(value, what):
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RunnerError("%s must be a whole number of seconds since 1970, or null" % what)
+    return value
+
+
+def _usage_at(value):
+    if value is None:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) and len(value) <= 40 else None
+    except ValueError:
+        t = None
+    if t is None:
+        raise RunnerError("usage_at must be an ISO time, or null")
+    return sessions.iso(t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc))
+
+
+def _percent(value):
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100:
+        raise RunnerError("stop_at_percent must be a whole number from 1 to 100, or null")
+    return value
+
+
+USAGE_FIELDS = {"usage": _usage, "usage_at": _usage_at,
+                "limited_until": lambda v: _epoch(v, "limited_until"), "stop_at_percent": _percent}
+
+
+def usage_fields(body):
+    """The usage keys a beat body carries, checked -> {column: value}. Keys left out are not in the result."""
+    return {k: check(body[k]) for k, check in USAGE_FIELDS.items() if k in body}
 
 
 _SELECT = ("SELECT r.*, a.email AS account_email, c.role AS control_role FROM runner r"
@@ -117,10 +180,12 @@ def hand_over(db, project, row, to, by, moment):
     return True
 
 
-def beat(db, project, account, label, state, task, spend, moment):
-    """Record one beat and commit -> (row, created, was_silent). 403 when the label is another person's runner."""
+def beat(db, project, account, label, state, task, spend, moment, usage=None):
+    """Record one beat and commit -> (row, created, was_silent). 403 when the label is another person's runner.
+    `usage` is `usage_fields(body)`: the usage columns this beat sets (central task #34)."""
     label, state = _text(label, MAX_LABEL, "the label"), _text(state, MAX_STATE, "the state")
     task, spend, at = _task(task), _spend(spend), _at(moment)
+    usage = usage or {}
     row = get(db, project["id"], label)
     if row is None:
         try:
@@ -133,6 +198,7 @@ def beat(db, project, account, label, state, task, spend, moment):
             if row is None:
                 raise
         else:
+            _set_usage(db, project["id"], label, usage)
             db.commit()
             return get(db, project["id"], label), True, False
     if row["account_id"] != account["id"]:
@@ -141,10 +207,27 @@ def beat(db, project, account, label, state, task, spend, moment):
     was_silent = silent(row, moment)
     db.execute("UPDATE runner SET state = ?, task_number = ?, spend_usd = ?, beat_at = ? WHERE id = ?",
                (state, task, spend, at, row["id"]))
+    _set_usage(db, project["id"], label, usage)
     from . import notifications
     notifications.resolve(db, silent_key(project, row), at)          # it beats again: no longer silent
     db.commit()
     return get(db, project["id"], label), False, was_silent
+
+
+def _set_usage(db, project_id, label, usage):
+    if usage:
+        cols = sorted(usage)
+        db.execute("UPDATE runner SET %s WHERE project_id = ? AND label = ?" % ", ".join("%s = ?" % c for c in cols),
+                   tuple(usage[c] for c in cols) + (project_id, label))
+
+
+def stored_usage(row):
+    """The runner's stored usage -> {window: {"utilization", "resets_at"}} ({} when none or unreadable)."""
+    try:
+        data = json.loads(row.get("usage") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def silent_key(project, row):
@@ -176,7 +259,9 @@ def public(row, moment):
     """The runner as the API shows it."""
     return {"label": row["label"], "person": row["account_email"], "state": row["state"], "task": row["task_number"],
             "spend_usd": row["spend_usd"], "beat_at": row["beat_at"], "silent": silent(row, moment),
-            "control": row["control"] if row["control"] in CONTROLS else None}
+            "control": row["control"] if row["control"] in CONTROLS else None,
+            "usage": stored_usage(row) or None, "usage_at": row.get("usage_at"),
+            "limited_until": row.get("limited_until"), "stop_at_percent": row.get("stop_at_percent")}
 
 
 # ---------- API (personal tokens) ----------
@@ -192,7 +277,7 @@ def api_beat():
     db, moment = get_db(), auth.now()
     try:
         row, created, was_silent = beat(db, g.token_project, account, body.get("label"), body.get("state"),
-                                        body.get("task"), body.get("spend_usd"), moment)
+                                        body.get("task"), body.get("spend_usd"), moment, usage_fields(body))
     except RunnerError as e:
         response = jsonify(error=str(e))
         response.status_code = e.status
@@ -252,6 +337,42 @@ def words(row, moment):
     return key, task, text
 
 
+WINDOW_NAMES = {"five_hour": "5-hour", "seven_day": "weekly"}
+WARN_AT = 90          # percent: amber from here when the runner sent no stop_at_percent
+
+
+def _clock(epoch, moment, weekday):
+    """'15:40' (UTC, with the ISO time for the page to show in the viewer's zone); the weekday is added for a reset that
+    is not today, or always when `weekday`."""
+    t = datetime.datetime.fromtimestamp(epoch, tz=datetime.timezone.utc)
+    show_day = weekday or t.date() != moment.astimezone(datetime.timezone.utc).date()
+    return {"text": t.strftime("%a %H:%M" if show_day else "%H:%M"), "iso": sessions.iso(t), "day": show_day}
+
+
+def usage_view(row, moment):
+    """The runner's usage for the pages -> None when it never sent any, else {"windows": [{name, percent, reset}],
+    "text", "level" ("ok", "warn" or "full"), "usage_at", "paused" (the resume time while `limited_until` is ahead)}."""
+    usage = stored_usage(row)
+    limited = row.get("limited_until")
+    paused = None
+    if limited and limited > moment.timestamp():
+        paused = _clock(limited, moment, False)
+    if not usage and paused is None:
+        return None
+    warn = row.get("stop_at_percent") or WARN_AT
+    order = sorted(usage, key=lambda k: (list(WINDOW_NAMES).index(k) if k in WINDOW_NAMES else 99, k))
+    windows, top = [], 0
+    for key in order:
+        w = usage[key]
+        percent = int(round(float(w.get("utilization") or 0) * 100))
+        top = max(top, percent)
+        windows.append({"name": WINDOW_NAMES.get(key, key.replace("_", " ")), "percent": percent,
+                        "reset": _clock(int(w.get("resets_at") or 0), moment, key == "seven_day")})
+    text = " · ".join("%s %d%% (resets %s)" % (w["name"], w["percent"], w["reset"]["text"]) for w in windows)
+    level = "full" if top >= 100 or paused else "warn" if top >= warn else "ok"
+    return {"windows": windows, "text": text, "level": level, "usage_at": row.get("usage_at"), "paused": paused}
+
+
 def view(row, moment, account, project):
     """One runner as the pages show it."""
     key, task, text = words(row, moment)
@@ -265,7 +386,8 @@ def view(row, moment, account, project):
         note = "Asked to stop: it ends after the step it is on"
     return {"id": row["id"], "label": row["label"], "person": row["account_email"], "key": key, "task": task,
             "text": text, "state": row["state"], "spend_usd": row["spend_usd"], "beat_at": row["beat_at"],
-            "control": control, "note": note, "can_control": can_control(row, account), "project": project}
+            "control": control, "note": note, "can_control": can_control(row, account), "project": project,
+            "usage": usage_view(row, moment)}
 
 
 def views(db, project, account, moment, only_controllable=False):

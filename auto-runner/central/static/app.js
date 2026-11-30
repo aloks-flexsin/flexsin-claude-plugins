@@ -79,6 +79,18 @@
   var loaded = Date.now();
   setInterval(tick, 15000);
 
+  /* Clock times: <time data-clock="time|day" datetime="..."> shows "15:40" or "Mon 09:00" in the viewer's time zone. */
+  function clocks() {
+    document.querySelectorAll("time[data-clock]").forEach(function (el) {
+      var d = new Date(el.getAttribute("datetime"));
+      if (isNaN(d)) return;
+      var opts = {hour: "2-digit", minute: "2-digit", hour12: false};
+      if (el.getAttribute("data-clock") === "day") opts.weekday = "short";
+      el.textContent = d.toLocaleString(undefined, opts);
+    });
+  }
+  clocks();
+
   /* Auto-save: a <select data-autosave> posts its form when changed; its Save button is only for pages without JS. */
   document.documentElement.classList.add("js");
   document.querySelectorAll("select[data-autosave]").forEach(function (sel) {
@@ -306,6 +318,29 @@
       addShots(form, e.dataTransfer.files);
     }
   });
+
+  /* Live progress (task #37): <div id="task-live" data-live-url=".." data-live-every="8"> re-fetches the live part of a
+     task page in place while the tab is visible, so the bar moves without a reload. The server answers X-Live: off once
+     the task is no longer being built, and polling stops; a failed fetch keeps the last view and tries again later. */
+  var live = document.getElementById("task-live");
+  var liveEvery = live ? parseInt(live.getAttribute("data-live-every") || "0", 10) : 0;
+  if (live && liveEvery > 0 && window.fetch) {
+    var liveTimer = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      fetch(live.getAttribute("data-live-url"), { credentials: "same-origin", headers: { "Accept": "text/html" } })
+        .then(function (r) {
+          if (!r.ok) return null;
+          if (r.headers.get("X-Live") === "off") clearInterval(liveTimer);
+          return r.text();
+        })
+        .then(function (html) {
+          if (html === null || html === undefined) return;
+          live.innerHTML = html;
+          tick();                                                    /* "last step 12 s ago" stays relative */
+        })
+        .catch(function () { /* offline for a moment: keep what is shown */ });
+    }, liveEvery * 1000);
+  }
 
   /* Auto-refresh: <body data-refresh="30"> reloads while the tab is visible and nobody is typing or deciding. */
   var every = parseInt(document.body.getAttribute("data-refresh") || "0", 10);

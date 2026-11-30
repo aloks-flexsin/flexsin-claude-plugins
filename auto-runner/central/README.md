@@ -195,7 +195,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
   next task: approved, building, changes requested, planning, then open; returns the task, the claim and `action`
   plan|build), `POST /api/v1/tasks` (record a terminal task as `queued`; with `"approval": "page"`
   it is proposed instead: stored as `plan_review` with its plan and items, claimed by the runner, approved on the page), `POST /api/v1/tasks/<N>/plan` (`{claim, plan, items}`),
-  `.../heartbeat` (`{claim, state?: queued|building, note?}`), `.../report` (`{claim, result: done|stopped, branch, pr_url, note}`). 409 = this runner no
+  `.../heartbeat` (`{claim, state?: queued|building, note?, progress?}`; `progress` is the live step, see "My work and task progress"), `.../report` (`{claim, result: done|stopped, branch, pr_url, note}`). 409 = this runner no
   longer holds the task.
   `POST /api/v1/tasks/<N>/decide` (`{decision: approve|changes|reject, comment}`) decides on a waiting plan as the
   token's person, with the same rules as the task page (assignee or manager and above; `changes` needs a comment; 409
@@ -325,6 +325,68 @@ may not stick over plain http. The API endpoints do not use the cookie.
   harmless and may stay (to remove them: `ALTER TABLE project_task DROP COLUMN follow_up_of`, and the same for
   `duplicate_of`).
 
+### What a task cost and when it will be picked (central task #34)
+
+- **Facts:** a plan post and a report may carry `facts`, an object of at most 64 KB (else 400 and nothing stored).
+  They are merged into `project_task.facts` (JSON; init-db adds the column): `cost_usd`, `duration_s`, `attempts` and
+  `window_points` add up across posts and reports, `runs` counts them, other keys are replaced by the newest. A plan
+  post also stores `size`: S for 1-2 queue items, M for 3-5, L for 6 or more. `GET /api/v1/tasks/<N>` shows `facts`.
+  The task page shows "What it cost: $1.20 · 14 min · 6 points of the 5-hour window · 2 attempts · size M" and
+  "Similar tasks (size M) took ~X min and ~Y% of a 5-hour window": the medians over the project's other done tasks of
+  the same size ("Not enough done tasks of size M yet to compare" under three).
+- **Headroom:** `POST /api/v1/tasks/next` with `"plans_only": true` takes only a task to plan (changes requested,
+  planning, open), for a runner keeping headroom for its person's own Claude use.
+- **Pick-time estimates** (`picktime.py`): `tasks.candidates(db, project, account, runner, moment)` is the read-only
+  order and skip rules of `take_next` (which now claims the first of them it can). `picktime.labels(db, project,
+  moment)` walks each person's candidates on their watching runner with the earliest estimate: "Next" (an idle
+  runner), "after #N (~M min)" (M = the person's median task time over their last 10 done tasks with a recorded
+  duration, else 30 min, per task ahead; a runner building #N puts #N ahead), "after HH:MM (usage limit)" (while
+  `limited_until` is ahead), "after Day HH:MM (weekly limit)" (a stored weekly utilization of 1); with no watching
+  runner, "paused", "runner silent" or "no runner watching". A pool task goes to the watching runner with the earliest
+  estimate, after that runner's own tasks, in take_next's order; a task waiting on an unfinished task or held by a live
+  claim gets none. Every label starts with "Estimate: ". The board (cards and list) computes them once per page, and a
+  waiting task's page shows its label under the status. They are estimates from the last beats only: a runner that
+  stops, a task added ahead or a priority change moves them. Unverified on the live service.
+
+### What a finished task did (central task #35; `summary.py`, `reports.py`)
+
+- **Facts:** the runner's report carries what `autopr.task_facts` gathered (items with their tests, flagged files,
+  commits, blocker answers, items set aside, browser evidence, follow-ups, the release); they are kept in
+  `project_task.facts` with the cost (#34), the newest run's replacing the older.
+- **Phases** (`summary.phases`), from the task's audit rows in order, adding up to the total: waiting to be picked
+  (`task.create` to the first claim), planning (a claim that leads to a plan, and each `task.plan.changes`, to the next
+  `task.plan.post`), waiting for approval (each post to the next approve or changes; the Supervisor's
+  `supervisor.plan.*` count too), waiting to build (approve to the next claim), building (that claim to `task.report`
+  done), waiting for merge (that report to `task.done`) and waiting for deploy (`task.done` to the first
+  `supervisor.deploy.done` after it, else "not deployed"). A gap counts in the phase before it.
+- **The views** (`summary.views`), as tabs on a done task's page (`?view=developer|project|product|client`, plain
+  links): **Developer** (pull request and the merge record's evidence, commits, flagged files, tests per item, blocker
+  answers, how to verify = each acceptance line, follow-ups); **Project** (the phases, attempts, retries = stopped
+  reports, plan rounds = changes requested, cost, runner time, 5-hour points, size, who approved and who merged);
+  **Product** (intent, out of scope, the change sentences of feature, fix and breaking items, pass or fail per item,
+  browser evidence, the task's screenshots, decisions, release, live or not, limitations = items set aside,
+  follow-ups); **Client** (an allow-list: title, the user-facing sentences, browser evidence captions, status, delivery
+  date, what the client needs to do). Client status, the first that applies: an item set aside: "waiting for you"; a
+  deploy after the merge: "live"; else "in testing". Every client sentence goes through `clean_for_client`, which drops
+  anything with a path, link, email address, branch name or `$`. A fact nobody recorded reads "not recorded".
+- **Client summary:** the Client tab has the same text in a read-only field with a Copy button (`_ui.copy_area`), and
+  `GET /projects/<slug>/tasks/<n>/client-summary.md` (viewers, done tasks) serves it as text/markdown. Owners and admins
+  switch `project.client_shows_cost` (Settings › Repository, `POST /projects/<slug>/client-shows-cost`, audited
+  `project.client_shows_cost`); when on, the Client view adds the time taken and the cost.
+- **Client links:** owners and admins switch `project.client_links` (`POST /projects/<slug>/client-links`, audited).
+  On a done task, managers and above make a link (`POST .../tasks/<n>/share`, asks first, audited `task.share`; 403
+  while client links are off, 404 for viewers), shown once in a copy field; only its SHA-256 is kept (table
+  `task_share`). `POST .../share/revoke` (asks first, audited `task.share.revoke`) ends every live link of the task.
+  `GET /share/<token>` needs no sign-in, shows only the Client view (`no-store`, `no-referrer`, `noindex`), answers 404
+  for an unknown or revoked link or a project with client links off, and 429 beyond 30 requests a minute from one address
+  (`ingest.RateLimiter`, in memory).
+- **Report** (`GET /projects/<slug>/report`, viewers; the Report button on the board): tasks done per ISO week over 12
+  weeks, the median cycle time and the median of each phase, the median cost and runner time per size (S, M, L), the
+  rework rate (done tasks with a changes round or a stopped run) and the blockers' median answer time (`created_at` to
+  `updated_at` of blockers past OPEN and ESCALATED). From stored rows only.
+- init-db adds `project.client_shows_cost`, `project.client_links` and the `task_share` table. Unverified on the live
+  service.
+
 ## Task screenshots (`attachments.py`)
 
 - Images attached to a task, stored in the database (table `task_attachment`, data as `BYTEA`; init-db adds the table to
@@ -380,6 +442,15 @@ may not stick over plain http. The API endpoints do not use the cookie.
   `supervisor.runner.pause`, `.resume` or `.wake` audit row. The board and Runs pages show **"Paused by the
   Supervisor"** for a supervisor pause; what people do (Pause, Resume, Stop) is unchanged, and a person may resume the
   supervisor's pause. Unverified on the live service.
+- **Claude usage on the beat** (central task #34): a beat may also carry `usage` (`{window: {"utilization": 0..1,
+  "resets_at": epoch}}`, at most 8 windows), `usage_at` (an ISO time), `limited_until` (an epoch while a usage limit
+  holds, or null) and `stop_at_percent` (1 to 100, or null); anything else answers 400 and stores nothing. A beat without
+  those keys (an older plugin) leaves the stored values as they are. They are kept on the runner row (columns `usage`,
+  `usage_at`, `limited_until`, `stop_at_percent`; init-db adds them) and the API's runner shows them. The runner lists
+  (Runners panel, Runs, My work) show "5-hour 72% (resets 15:40) · weekly 41% (resets Mon 09:00)" with "as of ... ago"
+  (the times in the viewer's zone: `<time data-clock>` in `app.js`), amber (`usage-warn`) at or above the runner's
+  `stop_at_percent` (else 90), red (`usage-full`) at 100% or while limited, and "Paused: usage limit, resumes 15:40"
+  while `limited_until` is ahead (`runners.usage_view`). Unverified on the live service.
 - A runner whose last beat is 2 hours old or more is **silent** (`silent: true`); its next beat brings it back.
 - Audit: `runner.start` (first beat of a label) and `runner.back` (a beat after silence); ordinary beats are not audited.
 - Table `runner` (init-db adds it to an existing database). The task API is unchanged. Unverified on the live service.
@@ -574,6 +645,19 @@ Delivery words for real pushes are **unverified** until push is tried live.
 - A run names the task it builds (`task` in its `run_start` and `run_end` events, plugin 0.21.0+), so the **task page**
   shows the build live: items done out of the task's own items, the item in progress, the latest run's state and tests,
   blocked items, and every run of the task. The runs page links each run to its task.
+- **Live step** (task #37). The runner sends its latest step with the task heartbeat:
+  `POST /api/v1/tasks/<n>/heartbeat` with `progress: {item, phase, step, step_at}`. `phase` is one of `starting`,
+  `agent`, `tests`, `checks`, `push`, `pr`, `done` (`tasks.PHASES`); `item` is a queue item id; `step` is a label of at
+  most 120 characters, with control characters removed and secret-looking strings redacted like events; `step_at` is
+  stored in one format. Bad progress answers 400 and changes nothing; only the claim's runner may send it (409
+  otherwise). Only the latest step is kept (`project_task.progress` and `progress_at`, added by `init-db`), and the API
+  shows it as the task's `progress`.
+  The task page's live part (`templates/_task_live.html`) shows the items bar, the run's phases with the current one
+  marked, the step ("`E2` editing central/runs.py") and "last step … ago". While the task is building or queued, the
+  page fetches `GET /projects/<slug>/tasks/<n>/progress` (that part alone, viewer and above, `Cache-Control: no-store`)
+  every 8 seconds and swaps it in place; the rest of the page (items, activity) reloads every 2 minutes instead of 30 seconds. The tab must be visible; `X-Live: off` stops the
+  polling once the task is done, and a failed fetch keeps the last view. Nothing is pushed to the browser: polling suits
+  a serverless host.
 
 ## Runs
 

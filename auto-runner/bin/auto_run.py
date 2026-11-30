@@ -65,7 +65,7 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -712,10 +712,142 @@ def next_item_id(queue_text, letter):
     return f'{letter}{max(nums, default=0) + 1}'
 
 
-def run_claude(cmd, cwd):
-    """-> (returncode, output). The only place the agent is started."""
-    r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding='utf-8', errors='replace', env=child_env())
-    return r.returncode, (r.stdout or '') + (r.stderr or '')
+def run_claude(cmd, cwd, on_line=None):
+    """-> (returncode, output). The only place the agent is started. With `on_line(line)` (task #37) the output is read
+    as it comes, one merged stream (so the runner can never stall on a full pipe), each line handed to `on_line` (whose
+    errors are ignored), and the whole text still returned for the limit, cost and permission checks."""
+    if on_line is None:
+        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding='utf-8', errors='replace', env=child_env())
+        return r.returncode, (r.stdout or '') + (r.stderr or '')
+    proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding='utf-8', errors='replace', env=child_env())
+    chunks = []
+    for line in proc.stdout:
+        chunks.append(line)
+        try:
+            on_line(line)
+        except Exception:                                   # noqa: BLE001 - a label never breaks the agent's run
+            pass
+    proc.stdout.close()
+    return proc.wait(), ''.join(chunks)
+
+
+def call_claude(claude, cmd, cwd, on_line=None):
+    """Call the agent with `on_line` when it takes one (run_claude, the watcher's meter), else the plain way (tests'
+    fakes take (cmd, cwd) only)."""
+    import inspect
+    try:
+        params = inspect.signature(claude).parameters
+    except (TypeError, ValueError):
+        params = {}
+    takes = 'on_line' in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+    return claude(cmd, cwd, on_line=on_line) if on_line is not None and takes else claude(cmd, cwd)
+
+
+EDIT_TOOLS = {'Edit': 'editing', 'MultiEdit': 'editing', 'Write': 'writing', 'NotebookEdit': 'editing', 'Read': 'reading'}
+SEARCH_TOOLS = {'Grep', 'Glob', 'LS'}
+PROGRAM = re.compile(r'^[A-Za-z0-9_.+-]{1,40}$')
+
+
+def _short_path(path, wt):
+    """A workspace-relative path for a label (at most 80 characters), or '' when it is not a plain path."""
+    if not isinstance(path, str) or not path or '\n' in path:
+        return ''
+    p = path.replace('\\', '/')
+    root = str(wt).replace('\\', '/').rstrip('/') + '/' if wt else ''
+    if root and p.startswith(root):
+        p = p[len(root):]
+    elif p.startswith('/') or re.match(r'^[A-Za-z]:/', p):
+        p = p.rsplit('/', 1)[-1]                          # outside the workspace: only the file's name
+    p = re.sub(r'[^\w@.+/ -]', '', p)
+    return p if len(p) <= 80 else '...' + p[-77:]
+
+
+RUNNERS = ('npm', 'npx', 'pnpm', 'yarn', 'uv', 'poetry', 'go', 'cargo', 'make')
+
+
+def _program(command):
+    """The program a shell command runs, for a label: its name (`pytest`), `python -m <module>`, or `npm <subcommand>`;
+    'a command' when it is not plain. Never its other arguments."""
+    words = [w for w in str(command or '').split() if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', w)]
+    if not words:
+        return 'a command'
+    prog = words[0].replace('\\', '/').rsplit('/', 1)[-1]
+    if not PROGRAM.match(prog):
+        return 'a command'
+    if prog.startswith('python') and len(words) > 2 and words[1] == '-m' and PROGRAM.match(words[2]):
+        return f'{prog} -m {words[2]}'
+    if prog in RUNNERS and len(words) > 1 and not words[1].startswith('-') and PROGRAM.match(words[1]):
+        return f'{prog} {words[1]}'
+    return prog
+
+
+def step_label(line, wt=None):
+    """One line of the CLI's stream-json -> a short label of what the agent is doing, or None (task #37). Only the tool's
+    name and a workspace-relative path, or a command's program name, ever reach a label: never file contents, a
+    command's arguments, a search pattern or the agent's words."""
+    line = line.strip()
+    if not line.startswith('{') or '"tool_use"' not in line and '"thinking"' not in line:
+        return None
+    try:
+        data = json.loads(line)
+    except ValueError:
+        return None
+    message = data.get('message') if isinstance(data, dict) and data.get('type') == 'assistant' else None
+    parts = message.get('content') if isinstance(message, dict) else None
+    if not isinstance(parts, list):
+        return None
+    label = None
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        if part.get('type') == 'thinking':
+            label = label or 'thinking'
+        if part.get('type') != 'tool_use':
+            continue
+        name, args = part.get('name'), part.get('input') if isinstance(part.get('input'), dict) else {}
+        if name in EDIT_TOOLS:
+            path = _short_path(args.get('file_path') or args.get('notebook_path') or args.get('path'), wt)
+            label = f'{EDIT_TOOLS[name]} {path}'.strip() if path else f'{EDIT_TOOLS[name]} a file'
+        elif name in SEARCH_TOOLS:
+            label = 'searching the code'
+        elif name == 'Bash':
+            label = f'running {_program(args.get("command"))}'
+        elif name == 'TodoWrite':
+            label = 'planning its steps'
+        elif name in ('WebFetch', 'WebSearch'):
+            label = 'looking something up'
+        elif name in ('Task', 'Agent'):
+            label = 'handing a part to a helper agent'
+        elif isinstance(name, str) and PROGRAM.match(name):
+            label = f'using {name}'
+    return label
+
+
+class LiveProgress:
+    """The run's latest live step for its central task page (task #37). `live(item, phase, step)` sends
+    {item, phase, step, step_at} through `send` (the task heartbeat): at once when the phase changes, else at most once
+    every MIN_GAP seconds (a step in between is kept and sent with the next call that may go). `send` failing never
+    stops the run. Phases: starting, agent, tests, checks, push, pr, done (the service's tasks.PHASES)."""
+    MIN_GAP = 15
+
+    def __init__(self, send, clock=time.time):
+        self.send, self.clock = send, clock
+        self.last_at, self.last_phase, self.sent = None, None, []
+
+    def __call__(self, item, phase, step=''):
+        now = self.clock()
+        payload = {'item': item or '', 'phase': phase, 'step': (step or '')[:120],
+                   'step_at': datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+        if phase == self.last_phase and self.last_at is not None and now - self.last_at < self.MIN_GAP:
+            return False
+        try:
+            self.send(payload)
+        except Exception:                                   # noqa: BLE001 - a live step is never worth a failed run
+            return False
+        self.last_at, self.last_phase = now, phase
+        self.sent.append(payload)
+        return True
 
 
 def run_tests(command, cwd):
@@ -1509,6 +1641,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
     # the run id is unique across people and machines (two runners may start in the same minute); logs keep the stamp
     run_id = f'{stamp}-{uuid.uuid4().hex[:6]}'
     ledger = autoevents.Ledger(auto, run_id, slug, redact=lambda d: autobrowser.redact_obj(d, generated()))
+    runs_before = autotasks.runs_lines(auto)        # this run's lines come after these: what it cost (central task #34)
     user, account = autosafe.runner_identity()
     account_check = autosafe.account_check()
     if autosafe.account_check_line(account_check):
@@ -1557,6 +1690,14 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
 
     source = transport or central_transport(cfg) or autodeliver.LocalTransport(auto)
     pusher = source if isinstance(source, autodeliver.HttpTransport) else None
+
+    live_lost = [False]                                 # a live step learnt the claim is gone: the run's own check stops
+
+    def _send_live(payload):
+        if pusher is not None and autotasks.current(auto) is not None:
+            if autotasks.beat(pusher, auto, progress=payload, on_error=central_error) == 'lost':
+                live_lost[0] = True
+    live = LiveProgress(_send_live)                     # the task page's live step (task #37)
 
     def push():
         """Send the ledger's new events to the central service (only when it is on); a failure never stops the run."""
@@ -1641,6 +1782,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 # the request was taken on a new branch: its task stops being Queued and becomes Building
                 if autotasks.beat(pusher, auto, 'building', on_error=central_error) == 'lost':
                     say(f'task {task_number}: claim lost; carrying on without a central task')
+        live('', 'starting', 'run started')
         report_waiting()
         known = {i: (s, d) for i, s, d in queue.statuses(pq.read_text(encoding='utf-8'))} if pq.exists() else {}
         statuses.update({i: sd for i, sd in known.items() if sd[0] in ('blocked', 'rejected')})
@@ -1784,6 +1926,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             now = git(wt, 'rev-parse', 'HEAD', check=False)
             if not now or now == pushed_at[0]:
                 return
+            live('', 'push', 'pushing the branch')
             out = push_branch(project, wt, cfg, base, branch, start, name, handed)
             if out is not None and out['pushed']:
                 pushed_at[0] = now
@@ -1808,7 +1951,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             if i > 1:
                 checkpoint()
                 deliver()
-            if pusher is not None and autotasks.beat(pusher, auto, on_error=central_error) == 'lost':
+            if pusher is not None and (live_lost[0] or autotasks.beat(pusher, auto, on_error=central_error) == 'lost'):
                 say('the central task this run works on was released, reassigned or its claim expired: stopping. '
                     'Its work so far stays on the branch.')
                 exit_code, reason = 1, 'claim_lost'
@@ -1874,11 +2017,17 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             say(f'iteration {i} of {max_iterations} ({before} open, item {item}); log: {log}')
             set_state(item, 'running')
             sync_back(wq, pq, statuses)
+            live(item, 'agent', 'agent working on the item')
+
+            def on_line(line, item=item):
+                label = step_label(line, wt)
+                if label:
+                    live(item, 'agent', label)
             t0 = time.time()
             cmd = ['claude', '-p', prompt, '--permission-mode', 'acceptEdits', '--output-format', 'stream-json', '--verbose',
                    '--allowedTools', *allowed, '--disallowedTools', *autosafe.PUSH_DENIED,
                    '--max-budget-usd', str(max_budget_usd), *model, *sandbox_args]
-            code, out = claude(cmd, wt)
+            code, out = call_claude(claude, cmd, wt, on_line if pusher is not None else None)
             entry = {'time': datetime.now().isoformat(timespec='seconds'), 'item': item, 'result': None, 'commit': None,
                      'duration_s': None, 'cost_usd': parse_cost(out), 'plan_usage': plan_usage(out)}
             log_text = out + ('' if code == 0 else f'\n--- claude exited with {code} ---\n')
@@ -1948,6 +2097,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 test_cmd = item_test_cmd(cfg, item_tests(wt, item_block, item_commits))
                 scope = 'item' if test_cmd else 'full'
                 test_cmd = test_cmd or cfg['test_command']
+                live(item, 'tests', f'independent test run ({scope})')
                 tcode, tout = tests(test_cmd, wt)
                 log_text += (f'\n--- independent test run ({scope}: {test_cmd}) ---\n'
                              + '\n'.join(tout.splitlines()[-5:]) + '\n')
@@ -1960,6 +2110,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 log_text += '\n--- unverified: no tests ---\n'
             stage = None
             if not red and autosafe.browser_enabled(cfg):
+                live(item, 'checks', 'browser acceptance')
                 stage = browser_stage(project, wt, cfg, wq.read_text(encoding='utf-8'), item, browser_runner)
             if stage is not None:
                 log_text += '\n--- browser stage ---\n' + stage_summary(stage) + '\n' + '\n'.join(stage['output'].splitlines()[-5:]) + '\n'
@@ -2010,6 +2161,8 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             if stage is not None and stage['status'] == 'pass':
                 suffix += f' (browser {stage["evidence"]})'
             change = None
+            if entry['result'] == 'done':
+                live(item, 'checks', 'docs check')
             gate = docs_step(wt, cfg, head, after_head) if entry['result'] == 'done' else None
             if gate is not None:
                 ledger.emit('docs', item, {'result': 'pass' if gate['ok'] else 'fail', 'map': gate['map'],
@@ -2166,6 +2319,8 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
         wq_now = wt / queue_rel
         still_open = wq_now.exists() and open_in(wq_now.read_text(encoding='utf-8'), task_items) > 0
         final_publish = True
+        if not nothing_made:
+            live('', 'pr', 'pushing and opening the pull request')
         published = None if nothing_made else publish(project, wt, cfg, base, branch, pr_runner, start, name, handed,
                                                       draft=still_open,
                                                       suite=autobrowser.redact(last_suite, generated()) if last_suite else None)
@@ -2202,8 +2357,18 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             wq_end = wt / queue_rel
             done = exit_code == 0 and wq_end.exists() and open_in(wq_end.read_text(encoding='utf-8'), task_items) == 0
             before = len(frictions)
+            mine = autotasks.runs_lines(auto)[len(runs_before):]
+            baseline = next((e for e in reversed(runs_before) if autotasks._five_hour(e)), None)
+            facts = autotasks.cost_facts(mine, baseline=baseline)
+            try:                                       # what the summary views are made from (central task #35)
+                found = autopr.task_facts(project, wt, cfg, base, branch, start,
+                                          autobrowser.redact(last_suite, generated()) if last_suite else None,
+                                          is_test=_is_test_path)
+                facts = autopr.cut_facts({**autobrowser.redact_obj(found, generated()), **facts})
+            except Exception as e:                     # noqa: BLE001 - the report still goes out with the cost
+                say(f'task facts not gathered: {type(e).__name__}: {e}')
             line = autotasks.finish(pusher, auto, done, branch, (published or {}).get('pr_url'), reason,
-                                    on_error=central_error)
+                                    on_error=central_error, facts=facts)
             if line:
                 say(line)
             if len(frictions) > before:               # a failed report: send its friction now, not at the next run

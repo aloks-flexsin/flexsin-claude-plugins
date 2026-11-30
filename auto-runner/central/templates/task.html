@@ -2,7 +2,7 @@
 {% import "_ui.html" as ui %}
 {% from "_project.html" import header with context %}
 {% block title %}T-{{ task.number }} {{ task.title }}{% endblock %}
-{% block body_attrs %}{% if task.status in ("planning", "queued", "building", "changes_requested", "approved") %} data-refresh="30"{% endif %}{% endblock %}
+{% block body_attrs %}{% if task.status in ("planning", "changes_requested", "approved") %} data-refresh="30"{% elif task.status in ("building", "queued") %} data-refresh="120"{% endif %}{% endblock %}
 {% block content %}
 {{ header(project, "task", ("Board", url_for("tasks.tasks_page", slug=project.slug))) }}
 
@@ -15,6 +15,7 @@
   </div>
   <div class="head-actions">
     {{ ui.status("task", task.status) }}
+    {{ ui.estimate(estimate) }}
     {% if can_close %}
     <details class="pop" id="close">
       <summary class="btn">Close task…</summary>
@@ -56,6 +57,8 @@
   <li class="{{ 'done' if step is not none and loop.index0 < step else ('current' if loop.index0 == step else '') }}"{% if loop.index0 == step %} aria-current="step"{% endif %}><span class="step-dot" aria-hidden="true"></span>{{ label }}</li>
   {% endfor %}
 </ol>
+{% if cost %}<p class="muted cost-line" data-cost>What it cost: {{ cost.text }}{% if cost.similar %}<br>{{ cost.similar }}{% endif %}</p>{% endif %}
+{% if summary %}{% include "_summary.html" %}{% endif %}
 {% endif %}
 
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
@@ -90,22 +93,8 @@
 </div>
 {% elif task.status == "plan_review" %}
 <div class="decision-bar quiet"><div><strong>The plan waits for approval</strong> <span class="muted">by {{ (task.assignee_email | display_name) if task.assignee_id else "anyone" }} or a manager, owner or admin.</span></div></div>
-{% elif progress and task.status in ("building", "done") %}
-<div class="decision-bar quiet">
-  {{ ui.progress(progress.done, progress.total, ("on " ~ progress.current) if progress.current else "") }}
-  <div class="muted">Latest run by <strong>{{ progress.latest.user or "unknown" }}</strong>:
-    {{ ui.status("run", progress.latest.state, progress.current if progress.latest.state == "running" and progress.current else "") }}
-    {% if progress.latest.state == "stopped" %}{{ progress.latest.reason | reason_text }}{% endif %}
-    {% if progress.latest.tests %} · last tests: {{ progress.latest.tests }}{% endif %}
-    · last event {{ ui.when(progress.latest.last) }}
-    {% if progress.blocked %}· <a href="{{ url_for('blockers.blockers_page', slug=project.slug) }}">blocked: {{ progress.blocked | join(", ") }}</a>{% endif %}</div>
-</div>
-{% elif task.status == "queued" %}
-<div class="decision-bar quiet"><div class="muted">Queued: it waits for its run to start. It becomes Building when the run takes it.</div>
-{% if task.note %}<div class="muted">{{ task.note }}</div>{% endif %}</div>
-{% elif task.status == "building" %}
-<div class="decision-bar quiet"><div class="muted">Approved and claimed; no run has sent progress yet. It appears here as soon as the runner starts.</div></div>
 {% endif %}
+<div id="task-live" data-live-url="{{ url_for('tasks.task_progress', slug=project.slug, number=task.number) }}"{% if task.status in ("building", "queued") %} data-live-every="8"{% endif %}>{% include "_task_live.html" %}</div>
 
 <div class="task-layout">
   <div class="task-main">

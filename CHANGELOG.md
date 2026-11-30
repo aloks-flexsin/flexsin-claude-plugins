@@ -11,9 +11,34 @@ All notable changes to this project are written here (Keep a Changelog).
 - Tasks can now be linked as a follow-up of, a duplicate of (which closes the task) or waiting for other tasks, and each task's page shows its links and the tasks that point back to it. _(Y4 Follow-up and duplicate links; commit 6813eec08a; acceptance: `python -m pytest -q tests/central/test_task_links.py tests/central/test_repo_url.py tests/central/test_repo_projects.py tests/central/test_personal.py tests/central/test_frictions.py tests/central/test_supervisor_api.py tests/central/test_autonomy.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests that a link shows on both tasks, a duplicate closes, a link to another project's task or to itself is refused, and `autotasks.py add --follow-up-of 3 --depends-on 4,5` sends the fields; tests: pass)_
 - Tasks are now called "T-31" instead of "#31" on every page, notification and confirm question, and a task can be referred to as T-31, #31 or 31 in the depends-on and link fields. _(Y5 T-N in the central service; commit 62889eafa4; acceptance: `python -m pytest -q tests/central/test_task_refs.py tests/central/test_notifications.py tests/central/test_tasks_pages.py tests/central/test_my_work.py` passes, including new tests that notifications, the task list and the activity say "T-N", and that "#N" and "T-N" both resolve in a depends-on field; tests: pass)_
 - Pull requests, commit messages, changelog entries and the task command line now call a task T-N, and the command line accepts T-N, #N or N. _(Y6 T-N in what the runner writes; commit 78b305f0b0; acceptance: `python -m pytest -q tests/auto_runner/test_autopr.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_changelog.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests for the PR title and body, the queue commit message, a changelog entry and `autotasks list` output saying "T-N", and `autotasks.py decide '#12' approve` resolving task 12; tests: pass)_
+- What a finished task did (central task #35): a done task's page has Developer, Project, Product and Client tabs
+  made only from recorded facts (tests per item, flagged files, where the time went, cost, what users get, pass or
+  fail per item, status for the client); the client summary can be copied or downloaded, owners can show cost to
+  clients, managers can share a task's Client view by a revocable link, and each project has a Report page (tasks per
+  week, cycle time and its phases, cost by size, rework rate, blocker answer time). Needs `python -m central init-db`.
+  Unverified against the live service.
 
 ### Fixed
 - Branch names and task request names now end on a whole word instead of being cut in the middle of one. _(Y7 Slugs end on a whole word; commit b9ba096ddf; acceptance: `python -m pytest -q tests/auto_runner/test_slugs.py tests/auto_runner/test_team_rules.py tests/auto_runner/test_central_tasks.py tests/auto_runner/test_docs_check.py` passes, including new tests that "PR description rules fro autorunner" and "Supervisor P0 – P1 (decision record 0010)" give slugs and branch names that end on a whole word; tests: pass)_
+
+## [0.26.0] - 2026-11-30
+
+### Added
+- Live progress of a task being built (central task #37): the runner sends its latest step with the task heartbeat
+  (the phase: starting, agent, tests, checks, push, pull request; and what the agent is doing, read from its stream as
+  labels without contents or arguments), and the task page updates the bar in place every 8 seconds instead of
+  reloading. Needs `python -m central init-db` (two columns).
+- Claude usage, task cost and pick times (central task #34): runners send their Claude usage with each beat, and the
+  Runners panel, Runs and My work show each window's share and reset time ("5-hour 72% (resets 15:40)"), amber at the
+  stop threshold and red when full; each task records what it cost (dollars, minutes, attempts, points of the 5-hour
+  window) and its page compares it with similar tasks; board cards and task pages say when a waiting task will
+  probably be picked ("Estimate: Next", "Estimate: after #12 (~40 min)"); the optional `usage_limit.headroom_percent`
+  keeps room for your own Claude use. Needs `python -m central init-db` (five columns). Unverified against the live
+  service.
+- What a finished task did (central task #35, first part): the runner now sends the facts behind a task's summary
+  with its report: each item's tests, the changed files flagged as migration, auth or security, dependency or
+  config, the blockers answered, items set aside, browser evidence, TODO and FIXME lines added, and the release.
+  The summary views on the task page come in a later change.
 
 ## [0.25.0] - 2026-11-30
 

@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS project (
     repo_key VARCHAR(500),
     created_at VARCHAR(32) NOT NULL,
     share_frictions INTEGER NOT NULL DEFAULT 1,
-    autonomy VARCHAR(8) NOT NULL DEFAULT 'auto'   -- 'auto' (the supervisor decides) or 'manual' (a person decides)
+    autonomy VARCHAR(8) NOT NULL DEFAULT 'auto',  -- 'auto' (the supervisor decides) or 'manual' (a person decides)
+    client_shows_cost INTEGER NOT NULL DEFAULT 0,  -- 1: a task's Client view shows its time and cost (task #35)
+    client_links INTEGER NOT NULL DEFAULT 0        -- 1: managers may share a done task's Client view by link (task #35)
 );
 
 CREATE TABLE IF NOT EXISTS member (
@@ -225,6 +227,9 @@ CREATE TABLE IF NOT EXISTS project_task (
     follow_up_of INTEGER,      -- number of another task of the same project this one follows up
     duplicate_of INTEGER,      -- number of the task this one duplicates (the task is then closed)
     manual INTEGER NOT NULL DEFAULT 0,  -- 1: a person decides this task's plan; the supervisor leaves it alone
+    progress TEXT,             -- JSON {item, phase, step, step_at}: the latest live step of its build (task #37)
+    progress_at VARCHAR(32),   -- when that progress arrived
+    facts TEXT,                -- JSON: what the task cost (cost_usd, duration_s, attempts, window_points add up), size (task #34)
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL,
     UNIQUE (project_id, number)
@@ -260,6 +265,10 @@ CREATE TABLE IF NOT EXISTS runner (
     control_at VARCHAR(32),
     beat_at VARCHAR(32) NOT NULL,
     created_at VARCHAR(32) NOT NULL,
+    usage TEXT,                   -- JSON {window: {utilization 0-1, resets_at epoch}}, the newest the runner saw (task #34)
+    usage_at VARCHAR(32),         -- when the runner saw that usage
+    limited_until INTEGER,        -- epoch while a usage limit holds, else NULL
+    stop_at_percent INTEGER,      -- the project's usage_limit.stop_at_percent the runner sent
     UNIQUE (project_id, label)
 );
 
@@ -327,4 +336,16 @@ CREATE TABLE IF NOT EXISTS friction_signature (
     changed_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
     changed_at VARCHAR(32),
     reason VARCHAR(500)
+);
+
+-- A revocable link to one done task's Client view (central task #35, Y7): only the token's SHA-256 is kept; the link
+-- works while revoked_at is NULL and the project allows client links.
+CREATE TABLE IF NOT EXISTS task_share (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    task_id VARCHAR(64) NOT NULL REFERENCES project_task (id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    created_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    created_at VARCHAR(32) NOT NULL,
+    revoked_at VARCHAR(32)
 );
