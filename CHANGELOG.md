@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-11-30
+
 ### Added
 - Live progress of a task being built (central task #37): the runner sends its latest step with the task heartbeat
   (the phase: starting, agent, tests, checks, push, pull request; and what the agent is doing, read from its stream as
