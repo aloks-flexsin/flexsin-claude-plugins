@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-11-30
+
 ### Added
 - One command to start, and every developer fully autonomous (central task T-39): `/auto-runner:setup <project>` joins
   a project and ends with the runner working; `/auto-runner:start ["what you want"]` sets up what is missing, keeps the
