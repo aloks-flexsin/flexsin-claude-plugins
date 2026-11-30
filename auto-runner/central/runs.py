@@ -208,6 +208,7 @@ def runs_page(slug):
     next for a run that stopped."""
     from . import auth, runners
     now = auth.now()
+    runners.notify_silent(get_db(), g.project, now)          # opening Runs is a contact (task #31)
     runs = summarise(project_events(get_db(), g.project["id"]), now)
     outcome = request.args.get("outcome")
     if outcome not in [k for k, _ in OUTCOMES]:

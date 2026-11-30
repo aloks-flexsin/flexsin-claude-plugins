@@ -791,6 +791,8 @@ def _list_page():
     lower = None
     if view == "board":
         from . import shell as _shell          # the board's lower panels: activity or history, runners or runs
+        from . import runners as _runners
+        _runners.notify_silent(db, g.project, moment)          # opening the board is a contact (task #31)
         lower = _shell.board_lower(db, g.project, g.account, moment)
         lower["done"] = done
         lower["feed"] = "history" if request.args.get("feed") == "history" else "activity"

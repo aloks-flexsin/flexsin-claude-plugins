@@ -4,6 +4,17 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- The watcher as a service (central task #31): `bin/autoservice.py` installs a systemd user unit (Linux) or a launchd
+  agent (macOS) that starts the watcher at sign-in and again after a failure, never after a clean stop. No secret goes
+  in the file. `/auto-runner:setup` offers it; `setup check`, `start`, `stop` and `update` read its status.
+- Failure alerts on the central service: `run_stopped` (a run ended non-zero for a reason someone must act on, to the
+  task's assignee, with the next step) and `runner_silent` (a runner sent nothing for two hours without a clean stop, to
+  its person, once per silence), through the bell and browser push. No schema change.
+
+### Changed
+- The watcher sends a last `stopped` beat when it stops cleanly, so the service no longer takes it for silent.
+
 ## [0.24.0] - 2026-11-26
 
 ### Added

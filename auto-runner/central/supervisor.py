@@ -120,6 +120,7 @@ def state():
     if refused is not None:
         return refused
     moment = auth.now()
+    runners.notify_silent(db, project, moment)                # the Supervisor's pass is a contact (task #31)
     marks = ",".join("?" * len(ANSWERABLE))
     blocked = db.query("SELECT * FROM blocker WHERE project_id = ? AND status IN (%s) ORDER BY created_at, id" % marks,
                        (project["id"],) + tuple(ANSWERABLE))

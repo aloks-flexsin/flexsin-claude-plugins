@@ -141,8 +141,35 @@ def beat(db, project, account, label, state, task, spend, moment):
     was_silent = silent(row, moment)
     db.execute("UPDATE runner SET state = ?, task_number = ?, spend_usd = ?, beat_at = ? WHERE id = ?",
                (state, task, spend, at, row["id"]))
+    from . import notifications
+    notifications.resolve(db, silent_key(project, row), at)          # it beats again: no longer silent
     db.commit()
     return get(db, project["id"], label), False, was_silent
+
+
+def silent_key(project, row):
+    return "runner:%s:%s:silent" % (project["id"], row["id"])
+
+
+def notify_silent(db, project, moment):
+    """Tell each runner's person once when it went silent (no beat for SILENT_AFTER) without a clean stop: its last
+    state is not "stopped" and nobody asked it to stop. -> account ids notified. Commits when it added any (central
+    task #31; called at each contact with the project, since the service has no scheduler)."""
+    from . import notifications
+    done = []
+    try:
+        for row in for_project(db, project["id"]):
+            if not silent(row, moment) or row["state"] == "stopped" or row["control"] == "stop":
+                continue
+            text = "Runner silent: %s has sent nothing since %s" % (ui.runner_label(row["label"]), ui.when_abs(row["beat_at"]))
+            done += notifications.notify(db, [row["account_id"]], project, "runner_silent", text,
+                                         "/projects/%s/runs#runners" % project["slug"], silent_key(project, row), _at(moment))
+        if done:
+            db.commit()
+    except Exception:                                     # noqa: BLE001 - noticing a silence never breaks the request
+        db.rollback()
+        return []
+    return done
 
 
 def public(row, moment):
@@ -175,6 +202,7 @@ def api_beat():
                      project_id=g.token_project["id"], detail={"label": row["label"], "state": row["state"]})
         db.commit()
     out = public(row, moment)
+    notify_silent(db, g.token_project, moment)              # this beat is a contact: are its siblings silent?
     if row["control"] == "wake":                             # a wake is said once
         db.execute("UPDATE runner SET control = NULL WHERE id = ? AND control = 'wake'", (row["id"],))
         db.commit()

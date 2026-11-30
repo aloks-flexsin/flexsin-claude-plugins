@@ -375,6 +375,14 @@ notification with its key is marked resolved. Each new notification is also push
 | `changes` | a plan is sent back with changes | the assignee | "Changes asked on #N title" → the task page | the next plan is posted; a reassignment |
 | `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: #N title" → the task page | not resolved |
 | `blocker` | a new raised blocker arrives through ingest | managers and owners | "Blocker waiting: question" → `/projects/<slug>/blockers/<id>` | the blocker is answered (`deliveries.record_decision`) |
+| `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on #N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
+| `runner_silent` | a runner sent no beat for `runners.SILENT_AFTER` (2 h), its last state is not `stopped` and nobody asked it to stop | the runner's person | "Runner silent: <runner> has sent nothing since <time>" → `/projects/<slug>/runs#runners` | the runner beats again |
+
+**When a silence is noticed** (task #31). The service has no scheduler, so `runners.notify_silent` runs at each contact
+with the project: any runner's beat, the Supervisor's `GET /api/v1/supervisor/state` (every 15 minutes while it
+watches), and anyone opening the board, Runs or My work. A runner that dies while nobody touches the project is noticed
+at the next contact. A watcher that stops cleanly (`.auto/STOP` or Stop on the page) sends a last `stopped` beat, so it
+is never reported as silent. Neither kind needs a schema change.
 
 Taking a task back without a new person leaves a plan that still waits for approval (and its notification) as it is.
 `python -m central init-db` adds the table to an existing database.
