@@ -308,6 +308,18 @@ may not stick over plain http. The API endpoints do not use the cookie.
   an existing database and keeps all data); until then task queries answer with the "database update needed" error.
   **Rollback:** deploy the previous code; the unused nullable columns are harmless and may stay (to remove them:
   `ALTER TABLE project_task DROP COLUMN priority`, and the same for `depends_on` and `rank`).
+- **Links between tasks** (`project_task.follow_up_of`, `duplicate_of`; nullable integers, a task number of the same
+  project). A task can follow up another one, duplicate one, and `depends_on` one or more (as above). All three are
+  accepted when a task is created (new-task form, `POST /api/v1/tasks`) and edited (the page's edit form, `PATCH
+  /api/v1/tasks/<n>`; an empty value or `null` clears a link, a key left out keeps it). A number that is no task of the
+  project, or the task itself, answers 400. Setting `duplicate_of` closes the task as `closed` with the reason
+  "Duplicate of T-N" (audited as `task.edit` and `task.close`; a task that is building or already finished answers 409,
+  and only an open task is created as a duplicate). The task page lists "Follow-up of", "Duplicate of" and "Depends
+  on" and, looked up the other way, "Follow-ups", "Duplicates" and "Needed by". The task API's task objects carry
+  `follow_up_of` and `duplicate_of`. Tests: `tests/central/test_task_links.py`. **Migration:** run `python -m central
+  init-db` once (it adds the two columns). **Rollback:** deploy the previous code; the unused nullable columns are
+  harmless and may stay (to remove them: `ALTER TABLE project_task DROP COLUMN follow_up_of`, and the same for
+  `duplicate_of`).
 
 ## Task screenshots (`attachments.py`)
 

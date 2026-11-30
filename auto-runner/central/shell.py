@@ -71,7 +71,7 @@ def _sentence(row, project_slug):
         "task.close": ("%s marked %s done elsewhere" % (who, task) + (": %s" % d["reason"] if d.get("reason") else "")
                        if d.get("as") == "done_elsewhere"
                        else "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given")),
-        "task.edit": "%s edited the %s of %s" % (who, " and ".join(d.get("fields") or ["details"]), task),
+        "task.edit": "%s edited the %s of %s" % (who, " and ".join(f.replace("_", " ") for f in d.get("fields") or ["details"]), task),
         "task.release":"%s took %s back from its runner" % (who, task),
         "task.reassign": "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),
         "task.take": "%s took %s%s" % (who, task, {"unassigned": " from the pool",

@@ -34,6 +34,8 @@ COLUMNS_ADDED = (
     ("project", "autonomy", "VARCHAR(8) NOT NULL DEFAULT 'auto'"),
     ("project_task", "manual", "INTEGER NOT NULL DEFAULT 0"),
     ("runner", "control_source", "VARCHAR(16)"),
+    ("project_task", "follow_up_of", "INTEGER"),
+    ("project_task", "duplicate_of", "INTEGER"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 

@@ -234,14 +234,27 @@ def propose(project, title, plan_text, items_text, env=None, send=None):
     return task['number']
 
 
-def add(project, title, description='', pool=False, env=None, send=None):
+def add(project, title, description='', pool=False, env=None, send=None, follow_up_of=None, depends_on=None):
     """An open task for this person, or for the project's pool (`pool`), to be planned by a runner later
-    (/auto-runner:add; decision record 0012). -> its number."""
+    (/auto-runner:add; decision record 0012). `follow_up_of` is a task number and `depends_on` a list of them; the
+    service checks that they are tasks of this project. -> its number."""
     if not title.strip():
         raise TaskError('add needs a title (--title)')
-    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks',
-                  {'title': title, 'description': description, 'approval': 'open', 'pool': bool(pool)})
+    body = {'title': title, 'description': description, 'approval': 'open', 'pool': bool(pool)}
+    if follow_up_of is not None:
+        body['follow_up_of'] = int(follow_up_of)
+    if depends_on:
+        body['depends_on'] = [int(n) for n in depends_on]
+    reply = _call(transport(project, env, send), 'POST', '/api/v1/tasks', body)
     return reply['task']['number']
+
+
+def parse_numbers(text):
+    """'4,5' or '#4, 5' -> [4, 5]; TaskError for anything that is not a task number."""
+    parts = [p.strip().lstrip('#') for p in (text or '').split(',') if p.strip()]
+    if not all(p.isdigit() for p in parts):
+        raise TaskError(f'--depends-on takes task numbers such as 4,5, not {text!r}')
+    return [int(p) for p in parts]
 
 
 def set_manual(project, number, on, env=None, send=None):
@@ -415,6 +428,8 @@ def main(argv=None):
     ap.add_argument('decision', nargs='?', choices=(*DECISIONS, 'on', 'off'))
     ap.add_argument('--description-file', default='')
     ap.add_argument('--pool', action='store_true', help='add: put the task in the pool instead of taking it yourself')
+    ap.add_argument('--follow-up-of', type=int, default=None, help='add: the number of the task this one follows up')
+    ap.add_argument('--depends-on', default='', help='add: task numbers this one waits for, e.g. 4,5')
     ap.add_argument('--comment', default='')
     ap.add_argument('--project', default=os.environ.get('CLAUDE_PROJECT_DIR') or '.')
     ap.add_argument('--plan', default='')
@@ -461,7 +476,8 @@ def main(argv=None):
             print(f'Task {n}: the plan waits for approval on the central page (Tasks); once approved, '
                   f'"autotasks.py next" hands it back to build.')
         elif a.cmd == 'add':
-            n = add(a.project, a.title, read(a.description_file), a.pool)
+            n = add(a.project, a.title, read(a.description_file), a.pool, follow_up_of=a.follow_up_of,
+                    depends_on=parse_numbers(a.depends_on))
             print(f'Task {n}: added {"to the pool" if a.pool else "for you"}; a runner plans it next'
                   ' (in auto mode the plan is approved and built without waiting for a person).')
         elif a.cmd == 'manual':

@@ -202,6 +202,37 @@ def parse_depends(value):
     return sorted(numbers)
 
 
+def duplicate_note(n):
+    """The reason a duplicate is closed with."""
+    return f"Duplicate of T-{n}"
+
+
+def parse_link(value, what):
+    """A task number from an int or a string such as "3" or "#3" -> int, or None when unset."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    text = value.strip().lstrip("#").strip() if isinstance(value, str) else value
+    if isinstance(text, bool) or not isinstance(text, (int, str)) or not str(text).isdigit():
+        raise TaskError("%s is a task number" % what)
+    return int(text)
+
+
+def check_links(db, project, own, follow_up_of, duplicate_of, depends):
+    """Each linked number must be another task of this project (`own` is this task's number); a refusal names it."""
+    wanted = [(n, what) for n, what in ((follow_up_of, "follow_up_of"), (duplicate_of, "duplicate_of")) if n is not None]
+    wanted += [(n, "depends_on") for n in depends]
+    if not wanted:
+        return
+    known = {r["number"] for r in db.query("SELECT number FROM project_task WHERE project_id = ?", (project["id"],))}
+    for n, what in wanted:
+        if n == own:
+            raise TaskError("a task cannot depend on itself (task %d)" % n if what == "depends_on"
+                            else "a task cannot be linked to itself (%s: task %d)" % (what, n))
+        if n not in known:
+            raise TaskError("no such task to depend on: #%d" % n if what == "depends_on"
+                            else "no such task in this project for %s: #%d" % (what, n))
+
+
 def depends_of(row):
     """The task numbers of `row`'s depends_on (stored as JSON text); [] when none or unreadable."""
     try:
@@ -212,7 +243,7 @@ def depends_of(row):
 
 
 def create(db, project, by, assignee, title, description, moment, status="open", plan="", items="", runner=None,
-           priority=None, depends_on=None, source=None, as_stage=False):
+           priority=None, depends_on=None, source=None, as_stage=False, follow_up_of=None, duplicate_of=None):
     """Add a task and commit -> its row. People add tasks for themselves; an admin for any member who can run runners.
     `priority` (an integer, lower is more urgent) and `depends_on` (task numbers of this project) are optional.
     A supervisor (decision record 0010, 6a) adds tasks for a member who can run runners, and only with `source`: what
@@ -236,28 +267,31 @@ def create(db, project, by, assignee, title, description, moment, status="open",
     if assignee is None and runner:
         raise TaskError("a task a runner holds has an assignee")
     priority, depends = parse_priority(priority), parse_depends(depends_on)
+    follow_up, duplicate = parse_link(follow_up_of, "follow_up_of"), parse_link(duplicate_of, "duplicate_of")
+    if duplicate is not None and (status != "open" or runner):
+        raise TaskError("only an open task is added as a duplicate")
     at = _at(moment)
     for _ in range(3):                                     # the number is per project; a clash just takes the next one
         number = (db.query_one("SELECT MAX(number) AS n FROM project_task WHERE project_id = ?", (project["id"],))["n"] or 0) + 1
-        if number in depends:
-            raise TaskError("a task cannot depend on itself (task %d)" % number)
-        if depends:
-            known = {r["number"] for r in db.query("SELECT number FROM project_task WHERE project_id = ?", (project["id"],))}
-            missing = [n for n in depends if n not in known]
-            if missing:
-                raise TaskError("no such task to depend on: %s" % ", ".join("#%d" % n for n in missing))
+        check_links(db, project, number, follow_up, duplicate, depends)
         claim = secrets.token_urlsafe(16) if runner else None
+        note = duplicate_note(duplicate) if duplicate is not None else None
         try:
             db.execute("INSERT INTO project_task (id, project_id, number, title, description, assignee_id, created_by, "
-                       "status, plan, items, claim_id, claim_runner, heartbeat_at, created_at, updated_at, priority, depends_on) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       "status, plan, items, claim_id, claim_runner, heartbeat_at, created_at, updated_at, priority, depends_on, "
+                       "follow_up_of, duplicate_of, note) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (secrets.token_hex(16), project["id"], number, title, description,
                         assignee["id"] if assignee else None, by["id"],
-                        status, plan or None, items or None, claim, runner, at if runner else None, at, at,
-                        priority, json.dumps(depends) if depends else None))
+                        "closed" if duplicate is not None else status, plan or None, items or None, claim, runner,
+                        at if runner else None, at, at,
+                        priority, json.dumps(depends) if depends else None, follow_up, duplicate, note))
         except Exception:
             db.rollback()
             continue
+        if duplicate is not None:
+            audit.record(db, "task.close", at, account_id=by["id"], project_id=project["id"],
+                         detail={"number": number, "reason": note, "as": "closed"})
         db.commit()
         return get(db, project["id"], number)
     raise TaskError("could not number the task; try again", 409)
@@ -538,9 +572,15 @@ def can_manage(db, project, row, account):
     return projects.allows(projects.effective_role(db, project, account), APPROVER_ROLE)
 
 
-def edit(db, project, row, account, title, description, moment):
-    """Change a task's title and/or description (None leaves a field alone) -> {"fields", "from", "to"} of what changed.
-    Allowed by `can_manage`; nothing else on the task changes. Does not commit."""
+KEEP = object()                                            # edit: a field that was not given stays as it is
+LINKS = ("follow_up_of", "duplicate_of", "depends_on")
+
+
+def edit(db, project, row, account, title, description, moment, follow_up_of=KEEP, duplicate_of=KEEP, depends_on=KEEP):
+    """Change a task's title, description and links (None leaves title and description alone; KEEP leaves a link alone,
+    an empty link value clears it) -> {"fields", "from", "to"} of what changed. Allowed by `can_manage`. Setting
+    `duplicate_of` also closes the task as "closed" with the reason "Duplicate of T-N" (the change then has a "closed"
+    key). Does not commit."""
     if not can_manage(db, project, row, account):
         raise TaskError("only the assignee or a manager, owner or admin edits a task", 403)
     new = {}
@@ -548,19 +588,40 @@ def edit(db, project, row, account, title, description, moment):
         new["title"] = clean_title(title)[0]
     if description is not None:
         new["description"] = _text(description, MAX_TEXT, "the description")
-    changed = [f for f in ("title", "description") if f in new and new[f] != (row[f] or "")]
+    old = {"title": row["title"], "description": row["description"] or "", "follow_up_of": row["follow_up_of"],
+           "duplicate_of": row["duplicate_of"], "depends_on": depends_of(row)}
+    if follow_up_of is not KEEP:
+        new["follow_up_of"] = parse_link(follow_up_of, "follow_up_of")
+    if duplicate_of is not KEEP:
+        new["duplicate_of"] = parse_link(duplicate_of, "duplicate_of")
+    if depends_on is not KEEP:
+        new["depends_on"] = parse_depends(depends_on)
+    changed = [f for f in ("title", "description") + LINKS if f in new and new[f] != old[f]]
     if not changed:
         raise TaskError("nothing to change")
-    db.execute("UPDATE project_task SET %s, updated_at = ? WHERE id = ?" % ", ".join("%s = ?" % f for f in changed),
-               tuple(new[f] for f in changed) + (_at(moment), row["id"]))
-    return {"fields": changed, "from": {f: row[f] or "" for f in changed}, "to": {f: new[f] for f in changed}}
+    check_links(db, project, row["number"], new.get("follow_up_of"), new.get("duplicate_of") if "duplicate_of" in changed else None,
+                new.get("depends_on", []) if "depends_on" in changed else [])
+    sets, values = [], []
+    for f in changed:
+        sets.append("%s = ?" % f)
+        values.append((json.dumps(new[f]) if new[f] else None) if f == "depends_on" else new[f])
+    change = {"fields": changed, "from": {f: old[f] for f in changed}, "to": {f: new[f] for f in changed}}
+    if new.get("duplicate_of") is not None and "duplicate_of" in changed:
+        change["closed"] = close(db, project, row, account, duplicate_note(new["duplicate_of"]), moment)
+    db.execute("UPDATE project_task SET %s, updated_at = ? WHERE id = ?" % ", ".join(sets),
+               tuple(values) + (_at(moment), row["id"]))
+    return change
 
 
 def _audit_edit(db, project, account, number, change, moment, via=None):
     detail = {"number": number, **change}
+    closed = detail.pop("closed", None)
     if via:
         detail["via"] = via
     audit.record(db, "task.edit", _at(moment), account_id=account["id"], project_id=project["id"], detail=detail)
+    if closed:
+        close_detail = {"number": number, "reason": closed, "as": "closed", **({"via": via} if via else {})}
+        audit.record(db, "task.close", _at(moment), account_id=account["id"], project_id=project["id"], detail=close_detail)
 
 
 def can_take(db, project, row, account, moment):
@@ -629,7 +690,8 @@ def public(row, moment, full=False):
     out = {"number": row["number"], "title": row["title"], "status": row["status"], "assignee": row["assignee_email"],
            "runner": row["claim_runner"] if claim_live(row, moment) else None, "branch": row["branch"],
            "pr_url": row["pr_url"], "updated_at": row["updated_at"], "priority": row["priority"],
-           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row)}
+           "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row),
+           "follow_up_of": row["follow_up_of"], "duplicate_of": row["duplicate_of"]}
     if full:
         out.update(description=row["description"] or "", plan=row["plan"] or "", items=row["items"] or "",
                    comment=row["decision_comment"] or "", note=row["note"] or "")
@@ -723,7 +785,8 @@ def api_record():
         if approval == "open":                # a task to plan later (decision 0012, /auto-runner:add): yours or the pool
             row = create(db, g.token_project, account, None if body.get("pool") is True else account, body.get("title"),
                          body.get("description"), moment, priority=body.get("priority"),
-                         depends_on=body.get("depends_on"))
+                         depends_on=body.get("depends_on"), follow_up_of=body.get("follow_up_of"),
+                         duplicate_of=body.get("duplicate_of"))
             audit.record(db, "task.create", _at(moment), account_id=account["id"], project_id=g.token_project["id"],
                          detail={"number": row["number"], "via": "terminal", "approval": "open",
                                  "pool": row["assignee_id"] is None})
@@ -735,7 +798,8 @@ def api_record():
         items = _text(body.get("items"), MAX_PLAN, "the items", required=on_page)
         row = create(db, g.token_project, account, account, body.get("title"), body.get("description"), moment,
                      status="plan_review" if on_page else "queued", plan=plan, items=items, runner=runner,
-                     priority=body.get("priority"), depends_on=body.get("depends_on"))
+                     priority=body.get("priority"), depends_on=body.get("depends_on"),
+                     follow_up_of=body.get("follow_up_of"), duplicate_of=body.get("duplicate_of"))
         _note_identity(db, account, runner, moment)
         audit.record(db, "task.create", _at(moment), account_id=account["id"], project_id=g.token_project["id"],
                      detail={"number": row["number"], "via": "terminal", "approval": approval})
@@ -758,7 +822,8 @@ def api_edit(number):
         row = get(db, g.token_project["id"], number)
         if row is None:
             raise TaskError("no such task", 404)
-        change = edit(db, g.token_project, row, account, body.get("title"), body.get("description"), moment)
+        links = {k: body[k] for k in LINKS if k in body}
+        change = edit(db, g.token_project, row, account, body.get("title"), body.get("description"), moment, **links)
         _audit_edit(db, g.token_project, account, number, change, moment, via="api")
         db.commit()
         return jsonify(task=public(get(db, g.token_project["id"], number), moment, full=True),
@@ -1008,10 +1073,12 @@ def task_add(slug):
     description = with_done_when(request.form.get("description"), request.form.get("done_when"))
     try:
         row = create(db, g.project, g.account, assignee, request.form.get("title"), description, moment,
-                     priority=request.form.get("priority"), depends_on=request.form.get("depends_on"))
+                     priority=request.form.get("priority"), depends_on=request.form.get("depends_on"),
+                     follow_up_of=request.form.get("follow_up_of"), duplicate_of=request.form.get("duplicate_of"))
     except TaskError as e:
         return _new_page(error=str(e), status=e.status,
-                         form={"title": (request.form.get("title") or "")[:MAX_TITLE],
+                         form={"follow_up_of": (request.form.get("follow_up_of") or "")[:20],
+                               "duplicate_of": (request.form.get("duplicate_of") or "")[:20],"title": (request.form.get("title") or "")[:MAX_TITLE],
                                "description": (request.form.get("description") or "")[:MAX_TEXT],
                                "done_when": (request.form.get("done_when") or "")[:MAX_TEXT], "assignee": chosen,
                                "priority": (request.form.get("priority") or "")[:20],
@@ -1087,6 +1154,24 @@ def _closed(db, project, number):
     return None
 
 
+def links_of(db, project, row):
+    """The task's links for its page, each a list of `{number, title}`: what it follows up, duplicates and waits for,
+    and (reverse lookup) its follow-ups, duplicates and the tasks that need it."""
+    rows = db.query("SELECT number, title, follow_up_of, duplicate_of, depends_on FROM project_task WHERE project_id = ?"
+                    " ORDER BY number", (project["id"],))
+    by_number = {r["number"]: r for r in rows}
+    number = row["number"]
+
+    def pick(numbers):
+        return [{"number": n, "title": by_number[n]["title"]} for n in numbers if n in by_number]
+    return {"follow_up_of": pick([row["follow_up_of"]] if row["follow_up_of"] else []),
+            "duplicate_of": pick([row["duplicate_of"]] if row["duplicate_of"] else []),
+            "depends_on": pick(depends_of(row)),
+            "follow_ups": pick([r["number"] for r in rows if r["follow_up_of"] == number]),
+            "duplicates": pick([r["number"] for r in rows if r["duplicate_of"] == number]),
+            "needed_by": pick([r["number"] for r in rows if number in depends_of(r)])}
+
+
 def _detail(number, error=None, status=200, warnings=None):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
@@ -1111,6 +1196,7 @@ def _detail(number, error=None, status=200, warnings=None):
                            can_close=row["status"] in CLOSABLE and can_decide(db, g.project, row, g.account),
                            can_manage=row["status"] not in FINISHED and can_manage(db, g.project, row, g.account),
                            can_edit=can_manage(db, g.project, row, g.account),
+                           links=links_of(db, g.project, row),
                            can_take=can_take(db, g.project, row, g.account, moment), assignees=_runners(db, g.project),
                            project_auto=projects.autonomy(g.project) == "auto",
                            can_set_manual=can_manage(db, g.project, row, g.account) and row["status"] not in FINISHED,
@@ -1159,7 +1245,8 @@ def task_edit(slug, number):
     if row is None or not can_manage(db, g.project, row, g.account):
         abort(404)
     try:
-        change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment)
+        links = {k: request.form[k] for k in LINKS if k in request.form}
+        change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment, **links)
     except TaskError as e:
         return _detail(number, error=str(e), status=e.status)
     _audit_edit(db, g.project, g.account, number, change, moment)

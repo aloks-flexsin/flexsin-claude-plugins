@@ -530,6 +530,21 @@ def test_manual_marks_and_unmarks_a_task(project, central, team, env):
         at.set_manual(project, 999, True, env=env, send=central.send)
 
 
+def test_the_cli_add_sends_the_links(project, central, team, monkeypatch, capsys):
+    connect(project)
+    sent = []
+    monkeypatch.setattr(at, 'transport', lambda p, e=None, s=None: None)
+    monkeypatch.setattr(at, '_call', lambda t, method, path, body=None: sent.append((method, path, body)) or {'task': {'number': 9}})
+    assert at.main(['add', '--title', 'Next step', '--follow-up-of', '3', '--depends-on', '4,5', '--project', str(project)]) == 0
+    method, path, body = sent[0]
+    assert (method, path) == ('POST', '/api/v1/tasks')
+    assert body['follow_up_of'] == 3 and body['depends_on'] == [4, 5]
+    sent.clear()
+    assert at.main(['add', '--title', 'Plain', '--project', str(project)]) == 0
+    assert 'follow_up_of' not in sent[0][2] and 'depends_on' not in sent[0][2]
+    assert at.main(['add', '--title', 'Bad', '--depends-on', 'x', '--project', str(project)]) == 1
+
+
 def test_the_cli_adds_and_marks(project, central, team, env, monkeypatch, capsys):
     connect(project)
     real = at.transport

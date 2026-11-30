@@ -30,7 +30,7 @@ With autonomy the default, most steps run by themselves. The commands a person u
 | `/auto-runner:setup` | One guided setup: sign-in and the central service, this project's config (and a CI workflow when there is none), identity, capabilities, sandbox and deploy settings, each previewed first. `setup check` only reads; `setup <slug>` clones a project first. |
 | `/auto-runner:start` | Start working on the pool hands-free (the watcher); `start supervisor` starts the supervisor loop (`autosupervisor.py watch`). Also offers `/loop 15m /auto-runner:tick`. |
 | `/auto-runner:stop` | Writes `.auto/STOP`, which the runner, the watcher and the supervisor loop obey between steps. |
-| `/auto-runner:add <what>` | Adds an open task for you or, with `--pool`, the pool (`autotasks.py add`); in auto mode it is planned, approved and built without anyone waiting. |
+| `/auto-runner:add <what>` | Adds an open task for you or, with `--pool`, the pool (`autotasks.py add`, which also takes `--follow-up-of N` and `--depends-on N[,M]`; the service checks they are tasks of the project); in auto mode it is planned, approved and built without anyone waiting. |
 | `/auto-runner:status` | The queue, the last runs and the central tasks (`auto_report.py status` and `log -n 3`, `autotasks.py list`). |
 | `/auto-runner:manual on\|off [task N]` | Manual mode for one task (`autotasks.py manual N on\|off`, `POST /api/v1/tasks/<n>/manual`) or the project (`autonomy` in `.claude/auto.json` and the central switch); `manual edits` is the old `allow-edits` (the hook accepts both). |
 | `/auto-runner:tick` | One idempotent step for `/loop`: `autowatch.py --once` (take or continue a task, plan it or build its next items), then one supervisor pass when the supervisor is configured. |

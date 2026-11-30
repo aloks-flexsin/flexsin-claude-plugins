@@ -19,6 +19,10 @@
     <input id="t-prio" type="number" name="priority" value="{{ form.priority }}" step="1" placeholder="1 is most urgent; empty sorts last">
     <label for="t-deps">Waits for tasks <span class="optional">optional</span></label>
     <input id="t-deps" type="text" name="depends_on" value="{{ form.depends_on }}" maxlength="200" placeholder="Task numbers, e.g. 3, 4">
+    <label for="t-fu">Follow-up of task <span class="optional">optional</span></label>
+    <input id="t-fu" type="text" name="follow_up_of" value="{{ form.follow_up_of }}" maxlength="20" placeholder="Task number">
+    <label for="t-dup">Duplicate of task <span class="optional">optional; the task is added closed</span></label>
+    <input id="t-dup" type="text" name="duplicate_of" value="{{ form.duplicate_of }}" maxlength="20" placeholder="Task number">
     <label for="t-who">For</label>
     <select id="t-who" name="assignee">
       <option value="{{ g.account.id }}">Me ({{ g.account.email }})</option>

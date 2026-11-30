@@ -207,6 +207,8 @@
       {% if task.branch %}<dt>Branch</dt><dd><code>{{ task.branch }}</code></dd>{% endif %}
       {% if task.merged_at %}<dt>Merged</dt><dd>Merged {{ task.merged_at | when_abs }}</dd>{% endif %}
       {% if task.pr_url %}<dt>Pull request</dt><dd><a href="{{ task.pr_url }}" rel="noopener noreferrer">{{ task.pr_url | pr_label }}</a></dd>{% endif %}
+      {% for key, label in (("follow_up_of", "Follow-up of"), ("duplicate_of", "Duplicate of"), ("depends_on", "Depends on"), ("follow_ups", "Follow-ups"), ("duplicates", "Duplicates"), ("needed_by", "Needed by")) %}{% if links[key] %}
+      <dt>{{ label }}</dt><dd>{% for l in links[key] %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=l.number) }}">#{{ l.number }} {{ l.title }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}{% endfor %}
       <dt>Decided by</dt><dd>{% if task.manual %}A person (this task is manual){% elif project_auto %}The supervisor (auto mode){% else %}A person (the project is in manual mode){% endif %}</dd>
       <dt>Added</dt><dd>{{ ui.when(task.created_at) }}</dd>
       <dt>Updated</dt><dd>{{ ui.when(task.updated_at) }}</dd>
@@ -235,6 +237,12 @@
         <input id="e-title" name="title" value="{{ task.title }}" maxlength="200" required>
         <label for="e-desc">Description</label>
         <textarea id="e-desc" name="description" rows="6" maxlength="20000">{{ task.description or "" }}</textarea>
+        <label for="e-fu">Follow-up of task <span class="optional">optional</span></label>
+        <input id="e-fu" name="follow_up_of" value="{{ task.follow_up_of or '' }}" maxlength="20" placeholder="Task number">
+        <label for="e-dup">Duplicate of task <span class="optional">optional; closes this task</span></label>
+        <input id="e-dup" name="duplicate_of" value="{{ task.duplicate_of or '' }}" maxlength="20" placeholder="Task number">
+        <label for="e-dep">Waits for tasks <span class="optional">optional</span></label>
+        <input id="e-dep" name="depends_on" value="{{ links.depends_on | map(attribute='number') | join(', ') }}" maxlength="200" placeholder="Task numbers, e.g. 3, 4">
         <button type="submit" class="btn primary">Save</button>
       </form>
     </details>
