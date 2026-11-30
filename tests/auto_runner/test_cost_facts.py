@@ -87,3 +87,14 @@ def test_a_watcher_plan_sends_its_cost_with_the_plan(project, monkeypatch):
     facts = svc.posted[-1]['facts']
     assert facts['cost_usd'] == pytest.approx(0.15) and facts['attempts'] == 1
     assert facts['window_points'] == pytest.approx(3.0) and facts['duration_s'] >= 0
+
+
+def test_the_report_also_carries_the_task_facts(project, monkeypatch):
+    """Central task #35, Y3: the summary facts ride on the same report as the cost."""
+    central_project(project, monkeypatch)
+    svc = FakeTasks()
+    svc.add(7, 'Two parts').update(status='approved', plan='## Intent\nTwo parts.\n', items=ITEMS)
+    assert aw.step(project, picking_agent(), ENV, sender(svc))['ok'] is True
+    facts = svc.reports[-1]['facts']
+    assert {'items', 'commits', 'files', 'follow_ups', 'set_aside', 'release', 'cost_usd'} <= set(facts)
+    assert [i['id'] for i in facts['items']] == ['R1', 'R2'] and all(i['state'] == 'done' for i in facts['items'])

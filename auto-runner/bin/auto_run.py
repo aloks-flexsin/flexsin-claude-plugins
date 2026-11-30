@@ -2344,8 +2344,16 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             before = len(frictions)
             mine = autotasks.runs_lines(auto)[len(runs_before):]
             baseline = next((e for e in reversed(runs_before) if autotasks._five_hour(e)), None)
+            facts = autotasks.cost_facts(mine, baseline=baseline)
+            try:                                       # what the summary views are made from (central task #35)
+                found = autopr.task_facts(project, wt, cfg, base, branch, start,
+                                          autobrowser.redact(last_suite, generated()) if last_suite else None,
+                                          is_test=_is_test_path)
+                facts = autopr.cut_facts({**autobrowser.redact_obj(found, generated()), **facts})
+            except Exception as e:                     # noqa: BLE001 - the report still goes out with the cost
+                say(f'task facts not gathered: {type(e).__name__}: {e}')
             line = autotasks.finish(pusher, auto, done, branch, (published or {}).get('pr_url'), reason,
-                                    on_error=central_error, facts=autotasks.cost_facts(mine, baseline=baseline))
+                                    on_error=central_error, facts=facts)
             if line:
                 say(line)
             if len(frictions) > before:               # a failed report: send its friction now, not at the next run

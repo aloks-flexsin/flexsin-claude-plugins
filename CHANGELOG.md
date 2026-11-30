@@ -16,6 +16,10 @@ All notable changes to this project are written here (Keep a Changelog).
   probably be picked ("Estimate: Next", "Estimate: after #12 (~40 min)"); the optional `usage_limit.headroom_percent`
   keeps room for your own Claude use. Needs `python -m central init-db` (five columns). Unverified against the live
   service.
+- What a finished task did (central task #35, first part): the runner now sends the facts behind a task's summary
+  with its report: each item's tests, the changed files flagged as migration, auth or security, dependency or
+  config, the blockers answered, items set aside, browser evidence, TODO and FIXME lines added, and the release.
+  The summary views on the task page come in a later change.
 
 ## [0.25.0] - 2026-11-30
 
