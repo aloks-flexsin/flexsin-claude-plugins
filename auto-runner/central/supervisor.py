@@ -4,6 +4,7 @@ to asked-for work (6a), plan decisions, merge records, and releasing or reassign
 Every route takes a personal token. All but `whoami` need an account with the `supervisor` role. `state` (any project,
 no membership needed) never shows a claim id and writes nothing.
 """
+import datetime
 import json
 
 from flask import Blueprint, jsonify, request
@@ -155,6 +156,8 @@ def add_task():
         if assignee is None:
             return _error("assignee must be the email of a member who can run runners, or left out for the pool", 400)
     moment = auth.now()
+    if open_task_titled(db, project, body.get("title")) is not None:     # two passes adding the same task (T-39)
+        return _error("an open task already has this title: another supervisor added it", 409)
     plan, items = body.get("plan"), body.get("items")
     with_plan = bool((isinstance(plan, str) and plan.strip()) or (isinstance(items, str) and items.strip()))
     try:
@@ -265,6 +268,54 @@ def plan_decision(number):
     return jsonify(task=tasks.public(updated, moment), decision=decision, already=False, converted=converted)
 
 
+# ---------- each Supervisor decision once (central task T-39) ----------
+# Every developer's watcher runs a Supervisor pass, so two passes may see the same ready pull request, the same new
+# deploy or the same due release at once. The first to record it wins; the others get 409 and skip it. A lease ends
+# when its outcome is recorded, or after its time runs out (a pass that died midway does not block the next forever).
+
+MERGE_LEASE = datetime.timedelta(minutes=15)
+DEPLOY_LEASE = datetime.timedelta(minutes=20)
+
+
+def open_task_titled(db, project, title):
+    """-> the number of a task of the project that is not finished and has this title (case and spaces ignored), or
+    None."""
+    want = " ".join(str(title or "").split()).casefold()
+    if not want:
+        return None
+    for r in db.query("SELECT number, title, status FROM project_task WHERE project_id = ?", (project["id"],)):
+        if r["status"] not in tasks.FINISHED and " ".join((r["title"] or "").split()).casefold() == want:
+            return r["number"]
+    return None
+
+
+def _rows(db, project_id, like):
+    out = []
+    for r in db.query("SELECT action, detail, at FROM audit WHERE project_id = ? AND action LIKE ? ORDER BY at, id",
+                      (project_id, like)):
+        try:
+            detail = json.loads(r["detail"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(detail, dict):
+            out.append((r["action"].rsplit(".", 1)[1], detail, sessions.parse_iso(r["at"])))
+    return out
+
+
+def merge_in_progress(db, project_id, number, moment):
+    """True while another pass holds the merge of task `number`: its latest merge row is a `decided` younger than
+    MERGE_LEASE (no `done` or `failed` after it)."""
+    rows = [r for r in _rows(db, project_id, "supervisor.merge.%") if r[1].get("number") == number]
+    return bool(rows) and rows[-1][0] == "decided" and moment - rows[-1][2] < MERGE_LEASE
+
+
+def deploy_in_progress(db, project_id, moment):
+    """True while another pass holds a deploy: the project's latest deploy row is a `started` younger than
+    DEPLOY_LEASE (no `done`, `failed` or `rolled_back` after it)."""
+    rows = _rows(db, project_id, "supervisor.deploy.%")
+    return bool(rows) and rows[-1][0] == "started" and moment - rows[-1][2] < DEPLOY_LEASE
+
+
 MERGE_PHASES = ("decided", "done", "failed", "refused")
 
 
@@ -315,6 +366,8 @@ def merge_record(number):
         return jsonify(task=tasks.public(row, moment), phase=phase, already=True)
     if phase == "decided" and row["merged_at"]:
         return _error("task %d is already merged" % number, 409)
+    if phase == "decided" and merge_in_progress(db, project["id"], number, moment):
+        return _error("another supervisor is merging task %d" % number, 409)
     if phase in ("done", "failed"):
         if not any(p == "decided" and d.get("sha") == sha for p, d in marks):
             return _error("no merge was decided for that SHA", 409)
@@ -387,6 +440,8 @@ def deploy_record():
     sha = body.get("sha") if isinstance(body.get("sha"), str) and body.get("sha").strip() else None
     if sha is None:
         return _error("sha is required", 400)
+    if phase == "started" and deploy_in_progress(db, project["id"], auth.now()):
+        return _error("another supervisor is deploying", 409)
     if phase != "started":
         started = db.query("SELECT detail FROM audit WHERE project_id = ? AND action = 'supervisor.deploy.started'",
                            (project["id"],))

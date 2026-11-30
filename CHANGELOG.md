@@ -4,6 +4,14 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- One command to start, and every developer fully autonomous (central task T-39): `/auto-runner:setup <project>` joins
+  a project and ends with the runner working; `/auto-runner:start ["what you want"]` sets up what is missing, keeps the
+  runner working and adds the task. Each developer's always-on runner now also supervises (approves plans in auto mode,
+  merges green pull requests, deploys) every 15 minutes, and the central service makes sure each of those happens once
+  however many runners there are. Your name and Claude account are asked once and kept on the computer. Unverified
+  against the live service.
+
 ## [0.28.0] - 2026-11-30
 
 ### Added

@@ -391,6 +391,18 @@ may not stick over plain http. The API endpoints do not use the cookie.
 - init-db adds `project.client_shows_cost`, `project.client_links` and the `task_share` table. Unverified on the live
   service.
 
+### Each Supervisor decision once (central task T-39)
+
+Every developer's watcher runs a Supervisor pass, so two may act on the same thing at once; the first to record it wins:
+- a merge `decided` answers **409** ("another supervisor is merging task N") while that task's latest merge row is a
+  `decided` younger than 15 minutes (`supervisor.MERGE_LEASE`): a `done` or `failed`, or the time running out, ends it;
+- a deploy `started` answers **409** ("another supervisor is deploying") while the project's latest deploy row is a
+  `started` younger than 20 minutes (`DEPLOY_LEASE`), ended by `done`, `failed` or `rolled_back`;
+- `POST /api/v1/supervisor/tasks` answers **409** while a task of the project that is not finished has the same title
+  (case and spaces ignored), so a release is not added twice.
+A plan decision was already once-only (`already: true`). The pass treats these 409s as skipped, not as errors.
+Unverified on the live service.
+
 ## Task screenshots (`attachments.py`)
 
 - Images attached to a task, stored in the database (table `task_attachment`, data as `BYTEA`; init-db adds the table to

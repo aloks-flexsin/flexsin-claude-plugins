@@ -88,10 +88,56 @@ def _plain(value):
     return bool(RUNNER_NAME.fullmatch(value)) and '..' not in value and not value.endswith(('.', '.lock'))
 
 
+IDENTITY_FILE = 'identity.json'
+
+
+def identity_path(env=None):
+    """Where the runner's identity is kept once per computer: `identity.json` beside the credentials file (mode 600)."""
+    return credentials_path(env).parent / IDENTITY_FILE
+
+
+def saved_identity(env=None):
+    """-> (user, account) from identity.json, ('', '') when there is none or it cannot be read."""
+    try:
+        data = json.loads(identity_path(env).read_text(encoding='utf-8'))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return '', ''
+    if not isinstance(data, dict):
+        return '', ''
+    user, account = data.get('user'), data.get('account')
+    return (user.strip() if isinstance(user, str) else ''), (account.strip() if isinstance(account, str) else '')
+
+
 def runner_identity(env=None):
-    """-> (user, account) from AUTO_RUNNER_USER and AUTO_RUNNER_ACCOUNT, stripped; '' for an unset one."""
+    """-> (user, account): AUTO_RUNNER_USER and AUTO_RUNNER_ACCOUNT, stripped; each one that is unset is taken from the
+    identity saved on this computer (`save_identity`, central task T-39), so a service or a new shell has it too;
+    '' when neither has it."""
     env = os.environ if env is None else env
-    return (env.get(RUNNER_USER_ENV) or '').strip(), (env.get(RUNNER_ACCOUNT_ENV) or '').strip()
+    user, account = (env.get(RUNNER_USER_ENV) or '').strip(), (env.get(RUNNER_ACCOUNT_ENV) or '').strip()
+    if not user or not account:
+        saved_user, saved_account = saved_identity(env)
+        user, account = user or saved_user, account or saved_account
+    return user, account
+
+
+def save_identity(user, account, env=None):
+    """Keep the identity once per computer (identity.json beside the credentials, folder 700, file 600) -> its path.
+    Both names must be valid (`runner_name_problems`); ValueError and nothing written otherwise."""
+    user, account = (user or '').strip(), (account or '').strip()
+    problems = runner_name_problems({RUNNER_USER_ENV: user, RUNNER_ACCOUNT_ENV: account, CREDENTIALS_ENV: '/nonexistent/x'})
+    if problems:
+        raise ValueError(' '.join(problems))
+    path = identity_path(env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'user': user, 'account': account}) + '\n')
+    os.chmod(path, 0o600)
+    return path
 
 
 def runner_name(env=None):
