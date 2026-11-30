@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-30
+
 ### Added
 - What a finished task did (central task #35): a done task's page has Developer, Project, Product and Client tabs
   made only from recorded facts (tests per item, flagged files, where the time went, cost, what users get, pass or
