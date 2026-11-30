@@ -866,9 +866,14 @@ def build_prompt(cfg, queue_rel, item=None, packet='', principles='', notes=''):
     if cfg['test_command'] and not cfg['check_only']:
         checks = (f'`{cfg["check_command"]}` passing (the project\'s fast checks, such as lint and types), '
                   if cfg.get('check_command') else 'the project\'s lint and type checks passing if it has them, ')
+        if cfg.get('item_test_command'):
+            after = (f'the runner then runs the tests of this item, and the whole suite, {cfg["test_command"]}, once before the '
+                     f'branch is pushed; a red run reopens the item or stops the run')
+        else:
+            after = f'the runner then runs the whole suite, {cfg["test_command"]}, itself, and a red suite reopens the item'
         green = (f'{checks}the tests that cover your change and the end-to-end tests of every service or screen you changed '
-                 f'passing, all run before you commit (the runner then runs the whole suite, {cfg["test_command"]}, itself, and a '
-                 f'red suite reopens the item; if you changed shared code or setup, run the whole suite once before you commit)')
+                 f'passing, all run before you commit ({after}; if you changed shared code or setup, run the whole suite '
+                 f'once before you commit)')
     else:
         green = 'every check you can run passing (this project has no tests: say "unverified: no tests" in your report)'
     which = (f"Do ONLY item {item} (its box is '[ ]'; open items before it are blocked or waiting, leave them alone)."
@@ -1516,6 +1521,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
     released_nothing = False                # a `*Release:* next` item found nothing to release (task #33)
     task_items = None                       # the item IDs of the run's central task (run_scope), or None: every item
     last_suite = ''
+    item_scoped = False                     # an item of this run was tested with its own tests only (T3: the full suite is due)
     statuses = {}
 
     def set_state(item, state, detail=''):
@@ -1933,6 +1939,7 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 item_commits = git(wt, 'rev-list', f'{head}..HEAD', check=False).split()
                 test_cmd = item_test_cmd(cfg, item_tests(wt, item_block, item_commits))
                 scope = 'item' if test_cmd else 'full'
+                item_scoped = item_scoped or scope == 'item'
                 test_cmd = test_cmd or cfg['test_command']
                 tcode, tout = tests(test_cmd, wt)
                 log_text += (f'\n--- independent test run ({scope}: {test_cmd}) ---\n'
@@ -2150,6 +2157,19 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
         report_waiting()
         wq_now = wt / queue_rel
         still_open = wq_now.exists() and open_in(wq_now.read_text(encoding='utf-8'), task_items) > 0
+        if item_scoped and not still_open and not nothing_made and not check_only:
+            # items were tested on their own files only: the whole suite runs once before anything is pushed
+            tcode, tout = tests(cfg['test_command'], wt)
+            red = tcode != 0
+            ledger.emit('tests', None, {'result': 'fail' if red else 'pass', 'exit': tcode, 'scope': 'full'}, 'independent_test')
+            last_suite = suite_summary(tout) or last_suite
+            if red:
+                say(f'the full suite was RED before the push: {cfg["test_command"]}')
+                say('\n'.join(tout.splitlines()[-15:]))
+                say('not published.')
+                final_publish = True                # no push at all, not even the draft safety push: the suite must be green first
+                exit_code, reason = 1, 'suite_red'
+                return 1
         final_publish = True
         published = None if nothing_made else publish(project, wt, cfg, base, branch, pr_runner, start, name, handed,
                                                       draft=still_open,

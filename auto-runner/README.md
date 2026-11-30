@@ -318,6 +318,10 @@ When `item_test_command` is set, that gate runs only the item's own tests instea
 line plus the test files its commits changed (`item_test_command` with `{tests}` replaced by them). An item with no such
 file still gets the full `test_command`. The log line and the `tests` event say which ran (`scope`: `item` or `full`), and a
 red per-item run's fix note names the command that failed.
+With `item_test_command` set and at least one item tested at `scope: item`, the runner runs the full `test_command` once after
+the last item and before the branch is pushed (a `tests` event with `scope: full` and no item; the "suite at the last
+independent run" line is updated). Green: it publishes as usual. Red: nothing is pushed, the run exits 1 with reason
+`suite_red`, and the log names the red command with the last lines of its output. The agent's prompt says so in that case.
 Each iteration's log (`.auto/logs/<run>-iter<N>.log`) holds the agent's full `stream-json` transcript, every tool call and its
 result, redacted like the rest of the log, followed by the runner's test and stage output.
 Claude's usage limit is recognised from the agent's final result (or, when the CLI left none, its last lines), never from the

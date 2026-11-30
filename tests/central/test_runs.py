@@ -135,3 +135,11 @@ def test_the_page_shows_the_usage_stop(world, conn):
     assert 'Stopped at 91% of the 5-hour limit (resets 14:30 UTC)' in page
     assert page.count('Stopped at ') == 1                       # malformed usage and other reasons show no percentage
     assert 'Start the runner again after the limit resets.' in page and 'tests failing' in page
+
+
+def test_the_page_shows_the_suite_red_reason(world, conn):
+    assert send(world['app'], world['token'], _stopped('r1', None, reason='suite_red')).status_code == 200
+    viewer = _member(world['app'], conn, world['alpha'], 'viewer')
+    page = viewer.get('/projects/alpha/runs').get_data(as_text=True)
+    assert 'stopped: the full suite was red before the push' in page
+    assert 'Read the run log and fix the failing tests.' in page
