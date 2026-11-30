@@ -251,19 +251,30 @@ def write_version(path, version):
     return True
 
 
+def version_from_text(rel, text):
+    """-> (major, minor, patch) from a version file's text (`rel` names its kind: .json, .toml or other), or None.
+    For callers that read files from a git ref instead of the disk (the Supervisor reads the base branch)."""
+    pattern = _version_pattern(Path(rel).name)
+    if pattern is None:
+        m = VERSION_TEXT.fullmatch((text or '').strip())
+        return tuple(int(x) for x in m.groups()) if m else None
+    m = pattern.search(text or '')
+    return tuple(int(x) for x in VERSION_TEXT.fullmatch(m.group(2)).groups()) if m else None
+
+
 def last_version(changelog_text, version_file=None, files=()):
     """-> ((major, minor, patch), source). The highest `## [x.y.z]` heading; with none, the highest of the VERSION file
-    (`version_file`) and the version `files`; else 0.0.0."""
+    (`version_file`) and the version `files` (paths, or `(rel, text)` pairs already read); else 0.0.0."""
     headings = [tuple(int(x) for x in m.groups()) for m in VERSION_HEADING.finditer(changelog_text or '')]
     if headings:
         return max(headings), 'changelog heading'
     found = []
     if version_file is not None and Path(version_file).exists():
         found.append((_parse_version(Path(version_file).read_text(encoding='utf-8'), 'VERSION'), 'VERSION file'))
-    for f in files:
-        v = read_version(f)
+    for f in files:                                  # a path on disk, or an already-read (rel, text) pair
+        v = version_from_text(*f) if isinstance(f, tuple) else read_version(f)
         if v is not None:
-            found.append((v, Path(f).name))
+            found.append((v, Path(f[0] if isinstance(f, tuple) else f).name))
     if found:
         return max(found)
     return (0, 0, 0), 'none (0.0.0)'
