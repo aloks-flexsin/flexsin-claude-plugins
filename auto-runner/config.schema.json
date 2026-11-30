@@ -121,11 +121,12 @@
     },
     "watch": {
       "type": "object", "additionalProperties": false,
-      "description": "Watch mode (headless planner and build loop). poll_seconds: sleep between claims when idle (default 300); plan_budget_usd: cost cap of one headless plan (default 2); daily_budget_usd: spend per local day before the watcher pauses until midnight (default 20).",
+      "description": "Watch mode (headless planner and build loop). poll_seconds: sleep between claims when idle (default 300); plan_budget_usd: cost cap of one headless plan (default 2); daily_budget_usd: spend per local day before the watcher pauses until midnight (default 20); supervise_minutes: how often the watcher also runs a Supervisor pass for its project (decide plans, merge green pull requests, deploy; default 15, 0 = never).",
       "properties": {
         "poll_seconds": {"$ref": "#/$defs/count"},
         "plan_budget_usd": {"$ref": "#/$defs/amount"},
-        "daily_budget_usd": {"$ref": "#/$defs/amount"}
+        "daily_budget_usd": {"$ref": "#/$defs/amount"},
+        "supervise_minutes": {"$ref": "#/$defs/count"}
       }
     },
     "sandbox": {

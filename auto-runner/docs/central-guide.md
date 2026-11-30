@@ -55,6 +55,17 @@ signature to stop it being drafted; after **Unmute** only new days count. Reject
 signature ("task #N rejected"); when the task is done the signature shows **Fixed**, and if it comes back on later days
 a new task "Runner friction came back: <signature>" is drafted, linked to the earlier one on the page.
 
+## One command (central task T-39)
+- **Joining a project:** `/auto-runner:setup <project-slug>` in an empty folder. It signs this computer in (you approve a
+  short code in the browser), clones the project, sets it up, asks your name and Claude account once (kept on this
+  computer), and starts the always-on runner. Nothing else to start.
+- **Already set up, or bringing a project already under way:** `/auto-runner:start` in the project folder. It sets up
+  what is missing (keeping your settings), makes sure the runner is working, and with
+  `/auto-runner:start "what you want"` adds that task too.
+- **The runner supervises as well:** every 15 minutes (`watch.supervise_minutes`) it decides plans in auto mode,
+  merges pull requests whose checks are green and deploys. Every developer's runner does this; the service makes sure
+  each plan, merge, deploy and release happens once, whoever gets there first.
+
 ## Teammate: the quick way
 Open Claude Code in the project folder (or any folder, to clone) and run **`/auto-runner:central`**. It checks what is
 missing and, with your yes at each step:
@@ -152,8 +163,9 @@ bar tells you when something waits on you (see Notifications).
 
 ## Hands-free work (watch mode; unverified on the live service)
 Instead of running `/auto-runner:auto` again and again, one computer can keep taking your tasks on its own.
-- **Start it:** `/auto-runner:central` offers it as its optional last step once the checkout is connected and signed in,
-  or run **`/auto-runner:auto watch`** yourself. One watcher runs per checkout.
+- **Start it:** `/auto-runner:setup <slug>` or `/auto-runner:start` (see One command above) install it as a service
+  that starts at sign-in and again after a failure; `/auto-runner:auto watch` runs it in this session only, and
+  `/auto-runner:central` (the older command) still offers it as its last step. One watcher runs per checkout.
 - **What it does:** it takes your next task, plans a new one (the plan **waits for approval** on the task's page, as
   always) and builds an approved one on its own branch and pull request, then takes the next. When nothing is waiting
   it checks again every `watch.poll_seconds` (default 300 seconds).
@@ -166,7 +178,9 @@ Instead of running `/auto-runner:auto` again and again, one computer can keep ta
 - **Controlling it:** its own person or an admin presses **Pause** (it finishes the step it is on, then waits without
   taking work), **Resume** or **Stop** (it ends cleanly); each asks first and is recorded in Recent activity. On the
   computer itself, creating `.auto/STOP` also stops it (delete the file before starting it again).
-- Nobody merges or deploys what it builds: its pull requests wait for a person, as every run's do.
+- **Supervising:** every `watch.supervise_minutes` (default 15, 0 = never) it also runs a Supervisor pass for its
+  project: in auto mode it decides plans, merges green pull requests and deploys; in manual mode those wait for a person.
+  Below developer in the project, it says so once and only builds.
 
 ## Answering a blocker
 1. A run raises a blocker and stops working on that item; other ready items go on. `/auto-runner:central` and

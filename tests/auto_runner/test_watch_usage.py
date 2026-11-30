@@ -160,3 +160,112 @@ def test_headroom_until_picks_the_latest_holding_window():
     assert aw.headroom_until(usage, 60, 100) == 900
     assert aw.headroom_until(usage, 62, 100) == 200
     assert aw.headroom_until(usage, 60, 1000) is None and aw.headroom_until(usage, None, 100) is None
+
+
+# ---------- T-39 O2: the watcher supervises its project too ----------
+
+class FakeSupervisor:
+    def __init__(self, code=0, lines=('merged 1 pull request',), raises=None):
+        self.code, self.lines, self.raises, self.at = code, list(lines), raises, []
+
+    def __call__(self, project, clock):
+        self.at.append(clock.now)
+        if self.raises:
+            raise self.raises
+        return self.code, self.lines
+
+
+def watch_sup(watched, central, env, clock, sup, **kw):
+    return aw.watch(watched, None, env, central.send, clock=clock.time, sleep=clock.sleep,
+                    supervise=lambda p: sup(p, clock), **kw)
+
+
+def test_a_pass_runs_at_once_and_then_every_15_minutes(watched, central, env, capsys):
+    clock, sup = Clock(), FakeSupervisor()
+    start = clock.now
+    assert watch_sup(watched, central, env, clock, sup, max_steps=4) == 0      # four idle polls of 60 s... and more
+    assert sup.at[0] == start and all(b - a >= 900 for a, b in zip(sup.at, sup.at[1:]))
+    assert 'supervisor: merged 1 pull request' in capsys.readouterr().out
+
+
+def test_fifteen_minutes_of_idling_runs_two_passes(watched, central, env):
+    clock, sup = Clock(), FakeSupervisor()
+    stop = watched / '.auto' / 'STOP'
+
+    def on_sleep():
+        if clock.now >= 1_800_000_000 + 16 * 60:
+            stop.write_text('', encoding='utf-8')
+    clock.on_sleep = on_sleep
+    assert watch_sup(watched, central, env, clock, sup) == 0
+    assert len(sup.at) == 2 and sup.at[1] - sup.at[0] >= 900
+
+
+def test_zero_minutes_runs_none(watched, central, env):
+    path = watched / '.claude' / 'auto.json'
+    cfg = json.loads(path.read_text(encoding='utf-8'))
+    cfg['watch']['supervise_minutes'] = 0
+    path.write_text(json.dumps(cfg), encoding='utf-8')
+    clock, sup = Clock(), FakeSupervisor()
+    assert watch_sup(watched, central, env, clock, sup, max_steps=2) == 0
+    assert sup.at == []
+
+
+def test_below_developer_is_said_once_and_supervising_stops(watched, central, env, capsys):
+    clock, sup = Clock(), FakeSupervisor(code=3, lines=['you are below developer in this project'])
+    stop = watched / '.auto' / 'STOP'
+    clock.on_sleep = lambda: clock.now >= 1_800_000_000 + 40 * 60 and stop.write_text('', encoding='utf-8')
+    assert watch_sup(watched, central, env, clock, sup) == 0
+    out = capsys.readouterr().out
+    assert len(sup.at) == 1 and out.count('supervising stopped for this run') == 1
+
+
+def test_a_raising_pass_is_said_once_and_the_runner_carries_on(watched, central, team, env, capsys):
+    from tests.auto_runner.test_central_tasks import add_task as _add2
+    n = _add2(central, team)['number']
+    clock, sup = Clock(), FakeSupervisor(raises=RuntimeError('github is down'))
+    runners = presence(central)
+    from tests.auto_runner.test_autowatch import FakeClaude
+    assert aw.watch(watched, FakeClaude(), env, runners.send, clock=clock.time, sleep=clock.sleep,
+                    supervise=lambda p: sup(p, clock), max_steps=3) == 0
+    out = capsys.readouterr().out
+    assert out.count('supervisor pass failed: RuntimeError: github is down') == 1
+    assert f'planning #{n}' in runners.states()                                  # the claim still happened
+
+
+def test_once_bounded_or_injected_runs_never_supervise_by_default(watched, central, env, monkeypatch):
+    called = []
+    monkeypatch.setattr(aw, 'supervise_pass', lambda *a, **k: called.append(a) or (0, []))
+    clock = Clock()
+    assert aw.watch(watched, None, env, central.send, clock=clock.time, sleep=clock.sleep, max_steps=1) == 0
+    (watched / '.auto' / 'STOP').write_text('', encoding='utf-8')
+    assert aw.watch(watched, None, env, central.send, clock=clock.time, sleep=clock.sleep) == 0
+    assert called == []
+
+
+def test_the_real_watcher_supervises_by_default(watched, monkeypatch):
+    called = []
+    monkeypatch.setattr(aw, 'supervise_pass', lambda project, env=None: called.append(project) or (0, []))
+    (watched / '.auto' / 'STOP').write_text('', encoding='utf-8')
+    seen = {}
+    real_loop = aw._loop
+
+    def loop(*args):
+        seen['supervise'] = args[14]
+        return 0
+    monkeypatch.setattr(aw, '_loop', loop)
+    assert aw.watch(watched) == 0 and seen['supervise'] is aw.supervise_pass
+    monkeypatch.setattr(aw, '_loop', real_loop)
+
+
+def test_supervise_pass_runs_the_supervisor_for_this_checkout(tmp_path, monkeypatch):
+    sup = aw._load('autorunner_supervisor', 'autosupervisor.py')
+    seen = {}
+
+    def fake_main(argv, env, out=print, settings=None):
+        seen['argv'], seen['settings'] = argv, settings
+        out('Supervisor: nothing to do')
+        return 0
+    monkeypatch.setattr(sup, 'main', fake_main)
+    monkeypatch.setattr(sup, 'resolve_settings', lambda env, repo_dir=None: ({'repo_dir': repo_dir}, []))
+    assert aw.supervise_pass(tmp_path, {}) == (0, ['Supervisor: nothing to do'])
+    assert seen['argv'] == [] and seen['settings'][0]['repo_dir'] == str(tmp_path)

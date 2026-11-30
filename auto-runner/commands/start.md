@@ -1,23 +1,44 @@
 ---
-description: Start working on the task pool hands-free (the runner), or `start supervisor` for the supervisor loop
-argument-hint: [supervisor]
+description: The one command once you are set up - make sure this computer's runner is working (setting up first if needed), and add a task if you give one
+argument-hint: ["what you want built, in plain words"]
 ---
 
-Start hands-free work on this computer (decision record 0012). Arguments: **$ARGUMENTS**
+One command for anyone already set up on this project, or bringing an ongoing project in (central task T-39). After it,
+this computer runs one always-on watcher that plans and builds tasks and also supervises (approves plans in auto mode,
+merges green pull requests, deploys), so the person only uses the central site. Arguments: **$ARGUMENTS**
 
-**No arguments: the runner.** Read `${CLAUDE_PLUGIN_ROOT}/commands/auto.md` and follow its section "W. Watch mode": the
-watcher takes this person's tasks and the pool's, plans them, and builds approved ones until `.auto/STOP` exists.
-If `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"` says the watch service is
-running, the watcher already runs as a service: say so and do not start a second one. Otherwise, after starting it,
-mention in one line that `/auto-runner:setup` can install it as a service that survives a crash or a reboot.
+**Exactly `supervisor`** (kept for one release): start the supervisor-only loop in the background (Bash tool with
+`run_in_background: true`): `python "${CLAUDE_PLUGIN_ROOT}/bin/autosupervisor.py" watch`, and say that the watcher now
+supervises by itself, so this is no longer needed. Stop there.
 
-**`supervisor`: the supervisor loop.** Start it in the background (Bash tool with `run_in_background: true`):
-`python "${CLAUDE_PLUGIN_ROOT}/bin/autosupervisor.py" watch`. It decides plans, merges green pull requests, deploys and
-keeps the queue moving every 15 minutes for each project in `AUTO_SUPERVISOR_PROJECTS` (or the single project in
-`AUTO_SUPERVISOR_PROJECT`); it needs no setup (it runs as the Supervise stage under your own sign-in; you must be a developer or above) and stops when `.auto/STOP` exists
-in this folder. If it exits at once, show its message (exit 2: run `/auto-runner:setup` first; 3: you are not a developer in the project).
+Otherwise do these in order, saying one line per step; skip a step that is already done and say so.
 
-**Without a background process.** Tell the user they can instead keep the whole lifecycle moving from this session with
-Claude Code's loop: `/loop 15m /auto-runner:tick` (one step each time; stopping the loop stops the work).
+1. **Set up first when needed.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" status --project "${CLAUDE_PROJECT_DIR}"`.
+   When it reports a missing connection, sign-in or project config (or `.claude/auto.json` has no `central` section),
+   read `${CLAUDE_PLUGIN_ROOT}/commands/setup.md` and follow its steps 1 to 5 here, keeping every existing setting and
+   workflow, then come back to step 2. When it says everything is connected, go on.
+2. **Identity.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" identity`. When it says there is none yet, ask
+   the person once for their name and the Claude account they use (lower case, e.g. `alok` and `bhawish`), then run
+   `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" identity --user <name> --account <account>`. It is kept on this
+   computer, so the service and new shells have it.
+3. **Keep the runner working.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"`.
+   - Running: say "the runner is already working on this computer" and start nothing else (never a second watcher).
+   - Not installed or out of date (Linux, macOS): show the preview
+     (`... autoservice.py install --project "${CLAUDE_PROJECT_DIR}"`) and, after one clear yes, run it again with
+     `--apply`. It starts the watcher now, at sign-in and after a failure. On Linux mention once that
+     `loginctl enable-linger $USER` (run by the person) keeps it going while signed out.
+   - No service possible (Windows without WSL): start the watcher in the background instead (Bash tool with
+     `run_in_background: true`): `python "${CLAUDE_PLUGIN_ROOT}/bin/autowatch.py" --project "${CLAUDE_PROJECT_DIR}"`,
+     and say it stops when this session ends and that WSL gives an always-on service.
+4. **Add the task, when one was given.** Turn the arguments into a one-line title and a short description (what, why,
+   how we know it is done), write the description to `.auto/run/add-description.md`, then run
+   `python "${CLAUDE_PLUGIN_ROOT}/bin/autotasks.py" add --title "<title>" --description-file .auto/run/add-description.md --project "${CLAUDE_PROJECT_DIR}"`.
+   The running watcher takes it at its next poll (a few minutes at most). With no arguments, skip this step: the watcher
+   takes the person's tasks and the pool's from central.
+5. **Finish** in at most three lines: the runner is working (service or background), what was added (its T-N), and that
+   everything else happens on the central site (My work, the board); `/auto-runner:stop` stops it cleanly and
+   `/auto-runner:status` shows where things stand.
 
-Stop with `/auto-runner:stop`.
+The watcher supervises every `watch.supervise_minutes` (default 15): there is no separate supervisor to start.
+Without a service and without a background process, `/loop 15m /auto-runner:tick` keeps work moving from this session.
+Never print or ask for a token.

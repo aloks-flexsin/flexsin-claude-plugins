@@ -475,6 +475,28 @@ def login_wait(project, env=None, send=None, sleep=None, now=None, store=None):
             pending.unlink()
 
 
+def identity_main(user, account, env=None, out=print):
+    """`identity`: with --user and --account keep them on this computer (autosafe.save_identity); without, show the
+    identity in use and where it comes from (central task T-39). -> exit code."""
+    autosafe = _load('autorunner_safe', 'autosafe.py')
+    env = os.environ if env is None else env
+    if user or account:
+        try:
+            path = autosafe.save_identity(user, account, env)
+        except ValueError as e:
+            out(f'Not saved: {e}')
+            return 1
+        out(f'Saved: runs here are {user}/{account}-{autosafe.RUNNER_SURFACE} ({path}, readable only by you).')
+        return 0
+    name = autosafe.runner_name(env)
+    if not name:
+        out('No identity yet: run identity --user <your name> --account <the Claude account you use>.')
+        return 1
+    from_env = all((env.get(k) or '').strip() for k in (autosafe.RUNNER_USER_ENV, autosafe.RUNNER_ACCOUNT_ENV))
+    out(f'Identity: {name} (from {"the environment" if from_env else autosafe.identity_path(env)}).')
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='The central service: check the connection (read-only), or sign this '
                                              'computer in.')
@@ -490,7 +512,12 @@ def main(argv=None):
     pj.add_argument('--central-url', default='')
     sy = sub.add_parser('sync', help='fetch origin and fast-forward the base branch when that is safe')
     sy.add_argument('--project', default=os.environ.get('CLAUDE_PROJECT_DIR') or '.')
+    idn = sub.add_parser('identity', help='show the runner identity, or keep it once on this computer (--user, --account)')
+    idn.add_argument('--user', default='')
+    idn.add_argument('--account', default='')
     a = ap.parse_args(argv)
+    if a.cmd == 'identity':
+        return identity_main(a.user, a.account)
     if a.cmd == 'status':
         lines, ok = status(a.project)
         print('\n'.join(lines))

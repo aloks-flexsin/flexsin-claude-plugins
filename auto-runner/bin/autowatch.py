@@ -413,14 +413,31 @@ def _while_waiting(project, waited, claude, env, send, meter, on_start):
     return out
 
 
+def supervise_pass(project, env=None):
+    """One Supervisor pass for this checkout's project, as `/auto-runner:supervisor` runs it (the Supervise stage under
+    this person's own sign-in, decision record 0012) -> (exit code, the lines it printed)."""
+    env = os.environ if env is None else env
+    sup = _load('autorunner_supervisor', 'autosupervisor.py')
+    lines = []
+    code = sup.main([], env, out=lines.append, settings=sup.resolve_settings(env, repo_dir=str(project)))
+    return code, lines
+
+
 def watch(project, claude=None, env=None, send=None, build=None, clock=time.time, sleep=time.sleep, out=None,
-          max_steps=None, check_setup=None):
+          max_steps=None, check_setup=None, supervise=None):
     """The loop -> 0 when the STOP file ends it. `claude`, `send` and `build(project, slug, claude, env, send) -> exit`
-    replace the CLI, the service and the runner in tests; `clock`/`sleep` the time; `max_steps` bounds a test run."""
+    replace the CLI, the service and the runner in tests; `clock`/`sleep` the time; `max_steps` bounds a test run.
+    `supervise(project) -> (exit code, lines)` runs one Supervisor pass every `watch.supervise_minutes` (central task
+    T-39); by default `supervise_pass` when the loop runs for real (unbounded, the process environment), none when
+    `max_steps` bounds it (`--once`, whose /auto-runner:tick runs its own pass) or a test passes `env`."""
     project = Path(project).resolve()
     stop = project / STOP_FILE
     settings = autocfg.watch(autocfg.load(project))
     poll, daily = float(settings['poll_seconds']), float(settings['daily_budget_usd'])
+    every = float(settings.get('supervise_minutes', 15)) * 60
+    if supervise is None and max_steps is None and env is None:      # the real watcher (CLI, service): tests inject
+        supervise = supervise_pass
+    supervise = supervise if every > 0 else None
     runner = _runner()
     lock = runner.Lock(project / LOCK_FILE)
     try:
@@ -432,12 +449,13 @@ def watch(project, claude=None, env=None, send=None, build=None, clock=time.time
         return 2
     try:
         return _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, sleep, out, max_steps,
-                     check_setup)
+                     check_setup, supervise, every)
     finally:
         lock.release()
 
 
-def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, sleep, out, max_steps, check_setup=None):
+def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, sleep, out, max_steps, check_setup=None,
+          supervise=None, every=900.0):
     last, steps, paused, over_budget, beat_problem = None, 0, False, False, None
     reported = False        # beat the service at least once: a clean stop then says so (task #31)
     blocked = None          # a setup problem: no claim until this watcher is restarted (decision 0012, from task #20)
@@ -465,6 +483,35 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
         beat_problem = None
         return control
 
+    sup = {'next': clock(), 'off': False, 'said': set()}
+
+    def supervise_now():
+        """One Supervisor pass when one is due (central task T-39). Exit 3 (below developer, or refused) ends supervising
+        for this run; anything else is said once per distinct message and never stops the watcher."""
+        if supervise is None or sup['off'] or clock() < sup['next'] or stop.exists():
+            return
+        sup['next'] = clock() + every
+        try:
+            code, lines = supervise(project)
+        except Exception as e:                           # noqa: BLE001 - a failed pass never stops the runner
+            text = f'supervisor pass failed: {type(e).__name__}: {e}'
+            if text not in sup['said']:
+                say(text)
+            sup['said'].add(text)
+            return
+        if code == 3:
+            say('supervising stopped for this run: ' + (' '.join(lines) or 'the service refused this sign-in'))
+            sup['off'] = True
+            return
+        text = ' / '.join(lines)
+        if code == 2:
+            if text not in sup['said']:
+                say('supervisor not configured: ' + text)
+            sup['said'].add(text)
+            return
+        if text:
+            say('supervisor: ' + text)
+
     def stopped(why):
         heartbeat(project, 'stopped', clock(), last)
         if reported and max_steps is None:
@@ -483,6 +530,7 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
             return stopped('STOP file found: stopping.')
         if max_steps is not None and steps >= max_steps:
             return 0
+        supervise_now()
         spent = spent_today(project, clock())
         if spent >= daily:
             if report('paused: daily budget reached') == 'stop':
@@ -543,6 +591,7 @@ def _loop(project, stop, poll, daily, runner, claude, env, send, build, clock, s
                 wait(min(IDLE_BEAT, end - clock()))
                 if not stop.exists() and clock() < end:
                     pending = report(idle)
+                    supervise_now()
             continue
         seen = newest_usage(seen, meter.usage)
         last = {**result, 'at': _iso(clock())}

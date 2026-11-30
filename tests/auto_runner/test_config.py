@@ -243,15 +243,18 @@ def test_model_aliases_allowed_list(tmp_path):
 
 
 def test_watch_section_defaults_loads_and_refuses_unknown(tmp_path):
-    assert cfg.watch(cfg.load(tmp_path)) == {'poll_seconds': 300, 'plan_budget_usd': 2, 'daily_budget_usd': 20}
-    good = {'watch': {'poll_seconds': 60, 'plan_budget_usd': 1.5, 'daily_budget_usd': 10}}
+    assert cfg.watch(cfg.load(tmp_path)) == {'poll_seconds': 300, 'plan_budget_usd': 2, 'daily_budget_usd': 20,
+                                             'supervise_minutes': 15}
+    good = {'watch': {'poll_seconds': 60, 'plan_budget_usd': 1.5, 'daily_budget_usd': 10, 'supervise_minutes': 0}}
     _write_cfg(tmp_path, good)
     c = cfg.load(tmp_path)
     assert cfg.section(c, 'watch') == good['watch'] and cfg.watch(c) == good['watch'] and _schema_ok(SCHEMA, good)
     _write_cfg(tmp_path, {'watch': {'poll_seconds': 30}})
-    assert cfg.watch(cfg.load(tmp_path)) == {'poll_seconds': 30, 'plan_budget_usd': 2, 'daily_budget_usd': 20}
+    assert cfg.watch(cfg.load(tmp_path)) == {'poll_seconds': 30, 'plan_budget_usd': 2, 'daily_budget_usd': 20,
+                                             'supervise_minutes': 15}
     for bad, needle in [({'watch': {'interval': 5}}, 'unknown key "watch.interval'),
                         ({'watch': {'poll_seconds': 1.5}}, 'watch.poll_seconds'),
+                        ({'watch': {'supervise_minutes': -1}}, 'watch.supervise_minutes'),
                         ({'watch': {'plan_budget_usd': -1}}, 'watch.plan_budget_usd'),
                         ({'watch': {'daily_budget_usd': '20'}}, 'watch.daily_budget_usd'),
                         ({'watch': 300}, '"watch" must be an object')]:

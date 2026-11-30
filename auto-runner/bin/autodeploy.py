@@ -158,9 +158,12 @@ def deploy_step(project, http, read, base_ref, state, mode, deployer, probe=http
     def record(phase, reasons, output='', task=None):
         code, _ = http('POST', path, {'phase': phase, 'sha': sha, 'reasons': reasons, 'output': tail(output, env),
                                       'task': task})
-        return code == 200
+        return code
 
-    if not record('started', ['merged changes on %s' % base_ref]):
+    started = record('started', ['merged changes on %s' % base_ref])
+    if started == 409:                               # another developer's Supervisor is deploying (central task T-39)
+        return [{'sha': sha, 'outcome': 'skipped', 'reasons': ['another supervisor is deploying'], 'task': None}]
+    if started != 200:
         return [{'sha': sha, 'outcome': 'error', 'reasons': ['the deploy could not be recorded'], 'task': None}]
     code, output = deployer.run(cfg['command'], sha, cfg['timeout_s'])
     if code == 0:

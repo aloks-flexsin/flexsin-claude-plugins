@@ -103,7 +103,8 @@ SECTIONS = {
     'safety': {'allow_env_read': 'flag'},
     'publish': {'push': 'flag', 'pull_request': 'flag', 'remote': 'text'},
     'principles': {'enabled': 'flag', 'file': 'text', 'require_slices': 'flag'},
-    'watch': {'poll_seconds': 'count', 'plan_budget_usd': 'amount', 'daily_budget_usd': 'amount'},
+    'watch': {'poll_seconds': 'count', 'plan_budget_usd': 'amount', 'daily_budget_usd': 'amount',
+              'supervise_minutes': 'count'},
     'sandbox': {'enabled': 'flag', 'required': 'flag', 'allowed_domains': 'texts'},
     'release': {'version_files': 'texts', 'tag_format': 'text', 'auto': 'flag', 'every_hours': 'count'},
     'deploy': {'command': 'text', 'smoke_url': 'text', 'rollback_command': 'text', 'smoke_tries': 'count',
@@ -111,7 +112,7 @@ SECTIONS = {
 }
 # Values a section means when the file leaves a key out (section() still returns only what the file sets).
 CHANGELOG_DEFAULTS = {'enabled': False, 'file': 'CHANGELOG.md', 'versioning': 'semver'}
-WATCH_DEFAULTS = {'poll_seconds': 300, 'plan_budget_usd': 2, 'daily_budget_usd': 20}
+WATCH_DEFAULTS = {'poll_seconds': 300, 'plan_budget_usd': 2, 'daily_budget_usd': 20, 'supervise_minutes': 15}
 SANDBOX_DEFAULTS = {'enabled': True, 'required': False,
                     'allowed_domains': ['github.com', '*.github.com', 'pypi.org', 'files.pythonhosted.org',
                                         'registry.npmjs.org']}
@@ -215,7 +216,8 @@ def changelog(cfg):
 
 
 def watch(cfg):
-    """The watch section with its defaults filled in (poll every 300 s, $2 per plan, $20 per local day)."""
+    """The watch section with its defaults filled in (poll every 300 s, $2 per plan, $20 per local day, a Supervisor
+    pass every 15 minutes)."""
     return {**WATCH_DEFAULTS, **section(cfg, 'watch')}
 
 

@@ -156,6 +156,10 @@ def merge_step(project, http, read, base_ref, forge, merger):
             out.append({'task': number, 'verdict': 'refuse', 'outcome': 'refused', 'reasons': reasons})
             continue
         code, _body = http('POST', path, dict(base, phase='decided'))
+        if code == 409:                              # another developer's Supervisor holds this merge (T-39)
+            out.append({'task': number, 'verdict': 'merge', 'outcome': 'skipped',
+                        'reasons': ['another supervisor is on it']})
+            continue
         if code != 200:
             out.append({'task': number, 'verdict': 'merge', 'outcome': 'error', 'reasons': ['the merge was not recorded']})
             continue
@@ -334,6 +338,8 @@ def release_step(project, http, read, base_ref, now=None):
              f'  *Acceptance:* {RELEASE_ACCEPTANCE.format(v=version)}\n  *Release:* next\n  *Slice:* 1 Release\n'
              f'  *Kind:* internal\n')
     code, body = add_task(http, project, RELEASE_PREFIX + version, f'unreleased changes on {base_ref}', None, '', plan, items)
+    if code == 409:                                  # another Supervisor added it a moment ago (T-39)
+        return [{'version': version, 'task': None, 'error': None, 'skipped': 'another supervisor added it'}]
     task = (body.get('task') or {}).get('number') if code == 201 and isinstance(body, dict) else None
     return [{'version': version, 'task': task,
              'error': None if task else (body.get('error') if isinstance(body, dict) else None) or f'refused ({code})'}]
@@ -422,6 +428,7 @@ def summary(result):
                      + (' (fix task %s)' % d['task'] if d.get('task') else ''))
     for r in result.get('releases', []):
         lines.append('release: ' + (f'task {r["task"]} Release {r["version"]} added' if r['task'] else
+                                    f'{r["version"] or ""} skipped: {r["skipped"]}'.strip() if r.get('skipped') else
                                     f'{r["version"] or ""} not added: {r["error"]}'.strip()))
     for o in result.get('orders', []):
         lines.append('order: ' + (o['error'] if o['task'] is None else
