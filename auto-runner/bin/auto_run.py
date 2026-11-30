@@ -1057,11 +1057,22 @@ def rest_pull_request(wt, remote, base, branch, title, body, pr_runner):
     return (url, None) if url else (None, _pr_error('gh api pulls', code, text))
 
 
+def task_label(name, request_dir):
+    """A request's name for the `Queue:` commit: `T-31 (name)` when it was made from central task 31 (its task.json), else its name."""
+    try:
+        number = json.loads((Path(request_dir) / 'task.json').read_text(encoding='utf-8')).get('number')
+    except (OSError, ValueError, AttributeError):
+        number = None
+    return f'{autotasks.task_ref(number)} ({name})' if isinstance(number, int) and not isinstance(number, bool) else name
+
+
 def pr_title(branch, name, commits):
     """`alok/bhawish-claude-auto-runner/fix/login-page` -> 'fix: login page (alok via bhawish-claude-auto-runner)'."""
     parts = branch.split('/', 3)
     if len(parts) == 4 and f'{parts[0]}/{parts[1]}' == name:
-        return f'{parts[2]}: {parts[3].replace("-", " ")} ({parts[0]} via {parts[1]})'
+        m = re.match(r'task-(\d+)(?:-(.*))?$', parts[3])               # task-31-login-page -> T-31 login page
+        brief = f'T-{m.group(1)} {(m.group(2) or "").replace("-", " ")}'.strip() if m else parts[3].replace('-', ' ')
+        return f'{parts[2]}: {brief} ({parts[0]} via {parts[1]})'
     return f'auto-runner: {commits} commit(s) from {branch}'
 
 
@@ -1143,7 +1154,7 @@ def apply_pending(project, wt, cfg, queue_rel, limit=None):
             shutil.copy(plan, target)
             files.append(f'docs/plans/{d.name}.md')
         if files:
-            msg = f'Queue: {d.name} (added by auto-runner)'
+            msg = f'Queue: {task_label(d.name, d)} (added by auto-runner)'
             if cfg['commit_trailer']:
                 msg += f'\n\n{cfg["commit_trailer"]}'
             git(wt, 'add', '--', *files)
@@ -1250,7 +1261,7 @@ def stage_summary(stage):
     return f'{word}: ' + '; '.join(stage['errors'])
 
 
-def changelog_step(wt, cfg, qtext, item, commit, tests, secrets=None, base=None):
+def changelog_step(wt, cfg, qtext, item, commit, tests, secrets=None, base=None, task=None):
     """After a green item: read `.auto/changes/<item>.txt` in the worktree, validate it, add it under the item's kind and commit
     the changelog alone. -> {'ok', 'added', 'commit', 'errors'}. Calling it again for the same item changes nothing."""
     path = wt / AUTO_DIR / 'changes' / f'{item}.txt'
@@ -1270,7 +1281,7 @@ def changelog_step(wt, cfg, qtext, item, commit, tests, secrets=None, base=None)
     if Path(rel).is_absolute() or '..' in Path(rel).parts:
         return {'ok': False, 'added': False, 'commit': None, 'errors': [f'changelog.file "{rel}" must be a path inside the project']}
     try:
-        added = autochange.append_entry(wt / rel, kind, item, title, commit, acceptance, tests, sentence)
+        added = autochange.append_entry(wt / rel, kind, item, title, commit, acceptance, tests, sentence, task)
         sha = autochange.commit_entry(wt, rel, item, title, cfg['commit_trailer'], forbid_branch=base) if added else None
     except autochange.ChangelogError as e:
         return {'ok': False, 'added': False, 'commit': None, 'errors': [str(e)]}
@@ -2008,7 +2019,8 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                 result = 'unverified: no tests' if check_only else 'pass'
                 if stage is not None:
                     result += f', browser {stage["evidence"]}'
-                change = changelog_step(wt, cfg, wq.read_text(encoding='utf-8'), item, entry['commit'], result, creds, base)
+                change = changelog_step(wt, cfg, wq.read_text(encoding='utf-8'), item, entry['commit'], result, creds, base,
+                                 task=(autotasks.current(auto) or {}).get('number'))
                 ledger.emit('changelog', item, {'result': 'added' if change['added'] else 'present' if change['ok'] else 'refused',
                                                 'commit': change['commit'], 'errors': change['errors']})
                 if change['ok']:

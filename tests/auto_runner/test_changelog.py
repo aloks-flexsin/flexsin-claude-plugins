@@ -90,6 +90,14 @@ def test_entries_go_under_their_kind_heading_in_order(tmp_path):
     assert 'A2 Second' in text.split('### Fixed')[1]
 
 
+def test_an_entry_names_the_task_when_there_is_one(tmp_path):
+    f = tmp_path / 'CHANGELOG.md'
+    assert ch.append_entry(f, 'feature', 'Y4', 'Title', 'abc1234', 'a file', 'pass', SENTENCE, 31)
+    assert f'- {SENTENCE} _(T-31 · Y4 Title; commit abc1234; acceptance: a file; tests: pass)_' in f.read_text(encoding='utf-8')
+    assert not ch.append_entry(f, 'feature', 'Y4', 'Title', 'abc1234', 'a file', 'pass', SENTENCE, 31)   # still found
+    assert ch.format_entry('A1', 'First', '', '', '', SENTENCE) == f'- {SENTENCE} _(A1 First)_'
+
+
 def test_same_item_is_never_added_twice(tmp_path):
     f = tmp_path / 'CHANGELOG.md'
     assert ch.append_entry(f, 'feature', 'A1', 'First', 'aaa1111', '', 'pass', SENTENCE) is True

@@ -205,7 +205,7 @@ def pr_body(facts, draft=False):
         '**PR ID:** assigned by GitHub on creation  ',
         f'**Author:** {facts.get("author") or "auto-runner (AI agent)"}  ',
         f'**Branch:** `{facts.get("branch")}` → `{facts.get("base")}`  ',
-        f'**Linked Issue:** {f"central task #{task}" if task else "none"}  ',
+        f'**Linked Issue:** {f"T-{task}" if task else "none"}  ',
         f'**Status:** {"Draft" if draft else "Ready for Review"}',
         '',
         '---',

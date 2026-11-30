@@ -68,9 +68,13 @@ steps the others use. The capability steps that were `/auto-runner:setup` live i
    recorded there (`autotasks.py record`), or, when its plan should be approved on the central page instead, proposed
    (`autotasks.py propose --title T --plan FILE --items FILE`: stored as `plan_review` and claimed by this runner; once
    approved, `next` hands it back to build; `list` shows it as "waiting for approval"). A waiting plan can also be decided
-   from the terminal: `autotasks.py decide N approve|changes|reject [--comment TEXT]` (`POST /api/v1/tasks/<N>/decide`,
-   the task page's rules; `changes` needs `--comment`; prints "Task N: approved" / "changes requested" / "rejected" or
-   "Not done: <reason>"; unverified against the live service). While a run works on a task it beats the claim before every iteration, stops
+   from the terminal: `autotasks.py decide T-N approve|changes|reject [--comment TEXT]` (`POST /api/v1/tasks/<N>/decide`,
+   the task page's rules; `changes` needs `--comment`; prints "T-N: approved" / "changes requested" / "rejected" or
+   "Not done: <reason>"; unverified against the live service). Everything the runner writes names a task `T-N`: the
+   `autotasks` messages and `list` lines, "Linked Issue: T-N" in the pull request description, the pull request title
+   (a `task-N-<brief>` branch reads "T-N <brief>"), the `Queue:` commit of a request made from a task, and the changelog
+   entry (`_(T-31 · Y4 Title; commit ...)_`, from the run's current task; a run with none writes the entry without it).
+   The task arguments of `autotasks` (`decide`, `manual`, `start`, `--follow-up-of`, `--depends-on`) accept `T-N`, `#N` or `N`. While a run works on a task it beats the claim before every iteration, stops
    (reason `claim_lost`, exit 1) if an admin released or reassigned it, and reports it done (clean run, queue empty) or
    stopped at the end. Its `run_start` and `run_end` events name the task (`task`, 0.21.0), so the central task page and
    **My work** show the build's progress live. `autotasks.py start` marks the task **Queued** (a heartbeat with

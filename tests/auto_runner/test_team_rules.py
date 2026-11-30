@@ -71,6 +71,14 @@ def test_branch_type_follows_the_kind_lines(kinds, expected):
     assert ar.branch_type(text) == expected
 
 
+def test_queue_commit_names_the_task(tmp_path):
+    d = tmp_path / 'task-31-csv'
+    d.mkdir()
+    assert ar.task_label(d.name, d) == 'task-31-csv'
+    (d / 'task.json').write_text('{"number": 31, "claim": "c"}', encoding='utf-8')
+    assert ar.task_label(d.name, d) == 'T-31 (task-31-csv)'
+
+
 def test_brief_and_numbering():
     assert ar.branch_brief('Add Login_Page!!') == 'add-login-page'
     assert ar.branch_brief('x' * 60) == 'x' * 40 and ar.branch_brief('***') == 'work'
@@ -79,6 +87,7 @@ def test_brief_and_numbering():
     assert ar.run_branch(me, 'feat', 'login', used.__contains__) == f'{me}/feat/login-3'
     assert ar.run_branch(me, 'fix', 'login', used.__contains__) == f'{me}/fix/login'
     assert ar.pr_title(f'{me}/fix/login-page', me, 2) == 'fix: login page (alok via bhawish-claude-auto-runner)'
+    assert ar.pr_title(f'{me}/feat/task-31-csv-export', me, 2) == 'feat: T-31 csv export (alok via bhawish-claude-auto-runner)'
     assert ar.pr_title('someone/else/fix/x', me, 2) == 'auto-runner: 2 commit(s) from someone/else/fix/x'
 
 
