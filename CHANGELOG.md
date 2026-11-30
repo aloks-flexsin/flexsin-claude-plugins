@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-11-30
+
 ### Fixed
 - In auto mode a plan is approved right after the runner posts it, instead of waiting up to 15 minutes for the next
   Supervisor pass; and a runner always supervises its own project, even when `AUTO_SUPERVISOR_*` variables set for a
