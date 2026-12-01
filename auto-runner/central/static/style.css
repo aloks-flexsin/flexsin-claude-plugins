@@ -621,13 +621,15 @@ aside.stack .block-head .muted{font-size:13px}
 .todo-day{display:inline-flex;gap:4px;align-items:center;margin:0;font-weight:500}
 .todo-day-quick{font-size:13px;margin-left:auto}
 /* Status colours (central task T-43): To do in reds by priority, In progress yellow, Waiting in reds by days waited
-   with a dashed edge (a blocker), Done in black and white. The text keeps the theme's colours for contrast. */
+   with a dashed edge (a blocker), Done in greens: brightest when done the day it was added, muted when it took long. The text keeps the theme's colours for contrast. */
 :root{--td-p1:#991b1b;--td-p1-bg:#fde0e0;--td-p2:#dc2626;--td-p2-bg:#feeaea;--td-p3:#f87171;--td-p3-bg:#fff1f1;
   --td-p0:#fca5a5;--td-p0-bg:#fff7f7;--td-doing:#ca8a04;--td-doing-bg:#fef6c3;--td-w0:#f87171;--td-w0-bg:#fff0f0;
-  --td-w1:#dc2626;--td-w1-bg:#fde3e3;--td-w2:#7f1d1d;--td-w2-bg:#fbd2d2;--td-done:#111;--td-done-bg:#f4f4f4}
-:root[data-theme="dark"]{--td-p1:#f87171;--td-p1-bg:#4a1416;--td-p2:#ef4444;--td-p2-bg:#3a1517;--td-p3:#fca5a5;
+  --td-w1:#dc2626;--td-w1-bg:#fde3e3;--td-w2:#7f1d1d;--td-w2-bg:#fbd2d2;--td-done:#15803d;--td-g0:#16a34a;
+  --td-g0-bg:#dcfce7;--td-g1:#4d9a64;--td-g1-bg:#e9f5ec;--td-g2:#7f9a86;--td-g2-bg:#f1f4f1}
+html[data-theme="dark"]{--td-p1:#f87171;--td-p1-bg:#4a1416;--td-p2:#ef4444;--td-p2-bg:#3a1517;--td-p3:#fca5a5;
   --td-p3-bg:#2e1719;--td-p0:#fecaca;--td-p0-bg:#26191b;--td-doing:#facc15;--td-doing-bg:#3a3110;--td-w0:#fca5a5;
-  --td-w0-bg:#2e1719;--td-w1:#ef4444;--td-w1-bg:#3a1517;--td-w2:#f87171;--td-w2-bg:#4a1416;--td-done:#e5e5e5;--td-done-bg:#1c1c1c}
+  --td-w0-bg:#2e1719;--td-w1:#ef4444;--td-w1-bg:#3a1517;--td-w2:#f87171;--td-w2-bg:#4a1416;--td-done:#4ade80;
+  --td-g0:#4ade80;--td-g0-bg:#12351f;--td-g1:#6fbf86;--td-g1-bg:#18291e;--td-g2:#8aa391;--td-g2-bg:#1b221d}
 .todo-card{border-left-width:5px}
 .todo-card.s-todo{border-left-color:var(--td-p0);background:var(--td-p0-bg)}
 .todo-card.s-todo.p1{border-left-color:var(--td-p1);background:var(--td-p1-bg)}
@@ -637,8 +639,10 @@ aside.stack .block-head .muted{font-size:13px}
 .todo-card.s-waiting{border-style:dashed;border-left-style:solid;border-color:var(--td-w0);border-left-color:var(--td-w0);background:var(--td-w0-bg)}
 .todo-card.s-waiting.w1{border-color:var(--td-w1);border-left-color:var(--td-w1);background:var(--td-w1-bg)}
 .todo-card.s-waiting.w2{border-color:var(--td-w2);border-left-color:var(--td-w2);background:var(--td-w2-bg)}
-.todo-card.s-done{border-left-color:var(--td-done);background:var(--td-done-bg);filter:grayscale(1)}
-.todo-card.s-done .row-title{color:var(--muted);text-decoration:line-through}
+.todo-card.s-done{border-left-color:var(--td-g1);background:var(--td-g1-bg)}
+.todo-card.s-done.g0{border-left-color:var(--td-g0);background:var(--td-g0-bg)}
+.todo-card.s-done.g2{border-left-color:var(--td-g2);background:var(--td-g2-bg)}
+.todo-card.s-done .row-title::before{content:"✓ ";color:var(--td-done)}
 .todo-col{border-top:3px solid var(--line)}
 .todo-col.col-todo{border-top-color:var(--td-p2)}.todo-col.col-todo h2{color:var(--td-p2)}
 .todo-col.col-doing{border-top-color:var(--td-doing)}.todo-col.col-doing h2{color:var(--td-doing)}
@@ -660,4 +664,4 @@ aside.stack .block-head .muted{font-size:13px}
 .todo-split{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .todo-split label{display:flex;flex-direction:column;gap:4px;margin:0}
 .todo-over a{color:inherit;text-decoration:underline}
-:root[data-theme="dark"] .todo-flag,:root[data-theme="dark"] .todo-days-load li.over{color:#1b0b0b}
+[data-theme="dark"] .todo-flag,[data-theme="dark"] .todo-days-load li.over{color:#1b0b0b}

@@ -19,7 +19,7 @@ All notable changes to this project are written here (Keep a Changelog).
   To do when you open central, even if yesterday's was done; an open one moves to today instead of piling up. Needs
   `python -m central init-db` (adds `todo.repeat_days`).
 - Central: My to-dos in colour, with hours (central task T-43). To do in reds by priority, In progress in yellow,
-  Waiting in dashed reds that darken the longer it waits, Done in black and white. Each to-do can have an estimate
+  Waiting in dashed reds that darken the longer it waits, Done in greens (brightest when done the same day). Each to-do can have an estimate
   (`~2h` in quick add); the board counts open hours and the next 7 days and flags a day over 9 hours (My work flags
   today). A long to-do splits over days (16 h at 8 h a day makes two parts on two working days). Needs
   `python -m central init-db`.

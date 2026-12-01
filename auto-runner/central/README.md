@@ -729,8 +729,9 @@ today or overdue.
   show "↻ every day", "↻ weekdays" or "↻ Mon Wed Fri". `todo.repeat_days` is added by `init-db`, like T-43's `est_minutes`, `part`, `parts` and `split_of`.
 - **Colours** (central task T-43): To do cards in reds by priority (P1 darkest, no priority lightest), In progress in
   yellow, Waiting in reds that darken with days waited (under 1, 1 to 3, more; `updated_at`) and a dashed edge (a
-  blocker), Done in black and white. Classes `s-<status>` with `p0`–`p4` or `w0`–`w2` (`todos._shade`); the colours are
-  `--td-*` variables for the light and dark themes. Column tops and titles match.
+  blocker), Done in greens by how fast it was done, from added to done (the same day the brightest, one to three
+  days softer, longer the most muted). Classes `s-<status>` with `p0`–`p4`, `w0`–`w2` or `g0`–`g2` (`todos._shade`);
+  the colours are `--td-*` variables for the light and dark themes. Column tops and titles match.
 - **Estimated hours** (T-43): `todo.est_minutes`, typed as hours on the to-do page (`1.5`, `2h`, `1h30m`, `90m`;
   0 to 999 h) or `~2h`, `~1.5h`, `~90m` in quick add; cards show "⏱ 2 h". `todos.load` counts open to-dos with an
   estimate on their due day; overdue ones and In progress ones without a date count on today; other undated ones are

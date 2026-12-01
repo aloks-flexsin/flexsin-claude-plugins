@@ -677,3 +677,17 @@ def test_estimate_on_the_edit_form(world, conn):
 def test_init_db_adds_the_hours_columns():
     for column in ('est_minutes', 'part', 'parts', 'split_of'):
         assert ('todo', column, 'INTEGER') in db.COLUMNS_ADDED
+
+
+def test_done_cards_are_greener_the_faster_they_were_done(conn, world):
+    me = acct(conn, 'owner')
+    for title, took in (('Same day', datetime.timedelta(hours=3)), ('Two days', datetime.timedelta(days=2)),
+                        ('A week', datetime.timedelta(days=7))):
+        n = make(conn, title=title, moment=NOW)['number']
+        todos.set_status(conn, me, n, 'done', NOW + took)
+    shades = {r['title']: r['shade'] for r in todos.all_of(conn, me, NOW + datetime.timedelta(days=8))}
+    assert (shades['Same day'], shades['Two days'], shades['A week']) == ('g0', 'g1', 'g2')
+    css = open('auto-runner/central/static/style.css', encoding='utf-8').read()
+    for name in ('--td-g0', '--td-g1', '--td-g2'):
+        assert css.count(name + ':') == 2                                         # light and dark
+    assert 'grayscale' not in css

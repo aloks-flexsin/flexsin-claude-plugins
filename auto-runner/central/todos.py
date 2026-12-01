@@ -203,16 +203,23 @@ def hours_text(minutes):
 
 def _shade(row, moment):
     """The card's colour class (T-43): To do by priority (p1 darkest .. p0 none), Waiting by days waited (w0 under
-    a day, w1 one to three, w2 more), In progress and Done by status alone."""
+    a day, w1 one to three, w2 more), Done by how fast it was done, from added to done (g0 the same day, the
+    brightest green; g1 one to three days; g2 more, the most muted), In progress by status alone."""
+    def days_between(start, end):
+        try:
+            a = datetime.datetime.fromisoformat((start or "").replace("Z", "+00:00"))
+            b = end if isinstance(end, datetime.datetime) else datetime.datetime.fromisoformat((end or "").replace("Z", "+00:00"))
+            return (b - a).total_seconds() / 86400
+        except ValueError:
+            return 0
     if row["status"] == "todo":
         return "p%d" % (row["priority"] or 0)
     if row["status"] == "waiting":
-        try:
-            since = datetime.datetime.fromisoformat((row["updated_at"] or "").replace("Z", "+00:00"))
-            days = (moment - since).total_seconds() / 86400
-        except ValueError:
-            days = 0
+        days = days_between(row["updated_at"], moment)
         return "w0" if days < 1 else ("w1" if days <= 3 else "w2")
+    if row["status"] == "done":
+        days = days_between(row["created_at"], row["done_at"] or row["updated_at"])
+        return "g0" if days < 1 else ("g1" if days <= 3 else "g2")
     return ""
 
 
