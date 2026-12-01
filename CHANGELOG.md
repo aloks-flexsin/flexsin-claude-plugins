@@ -27,6 +27,7 @@ All notable changes to this project are written here (Keep a Changelog).
   everything its page has; fields save as you leave them and the board updates in place. On the cards: double-click
   to rename, chips for priority, estimate and due date, and ✓ to mark done. `/todos?open=<n>` links to one; Esc
   closes. Without JavaScript the to-do page works as before.
+- Projects whose test command runs pytest now test only each item's own test files after it by default; set item_test_command to off to keep running the whole suite after every item. _(AB1 Per-item tests by default for pytest projects; commit 0428654b34; acceptance: `python -m pytest -q tests/auto_runner/test_runner.py tests/auto_runner/test_config.py tests/auto_runner/test_docs_check.py` passes, with new tests: `test_command` `python -m pytest -q` and empty `item_test_command` → `python -m pytest -q {tests}`; `.venv/Scripts/python.exe -m pytest -q` → that plus ` {tests}`; `pytest -x` → `pytest -x {tests}`; `npm test` → ''; explicit `runitem {tests}` wins; `off` → '' and `item_test_cmd` returns None; and a `run()` with a fake `claude` on a pytest project whose item names `tests/test_a.py` gets a `tests` event with `scope: "item"` with no `item_test_command` set; tests: pass)_
 
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
