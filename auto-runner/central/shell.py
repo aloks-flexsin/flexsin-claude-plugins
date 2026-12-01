@@ -55,50 +55,58 @@ def project_nav(db, project, account, role, now):
 # ---------- Board: recent activity ----------
 
 def _sentence(row, project_slug):
-    """One audit row in words for Recent activity, or None to leave it out."""
-    d = json.loads(row["detail"] or "{}") if isinstance(row["detail"], str) else (row["detail"] or {})
+    """One audit row in words for Recent activity, or None to leave it out. Only the row's own action is worded (each
+    entry is a lambda), so a detail shaped for another action (for example `to: true` of a project switch) never breaks
+    the board."""
+    try:
+        d = json.loads(row["detail"] or "{}") if isinstance(row["detail"], str) else (row["detail"] or {})
+    except ValueError:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
     who = ui.display_name({"email": row["email"] or "", "name": row["name"]}) if row["email"] else "Someone"
     n = d.get("number")
     task = ("task T-%s" % n) if n else "a task"
     texts = {
-        "task.create": "%s added %s" % (who, task),
-        "task.claim": "%s's runner took %s" % (who, task),
-        "task.plan.post": "%s's runner posted a plan for %s" % (who, task),
-        "task.report": ("%s's runner finished %s" if d.get("result") == "done" else "%s's runner stopped on %s") % (who, task),
-        "task.plan.approve": "%s approved the plan for %s" % (who, task),
-        "task.plan.changes": "%s asked for changes to %s" % (who, task),
-        "task.plan.reject": "%s rejected %s" % (who, task),
-        "task.close": ("%s marked %s done elsewhere" % (who, task) + (": %s" % d["reason"] if d.get("reason") else "")
+        "task.create": lambda: "%s added %s" % (who, task),
+        "task.claim": lambda: "%s's runner took %s" % (who, task),
+        "task.plan.post": lambda: "%s's runner posted a plan for %s" % (who, task),
+        "task.report": lambda: ("%s's runner finished %s" if d.get("result") == "done" else "%s's runner stopped on %s") % (who, task),
+        "task.plan.approve": lambda: "%s approved the plan for %s" % (who, task),
+        "task.plan.changes": lambda: "%s asked for changes to %s" % (who, task),
+        "task.plan.reject": lambda: "%s rejected %s" % (who, task),
+        "task.close": lambda: ("%s marked %s done elsewhere" % (who, task) + (": %s" % d["reason"] if d.get("reason") else "")
                        if d.get("as") == "done_elsewhere"
                        else "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given")),
-        "task.edit": "%s edited the %s of %s" % (who, " and ".join(f.replace("_", " ") for f in d.get("fields") or ["details"]), task),
-        "task.release":"%s took %s back from its runner" % (who, task),
-        "task.reassign": "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),
-        "task.take": "%s took %s%s" % (who, task, {"unassigned": " from the pool",
+        "task.edit": lambda: "%s edited the %s of %s" % (who, " and ".join(str(f).replace("_", " ") for f in (d.get("fields") if isinstance(d.get("fields"), list) else None) or ["details"]), task),
+        "task.release": lambda: "%s took %s back from its runner" % (who, task),
+        "task.reassign": lambda: "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),
+        "task.take": lambda: "%s took %s%s" % (who, task, {"unassigned": " from the pool",
                                                    "no active runner": " (its person had no active runner)",
-                                                   "claim expired": " (its runner had gone quiet)"}.get(d.get("reason"), "")),
-        "task.done": "%s marked %s done: its pull request was merged" % (who, task),
-        "runner.reassign": "%s gave the runner %s to %s" % (who, ui.runner_label(d.get("label") or ""),
+                                                   "claim expired": " (its runner had gone quiet)"}.get(str(d.get("reason")), "")),
+        "task.done": lambda: "%s marked %s done: its pull request was merged" % (who, task),
+        "runner.reassign": lambda: "%s gave the runner %s to %s" % (who, ui.runner_label(d.get("label") or ""),
                                                            ui.display_name(d.get("to") or "")),
-        "task.attachment.add": "%s added a screenshot to %s" % (who, task),
-        "task.attachment.delete": "%s deleted a screenshot from %s" % (who, task),
-        "member.add": "%s added %s as %s" % (who, ui.display_name(d.get("email") or ""), d.get("role", "member")),
-        "member.remove": "%s removed %s" % (who, ui.display_name(d.get("email") or "")),
-        "member.role": "%s made %s %s" % (who, ui.display_name(d.get("email") or ""), d.get("to", "")),
-        "invite.create": "%s invited %s" % (who, d.get("email") or "someone"),
-        "decision.record": "%s answered a blocker" % who,
-        "project.repo_url": "%s changed the repository URL" % who,
-        "supervisor.deploy.done": "%s deployed %s" % (who, (d.get("sha") or "")[:10] or "the base branch"),
-        "supervisor.deploy.failed": "%s's deploy of %s failed" % (who, (d.get("sha") or "")[:10] or "the base branch"),
-        "supervisor.deploy.rolled_back": "%s rolled back the deploy of %s" % (who, (d.get("sha") or "")[:10]),
-        "project.autonomy": "%s switched the project to %s mode" % (who, d.get("to") or "another"),
-        "task.manual": ("%s marked %s manual: a person decides its plan" if d.get("manual")
+        "task.attachment.add": lambda: "%s added a screenshot to %s" % (who, task),
+        "task.attachment.delete": lambda: "%s deleted a screenshot from %s" % (who, task),
+        "member.add": lambda: "%s added %s as %s" % (who, ui.display_name(d.get("email") or ""), d.get("role", "member")),
+        "member.remove": lambda: "%s removed %s" % (who, ui.display_name(d.get("email") or "")),
+        "member.role": lambda: "%s made %s %s" % (who, ui.display_name(d.get("email") or ""), d.get("to", "")),
+        "invite.create": lambda: "%s invited %s" % (who, d.get("email") or "someone"),
+        "decision.record": lambda: "%s answered a blocker" % who,
+        "project.repo_url": lambda: "%s changed the repository URL" % who,
+        "supervisor.deploy.done": lambda: "%s deployed %s" % (who, (d.get("sha") or "")[:10] or "the base branch"),
+        "supervisor.deploy.failed": lambda: "%s's deploy of %s failed" % (who, (d.get("sha") or "")[:10] or "the base branch"),
+        "supervisor.deploy.rolled_back": lambda: "%s rolled back the deploy of %s" % (who, (d.get("sha") or "")[:10]),
+        "project.autonomy": lambda: "%s switched the project to %s mode" % (who, d.get("to") or "another"),
+        "task.manual": lambda: ("%s marked %s manual: a person decides its plan" if d.get("manual")
                         else "%s let the supervisor decide %s") % (who, task),
-        "runner.pause": "%s paused the runner %s" % (who, ui.runner_label(d.get("label") or "")),
-        "runner.resume": "%s resumed the runner %s" % (who, ui.runner_label(d.get("label") or "")),
-        "runner.stop": "%s stopped the runner %s" % (who, ui.runner_label(d.get("label") or "")),
+        "runner.pause": lambda: "%s paused the runner %s" % (who, ui.runner_label(d.get("label") or "")),
+        "runner.resume": lambda: "%s resumed the runner %s" % (who, ui.runner_label(d.get("label") or "")),
+        "runner.stop": lambda: "%s stopped the runner %s" % (who, ui.runner_label(d.get("label") or "")),
     }
-    text = texts.get(row["action"])
+    make = texts.get(row["action"])
+    text = make() if make else None
     if text and d.get("via") == "api":
         text += " (through the API)"
     link = None

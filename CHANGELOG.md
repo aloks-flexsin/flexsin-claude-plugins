@@ -10,6 +10,10 @@ All notable changes to this project are written here (Keep a Changelog).
   runner branch, and setup adds a `bitbucket-pipelines.yml` test check. Needs a Bitbucket app password, API token or
   access token in the runner's environment. Unverified against Bitbucket itself.
 
+### Fixed
+- Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
+  cost; Recent activity words only each row's own action and skips details it cannot read.
+
 ## [0.29.1] - 2026-11-30
 
 ### Fixed
