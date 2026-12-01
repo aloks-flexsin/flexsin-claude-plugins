@@ -47,6 +47,10 @@ COLUMNS_ADDED = (
     ("project", "client_shows_cost", "INTEGER NOT NULL DEFAULT 0"),
     ("project", "client_links", "INTEGER NOT NULL DEFAULT 0"),
     ("todo", "repeat_days", "VARCHAR(7)"),
+    ("todo", "est_minutes", "INTEGER"),
+    ("todo", "part", "INTEGER"),
+    ("todo", "parts", "INTEGER"),
+    ("todo", "split_of", "INTEGER"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 

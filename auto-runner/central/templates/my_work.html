@@ -21,6 +21,9 @@
   {% for p in projects | sort(attribute="name") %}<a href="{{ url_for('mywork.my_page', project=p.slug) }}"{% if only == p.slug %} aria-current="page"{% endif %}>{{ p.name }}</a>{% endfor %}
 </nav>
 {% endif %}
+{% if todo_today and todo_today.over %}
+<p class="alert todo-over" role="alert"><strong>Today has {{ todo_today.text }} of to-dos planned</strong>, more than 9 h. <a href="{{ url_for('todos.todos_page') }}">Move or split something</a>.</p>
+{% endif %}
 {% if todo_items %}
 {#- My to-dos due today or overdue (central task T-41). -#}
 <section class="block todo-due-block">

@@ -46,6 +46,10 @@ LABEL = re.compile(r"^[\w-]{1,%d}$" % MAX_LABEL, re.UNICODE)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 SORTS = ("priority", "due", "updated")
+DAY_LIMIT = 9 * 60                                  # minutes planned in one day before the day is flagged (T-43)
+MAX_EST = 999 * 60
+MAX_PARTS = 30
+HOURS = re.compile(r"^(?:(\d+(?:\.\d+)?)\s*(?:h(?:rs?)?(?:\s*(\d+)\s*m(?:in)?)?)?|(\d+)\s*m(?:in)?)$", re.I)
 
 
 class TodoError(ValueError):
@@ -165,6 +169,90 @@ def clean_offset(value, default=0):
     return number if -14 * 60 <= number <= 14 * 60 else default
 
 
+def parse_hours(value):
+    """An estimate as typed -> whole minutes, or None when empty: `2`, `1.5`, `2h`, `1h30m`, `90m`, `90 min`.
+    0 to 999 hours."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise TodoError("the estimate is hours, like 1.5, 2h or 1h30m")
+    if isinstance(value, (int, float)):
+        minutes = round(value * 60)
+    else:
+        m = HOURS.match(value.strip().replace(",", "."))
+        if not m:
+            raise TodoError("the estimate is hours, like 1.5, 2h or 1h30m")
+        if m.group(3):
+            minutes = int(m.group(3))
+        else:
+            minutes = round(float(m.group(1)) * 60) + int(m.group(2) or 0)
+    if not 0 <= minutes <= MAX_EST:
+        raise TodoError("the estimate is 0 to 999 hours")
+    return minutes or None
+
+
+def hours_text(minutes):
+    """120 -> "2 h", 90 -> "1 h 30 min", 45 -> "45 min"."""
+    if not minutes:
+        return ""
+    h, m = divmod(int(minutes), 60)
+    if not h:
+        return "%d min" % m
+    return "%d h" % h + (" %d min" % m if m else "")
+
+
+def _shade(row, moment):
+    """The card's colour class (T-43): To do by priority (p1 darkest .. p0 none), Waiting by days waited (w0 under
+    a day, w1 one to three, w2 more), Done by how fast it was done, from added to done (g0 the same day, the
+    brightest green; g1 one to three days; g2 more, the most muted), In progress by status alone."""
+    def days_between(start, end):
+        try:
+            a = datetime.datetime.fromisoformat((start or "").replace("Z", "+00:00"))
+            b = end if isinstance(end, datetime.datetime) else datetime.datetime.fromisoformat((end or "").replace("Z", "+00:00"))
+            return (b - a).total_seconds() / 86400
+        except ValueError:
+            return 0
+    if row["status"] == "todo":
+        return "p%d" % (row["priority"] or 0)
+    if row["status"] == "waiting":
+        days = days_between(row["updated_at"], moment)
+        return "w0" if days < 1 else ("w1" if days <= 3 else "w2")
+    if row["status"] == "done":
+        days = days_between(row["created_at"], row["done_at"] or row["updated_at"])
+        return "g0" if days < 1 else ("g1" if days <= 3 else "g2")
+    return ""
+
+
+def load(rows, moment, offset=0):
+    """Hours planned (T-43) -> {"total", "unscheduled", "days": [{"date", "label", "minutes", "over"}] for today and the
+    next 6 days, "today": that first day}. Open to-dos with an estimate count on their due day; overdue ones, and In
+    progress ones without a due date, count on today; other undated ones are "unscheduled" (in the total only)."""
+    today = local_now(offset, moment).date()
+    days = {today + datetime.timedelta(days=i): 0 for i in range(7)}
+    total = unscheduled = 0
+    for r in rows:
+        if r["status"] not in OPEN or not r.get("est_minutes"):
+            continue
+        total += r["est_minutes"]
+        if r["due_on"]:
+            try:
+                day = max(datetime.date.fromisoformat(r["due_on"]), today)
+            except ValueError:
+                day = today
+        elif r["status"] == "doing":
+            day = today
+        else:
+            unscheduled += r["est_minutes"]
+            continue
+        if day in days:
+            days[day] += r["est_minutes"]
+    out = [{"date": d.isoformat(), "label": "Today" if d == today else "%s %d" % (d.strftime("%a"), d.day),
+            "minutes": m, "text": hours_text(m) or "0 h", "over": m > DAY_LIMIT} for d, m in sorted(days.items())]
+    return {"total": total, "total_text": hours_text(total) or "0 h", "unscheduled": unscheduled,
+            "unscheduled_text": hours_text(unscheduled), "days": out, "today": out[0],
+            "limit_text": hours_text(DAY_LIMIT)}
+
+
 def _shape(row):
     if row is None:
         return None
@@ -175,6 +263,8 @@ def _shape(row):
         labels = []
     row["labels"] = [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
     row["repeat_label"] = repeat_label(row)
+    row["est_text"] = hours_text(row.get("est_minutes"))
+    row["est_input"] = ("%g" % round(row["est_minutes"] / 60, 2)) if row.get("est_minutes") else ""
     return row
 
 
@@ -270,7 +360,7 @@ def resolve_project(db, account, name):
 
 
 def create(db, account, title, moment, notes="", priority=None, labels=(), due_on=None, due_time=None, tz_offset=0,
-           project=None, repeats=None, status="todo", commit=True, repeat_days=None):
+           project=None, repeats=None, status="todo", commit=True, repeat_days=None, est=None):
     """Add a to-do at the top of its column and commit -> its row. `repeat_days` (chosen weekdays) makes it repeat on
     those days; without a due date it is due on the first of them."""
     title = _text(title, MAX_TITLE, "the title", required=True)
@@ -282,6 +372,7 @@ def create(db, account, title, moment, notes="", priority=None, labels=(), due_o
         if not due_on:
             due_on = next_day(repeat_days, local_now(clean_offset(tz_offset), moment).date()).isoformat()
     due_on, due_time = clean_due(due_on, due_time)
+    est_minutes = parse_hours(est)
     if status not in OPEN:
         raise TodoError("a new to-do is to do, in progress or waiting")
     project_id, project_name = resolve_project(db, account, project) if project else (None, None)
@@ -289,10 +380,11 @@ def create(db, account, title, moment, notes="", priority=None, labels=(), due_o
     todo_id, at = secrets.token_hex(16), _at(moment)
     db.execute("UPDATE todo SET pos = pos + 1 WHERE account_id = ? AND status = ?", (account["id"], status))
     db.execute("INSERT INTO todo (id, account_id, number, title, notes, status, priority, pos, due_on, due_time, tz_offset,"
-               " labels, project_name, project_id, repeats, repeat_days, created_at, updated_at)"
-               " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               " labels, project_name, project_id, repeats, repeat_days, est_minutes, created_at, updated_at)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (todo_id, account["id"], number, title, notes, status, priority, due_on, due_time,
-                clean_offset(tz_offset), json.dumps(labels), project_name, project_id, repeats, repeat_days, at, at))
+                clean_offset(tz_offset), json.dumps(labels), project_name, project_id, repeats, repeat_days,
+                est_minutes, at, at))
     if commit:
         db.commit()
     return get(db, account, number)
@@ -304,7 +396,7 @@ def quick_add(db, account, text, moment, tz_offset=None):
     got = todoparse.parse(text, local_now(offset, moment).date())
     return create(db, account, got["title"], moment, priority=got["priority"], labels=got["labels"],
                   due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset, project=got["project"],
-                  repeat_days=got.get("repeat_days"))
+                  repeat_days=got.get("repeat_days"), est=got.get("est"))
 
 
 def update(db, account, number, fields, moment):
@@ -316,6 +408,8 @@ def update(db, account, number, fields, moment):
         sets["title"] = _text(fields["title"], MAX_TITLE, "the title", required=True)
     if "notes" in fields:
         sets["notes"] = _text(fields["notes"], MAX_NOTES, "the notes")
+    if "est" in fields:
+        sets["est_minutes"] = parse_hours(fields["est"])
     if "priority" in fields:
         sets["priority"] = clean_priority(fields["priority"])
     if "labels" in fields:
@@ -368,13 +462,70 @@ def _copy(db, account, row, due, moment):
     schedule; the checklist unticked; no outputs. Links it from `row` (repeat_next) -> its number. The caller commits."""
     nxt = create(db, account, row["title"], moment, notes=row["notes"], priority=row["priority"], labels=row["labels"],
                  due_on=due.isoformat(), due_time=row["due_time"], tz_offset=row["tz_offset"], repeats=row["repeats"],
-                 repeat_days=row.get("repeat_days") if row["repeats"] == SCHEDULE else None, commit=False)
+                 repeat_days=row.get("repeat_days") if row["repeats"] == SCHEDULE else None, commit=False,
+                 est=(row.get("est_minutes") or 0) / 60 or None)
     db.execute("UPDATE todo SET project_id = ?, project_name = ? WHERE id = ?", (row["project_id"], row["project_name"], nxt["id"]))
     for i, check in enumerate(checks(db, row["id"])):
         db.execute("INSERT INTO todo_check (id, todo_id, text, done, pos) VALUES (?, ?, ?, 0, ?)",
                    (secrets.token_hex(16), nxt["id"], check["text"], i))
     db.execute("UPDATE todo SET repeat_next = ? WHERE id = ?", (nxt["number"], row["id"]))
     return nxt["number"]
+
+
+def split(db, account, number, per_day, start, skip_weekends, moment):
+    """Split a long to-do over days (T-43) -> the part numbers in order. `per_day` is hours as typed; `start` a
+    yyyy-mm-dd date (default: its due date, else today). The to-do becomes part 1 (keeps its checklist and outputs);
+    parts 2..N are new to-dos with its fields, each due on the next day (Saturday and Sunday skipped when asked); the
+    last has the remainder. Refused for a done or dropped, repeating or already split to-do, without an estimate, when
+    one day already holds it, or over MAX_PARTS parts."""
+    row = _need(db, account, number)
+    if row["status"] not in OPEN:
+        raise TodoError("only an open to-do can be split")
+    if row["repeats"]:
+        raise TodoError("a repeating to-do cannot be split")
+    if row.get("parts"):
+        raise TodoError("this to-do is already split")
+    est = row.get("est_minutes") or 0
+    if not est:
+        raise TodoError("give the to-do an estimate first")
+    per = parse_hours(per_day)
+    if not per or per > 24 * 60:
+        raise TodoError("hours per day is more than 0 and at most 24")
+    count = -(-est // per)
+    if count < 2:
+        raise TodoError("%s fits in one day of %s" % (hours_text(est), hours_text(per)))
+    if count > MAX_PARTS:
+        raise TodoError("that makes %d parts; the most is %d" % (count, MAX_PARTS))
+    first = (start or "").strip() or row["due_on"] or local_now(row, moment).date().isoformat()
+    try:
+        day = datetime.date.fromisoformat(first)
+    except ValueError:
+        raise TodoError("the start date is yyyy-mm-dd")
+    dates = []
+    while len(dates) < count:
+        if not (skip_weekends and day.weekday() >= 5):
+            dates.append(day)
+        day += datetime.timedelta(days=1)
+    sizes = [per] * (count - 1) + [est - per * (count - 1)]
+    at = _at(moment)
+    db.execute("UPDATE todo SET est_minutes = ?, due_on = ?, part = 1, parts = ?, split_of = ?, updated_at = ? WHERE id = ?",
+               (sizes[0], dates[0].isoformat(), count, row["number"], at, row["id"]))
+    numbers = [row["number"]]
+    for i in range(1, count):
+        part = create(db, account, row["title"], moment, notes=row["notes"], priority=row["priority"],
+                      labels=row["labels"], due_on=dates[i].isoformat(), due_time=row["due_time"],
+                      tz_offset=row["tz_offset"], est=sizes[i] / 60, commit=False)
+        db.execute("UPDATE todo SET project_id = ?, project_name = ?, part = ?, parts = ?, split_of = ? WHERE id = ?",
+                   (row["project_id"], row["project_name"], i + 1, count, row["number"], part["id"]))
+        numbers.append(part["number"])
+    ids = _column(db, account, "todo")                    # the parts in order, after part 1
+    for n in reversed(numbers[1:]):
+        pid = get(db, account, n)["id"]
+        ids.remove(pid)
+        ids.insert(ids.index(row["id"]) + 1 if row["status"] == "todo" else 0, pid)
+    _renumber(db, ids)
+    db.commit()
+    return numbers
 
 
 def run_schedules(db, account, moment):
@@ -485,6 +636,7 @@ def all_of(db, account, moment):
         r.update({"checks": 0, "checked": 0, "files": 0, "links": 0}, **counts.get(r["id"], {}))
         r["due"], r["due_text"] = due_state(r, moment), due_text(r, moment)
         r["archived"] = r["status"] == "dropped" or (r["status"] == "done" and (r["done_at"] or "") < cut)
+        r["shade"] = _shade(r, moment)
         rows.append(r)
     return rows
 
@@ -737,7 +889,8 @@ def todos_page():
     return render_template("todos.html", view=view, columns=board(rows), rows=filtered(rows, args), args=args,
                            labels=labels, project_names=project_names, error=request.args.get("error"),
                            archived=sum(1 for r in rows if r["archived"]), names=NAMES,
-                           any_todos=any(not r["archived"] for r in rows))
+                           any_todos=any(not r["archived"] for r in rows),
+                           load=load(rows, moment, last_offset(db, g.account)))
 
 
 @bp.post("/todos")
@@ -772,14 +925,15 @@ def todo_page(number):
                            repeats=REPEATS, day_names=DAY_NAMES, error=request.args.get("error"), limits=todofiles,
                            used=used_bytes(db, g.account), targets=send_targets(db, g.account),
                            task_slug=project_slug(db, row["project_id"]) if row["task_number"] else None,
-                           visible=projects.visible_to(db, g.account), inline=todofiles.INLINE, size_text=size_text)
+                           visible=projects.visible_to(db, g.account), inline=todofiles.INLINE, size_text=size_text,
+                           hours_text=hours_text, day_limit=DAY_LIMIT, max_parts=MAX_PARTS)
 
 
 @bp.post("/todos/<int:number>")
 @auth.login_required
 def todo_edit(number):
     fields = {k: request.form.get(k, "") for k in ("title", "notes", "priority", "labels", "due_on", "due_time",
-                                                   "project", "repeats", "tz_offset") if k in request.form}
+                                                   "project", "repeats", "tz_offset", "est") if k in request.form}
     if "repeats" in fields:
         fields["repeat_days"] = request.form.getlist("days")
     try:
@@ -787,6 +941,17 @@ def todo_edit(number):
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
     return redirect(url_for("todos.todo_page", number=number))
+
+
+@bp.post("/todos/<int:number>/split")
+@auth.login_required
+def todo_split(number):
+    try:
+        split(get_db(), g.account, number, request.form.get("per_day", "8"), request.form.get("start", ""),
+              request.form.get("skip_weekends") == "1", auth.now())
+    except TodoError as exc:
+        return _fail(exc, url_for("todos.todo_page", number=number))
+    return redirect(url_for("todos.todos_page"))
 
 
 @bp.post("/todos/<int:number>/move")

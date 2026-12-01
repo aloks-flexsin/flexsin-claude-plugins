@@ -50,6 +50,7 @@
         <select id="f-priority" name="priority"><option value="">None</option>
           {% for p in (1, 2, 3, 4) %}<option value="{{ p }}"{% if t.priority == p %} selected{% endif %}>P{{ p }}{% if p == 1 %} (most urgent){% endif %}</option>{% endfor %}
         </select></label>
+      <label for="f-est">Estimate (hours) <input id="f-est" name="est" type="text" inputmode="decimal" maxlength="12" size="7" value="{{ t.est_input }}" placeholder="1.5, 2h, 90m"></label>
       <label for="f-due">Due date <input id="f-due" name="due_on" type="date" value="{{ t.due_on or '' }}"></label>
       <label for="f-time">Time <input id="f-time" name="due_time" type="time" value="{{ t.due_time or '' }}"></label>
       <label for="f-repeats">Repeats
@@ -143,6 +144,27 @@
     <button type="submit" class="btn">Add link</button>
   </form>
 </section>
+
+{% if t.parts %}
+<section class="block" id="split">
+  <div class="block-head"><h2>Split over days</h2></div>
+  <p>Part {{ t.part }} of {{ t.parts }}. The other parts are separate to-dos, one per day{% if t.split_of and t.split_of != t.number %}; part 1 is <a href="{{ url_for('todos.todo_page', number=t.split_of) }}">#{{ t.split_of }}</a>{% endif %}.</p>
+</section>
+{% elif t.status in ('todo', 'doing', 'waiting') and not t.repeats %}
+<section class="block" id="split">
+  <div class="block-head"><h2>Split over days</h2>{% if t.est_minutes and t.est_minutes > day_limit %}<span class="todo-flag">longer than a day</span>{% endif %}</div>
+  {% if t.est_minutes %}
+  <form method="post" action="{{ url_for('todos.todo_split', number=t.number) }}" class="todo-split">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="split-per">Hours per day <input id="split-per" name="per_day" type="text" inputmode="decimal" maxlength="8" size="5" value="8" required></label>
+    <label for="split-start">Starting <input id="split-start" name="start" type="date" value="{{ t.due_on or '' }}"></label>
+    <label class="todo-day"><input type="checkbox" name="skip_weekends" value="1" checked> Skip Sat and Sun</label>
+    <button type="submit" class="btn">Split {{ t.est_text }}</button>
+  </form>
+  <p class="muted todo-hint">Makes one to-do per day (at most {{ max_parts }}), the last with what is left, starting on the date given (else its due date, else today). This one becomes part 1 and keeps its checklist and outputs.</p>
+  {% else %}<p class="muted">Give it an estimate above to split it over days.</p>{% endif %}
+</section>
+{% endif %}
 
 <section class="block" id="send">
   <div class="block-head"><h2>Project work</h2></div>

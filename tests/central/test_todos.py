@@ -527,3 +527,167 @@ def test_opening_any_page_adds_todays(world, conn):
 
 def test_init_db_adds_the_column():
     assert ('todo', 'repeat_days', 'VARCHAR(7)') in db.COLUMNS_ADDED
+
+
+# ---------- T-43: colours, estimated hours, the 9 h day, split over days ----------
+
+@pytest.mark.parametrize('typed, minutes', [('2', 120), ('1.5', 90), ('2h', 120), ('1h30m', 90), ('1h 30m', 90),
+                                            ('90m', 90), ('90 min', 90), ('1,5', 90), ('3hrs', 180), ('', None)])
+def test_hours_as_typed(typed, minutes):
+    assert todos.parse_hours(typed) == minutes
+
+
+@pytest.mark.parametrize('typed', ['x', '2h90', '1000', '-1', 'h'])
+def test_bad_hours_are_refused(typed):
+    with pytest.raises(todos.TodoError):
+        todos.parse_hours(typed)
+
+
+def test_hours_text():
+    assert [todos.hours_text(m) for m in (0, 45, 60, 90, 600)] == ['', '45 min', '1 h', '1 h 30 min', '10 h']
+
+
+def test_quick_add_estimate(world, conn):
+    post(world['clients']['owner'], '/todos', text='Proposal ~1.5h !1', tz_offset='0')
+    t = todos.get(conn, acct(conn, 'owner'), 1)
+    assert t['title'] == 'Proposal' and t['est_minutes'] == 90 and t['est_text'] == '1 h 30 min'
+    assert todoparse.parse('Call ~90m', TODAY)['est'] == '90m' and todoparse.parse('About ~ 2h', TODAY)['est'] is None
+
+
+def test_the_day_load(conn, world):
+    me = acct(conn, 'owner')
+    yesterday, today, friday = '2026-12-01', '2026-12-02', '2026-12-04'
+    make(conn, title='Overdue', due_on=yesterday, est='2')                        # counts today
+    make(conn, title='Today', due_on=today, est='4')
+    d = make(conn, title='Doing, undated', est='3')['number']                    # In progress: counts today
+    todos.set_status(conn, me, d, 'doing', NOW)
+    make(conn, title='Undated', est='5')                                        # not scheduled
+    make(conn, title='Friday', due_on=friday, est='8')
+    make(conn, title='No estimate', due_on=today)
+    done = make(conn, title='Done', due_on=today, est='9')['number']
+    todos.set_status(conn, me, done, 'done', NOW)
+    got = todos.load(todos.all_of(conn, me, NOW), NOW)
+    assert got['today']['minutes'] == 9 * 60 and not got['today']['over']        # exactly 9 h is fine
+    assert got['total'] == 22 * 60 and got['unscheduled'] == 5 * 60
+    assert [x['minutes'] for x in got['days']][:3] == [540, 0, 480] and got['days'][2]['label'] == 'Fri 4'
+    make(conn, title='Half more', due_on=today, est='0.5')
+    over = todos.load(todos.all_of(conn, me, NOW), NOW)['today']
+    assert over['minutes'] == 570 and over['over']
+
+
+def test_the_board_flags_an_over_full_today_and_my_work_too(world, conn):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    make(conn, title='Big', due_on=now.date().isoformat(), est='10', moment=now)
+    c = world['clients']['owner']
+    assert 'over 9 h' in c.get('/todos').get_data(as_text=True)
+    assert 'more than 9 h' in c.get('/my').get_data(as_text=True)
+
+
+def test_cards_carry_status_and_shade_classes(world, conn):
+    me = acct(conn, 'owner')
+    for p in (1, 2, 3, 4, None):
+        make(conn, title='P%s' % p, priority=p)
+    doing = make(conn, title='Doing')['number']
+    todos.set_status(conn, me, doing, 'doing', NOW)
+    waits = {}
+    for age in (0, 2, 5):
+        n = make(conn, title='Wait %d' % age)['number']
+        todos.set_status(conn, me, n, 'waiting', NOW - datetime.timedelta(days=age, hours=1))
+        waits[age] = n
+    done = make(conn, title='Finished')['number']
+    todos.set_status(conn, me, done, 'done', NOW)
+    shades = {r['title']: r['shade'] for r in todos.all_of(conn, me, NOW + datetime.timedelta(hours=1))}
+    assert [shades['P%s' % p] for p in (1, 2, 3, 4, None)] == ['p1', 'p2', 'p3', 'p4', 'p0']
+    assert [shades['Wait %d' % a] for a in (0, 2, 5)] == ['w0', 'w1', 'w2']
+    page = world['clients']['owner'].get('/todos').get_data(as_text=True)
+    assert 'todo-card s-todo p1' in page and 'todo-card s-doing' in page and 'todo-card s-done' in page
+    assert 'todo-card s-waiting w' in page and 'todo-col col-waiting' in page
+    css = open('auto-runner/central/static/style.css', encoding='utf-8').read()
+    for name in ('--td-p1', '--td-doing', '--td-w2', '--td-done'):
+        assert css.count(name + ':') == 2                                         # light and dark
+
+
+def test_split_over_working_days(conn, world):
+    me = acct(conn, 'owner')
+    n = make(conn, title='Proposal', est='16', priority=1, due_on='2026-12-04')['number']   # a Friday
+    todos.add_check(conn, me, n, 'Outline', NOW)
+    todos.add_file(conn, me, n, 'brief.pdf', b'%PDF-1.7', NOW)
+    parts = todos.split(conn, me, n, '8', '', True, NOW)
+    rows = [todos.get(conn, me, p) for p in parts]
+    assert [(r['due_on'], r['est_minutes'], r['part'], r['parts'], r['split_of']) for r in rows] == [
+        ('2026-12-04', 480, 1, 2, n), ('2026-12-07', 480, 2, 2, n)]
+    assert rows[1]['priority'] == 1 and rows[1]['title'] == 'Proposal'
+    assert len(todos.checks(conn, rows[0]['id'])) == 1 and todos.checks(conn, rows[1]['id']) == []
+    assert len(todos.files_of(conn, rows[0]['id'])) == 1 and todos.files_of(conn, rows[1]['id']) == []
+    assert numbers(conn, 'owner', 'todo')[:2] == parts
+
+
+def test_split_remainder_and_calendar_days(conn, world):
+    me = acct(conn, 'owner')
+    n = make(conn, title='Report', est='20')['number']
+    parts = todos.split(conn, me, n, '8h', '2026-12-05', False, NOW)                     # a Saturday, not skipped
+    rows = [todos.get(conn, me, p) for p in parts]
+    assert [r['est_minutes'] for r in rows] == [480, 480, 240]
+    assert [r['due_on'] for r in rows] == ['2026-12-05', '2026-12-06', '2026-12-07']
+
+
+@pytest.mark.parametrize('setup, per_day', [
+    ('done', '8'), ('repeating', '8'), ('split', '8'), ('no estimate', '8'), ('too many', '0.25'), ('one day', '8'),
+    ('bad per day', '0'),
+])
+def test_split_is_refused(conn, world, setup, per_day):
+    me = acct(conn, 'owner')
+    kw = {'est': '16'}
+    if setup == 'no estimate':
+        kw = {}
+    if setup == 'one day':
+        kw = {'est': '6'}
+    if setup == 'repeating':
+        kw['repeat_days'] = '1111100'
+    n = make(conn, title='X', **kw)['number']
+    if setup == 'done':
+        todos.set_status(conn, me, n, 'done', NOW)
+    if setup == 'split':
+        todos.split(conn, me, n, '8', '', True, NOW)
+    with pytest.raises(todos.TodoError):
+        todos.split(conn, me, n, per_day, '', True, NOW)
+
+
+def test_split_page_and_privacy(world, conn):
+    n = make(conn, title='Long one', est='16')['number']
+    c = world['clients']['owner']
+    page = c.get('/todos/%d' % n).get_data(as_text=True)
+    assert 'Split 16 h' in page and 'longer than a day' in page
+    assert post(world['clients']['manager'], '/todos/%d/split' % n, per_day='8').status_code == 404
+    assert post(c, '/todos/%d/split' % n, per_day='8', start='2026-12-07', skip_weekends='1').status_code == 302
+    assert todos.get(conn, acct(conn, 'owner'), n)['parts'] == 2
+    assert 'Part 1/2' in c.get('/todos').get_data(as_text=True)
+    assert 'error=' in post(c, '/todos/%d/split' % n, per_day='8').headers['Location']
+
+
+def test_estimate_on_the_edit_form(world, conn):
+    n = make(conn)['number']
+    c = world['clients']['owner']
+    post(c, '/todos/%d' % n, title='Thing', est='2h30m')
+    assert todos.get(conn, acct(conn, 'owner'), n)['est_minutes'] == 150
+    assert 'value="2.5"' in c.get('/todos/%d' % n).get_data(as_text=True)
+    assert 'error=' in post(c, '/todos/%d' % n, title='Thing', est='lots').headers['Location']
+
+
+def test_init_db_adds_the_hours_columns():
+    for column in ('est_minutes', 'part', 'parts', 'split_of'):
+        assert ('todo', column, 'INTEGER') in db.COLUMNS_ADDED
+
+
+def test_done_cards_are_greener_the_faster_they_were_done(conn, world):
+    me = acct(conn, 'owner')
+    for title, took in (('Same day', datetime.timedelta(hours=3)), ('Two days', datetime.timedelta(days=2)),
+                        ('A week', datetime.timedelta(days=7))):
+        n = make(conn, title=title, moment=NOW)['number']
+        todos.set_status(conn, me, n, 'done', NOW + took)
+    shades = {r['title']: r['shade'] for r in todos.all_of(conn, me, NOW + datetime.timedelta(days=8))}
+    assert (shades['Same day'], shades['Two days'], shades['A week']) == ('g0', 'g1', 'g2')
+    css = open('auto-runner/central/static/style.css', encoding='utf-8').read()
+    for name in ('--td-g0', '--td-g1', '--td-g2'):
+        assert css.count(name + ':') == 2                                         # light and dark
+    assert 'grayscale' not in css

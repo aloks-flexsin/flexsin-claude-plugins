@@ -19,7 +19,7 @@
          placeholder="Add a to-do: Demo to CEO fri 3pm !1 #sales @CBPP">
   <button type="submit" class="btn primary">Add</button>
 </form>
-<p class="muted todo-hint"><code>!1</code>–<code>!4</code> priority · <code>#label</code> · <code>@project</code> · today, tomorrow, fri, next week, 12/03, 2026-12-31 · 3pm, 15:00 · <code>every day</code>, <code>every weekday</code>, <code>every mon wed fri</code></p>
+<p class="muted todo-hint"><code>!1</code>–<code>!4</code> priority · <code>#label</code> · <code>@project</code> · today, tomorrow, fri, next week, 12/03, 2026-12-31 · 3pm, 15:00 · <code>~2h</code> estimate · <code>every day</code>, <code>every weekday</code>, <code>every mon wed fri</code></p>
 
 <div class="toolbar">
   <nav class="view-toggle" aria-label="To-do view">
@@ -57,6 +57,18 @@
   {% endif %}
 </div>
 
+{% if any_todos and load %}
+{#- Hours planned (T-43): open to-dos with an estimate, on their due day; a day over the limit is flagged. -#}
+<section class="todo-load{% if load.today.over %} over{% endif %}" aria-label="Hours planned">
+  <div class="todo-load-head">
+    <strong>Today {{ load.today.text }}</strong>{% if load.today.over %} <span class="todo-flag" role="alert">over {{ load.limit_text }}: move or split something</span>{% endif %}
+    <span class="muted">· open {{ load.total_text }}{% if load.unscheduled %} ({{ load.unscheduled_text }} without a date){% endif %}</span>
+  </div>
+  <ol class="todo-days-load">
+    {% for d in load.days %}<li class="{% if d.over %}over{% elif d.minutes %}some{% endif %}" title="{{ d.date }}"><span>{{ d.label }}</span><b>{{ d.text }}</b></li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
 {% if not any_todos %}
 {{ ui.empty("No to-dos yet. Type one in the box above: a meeting, a demo, some research, anything outside your projects.") }}
 {% elif view == 'board' %}
@@ -65,7 +77,7 @@
 <div class="board-wrap">
 <div class="board todo-board" data-todo-board data-csrf-token="{{ csrf_token() }}">
   {% for c in columns %}
-  <section class="board-col" aria-labelledby="col-{{ c.key }}" data-col="{{ c.key }}">
+  <section class="board-col todo-col col-{{ c.key }}" aria-labelledby="col-{{ c.key }}" data-col="{{ c.key }}">
     <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.rows | length }}</span></span></h2>
     <div class="todo-drop" data-drop="{{ c.key }}">
     {% for t in c.rows %}{{ td.card(t, request) }}{% endfor %}

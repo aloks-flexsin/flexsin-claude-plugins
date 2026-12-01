@@ -11,6 +11,7 @@ Tokens (each a whole word, anywhere in the line; the rest is the title):
 - A date: `today`, `tomorrow` (`tmrw`), a weekday (`mon` ... `sunday`: the next one, today when it is today),
   `next week` (next Monday), `dd/mm`, `dd/mm/yyyy` or `yyyy-mm-dd` (a dd/mm already past this year means next year).
 - A time: `3pm`, `3:30pm`, `15:00`, optionally after `at`.
+- An estimate (central task T-43): `~2h`, `~1.5h`, `~90m`, `~1h30m` -> `est` (the text after `~`).
 - A schedule (central task T-42): `every day`, `every weekday`, `every weekend`, `every mon wed fri` or
   `every mon,wed,fri` -> `repeat_days` (seven 0/1 characters, Monday first). `every` with no day after it is text.
 `today` is the person's local date; nothing here reads a clock.
@@ -30,6 +31,7 @@ ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 TIME12 = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$", re.I)
 TIME24 = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 MAX_LABELS = 10
+ESTIMATE = re.compile(r"^~(\d+(?:\.\d+)?h(?:\d+m)?|\d+(?:\.\d+)?|\d+m)$", re.I)
 EVERY = {"day": "1111111", "days": "1111111", "weekday": "1111100", "weekdays": "1111100", "weekend": "0000011",
          "weekends": "0000011"}
 
@@ -102,7 +104,7 @@ def parse(text, today):
     token. When nothing but tokens was typed, the title is the whole line as typed."""
     words = (text or "").split()
     out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None,
-           "repeat_days": None}
+           "repeat_days": None, "est": None}
     keep = []
     i = 0
     while i < len(words):
@@ -111,6 +113,10 @@ def parse(text, today):
         if low == "every" and out["repeat_days"] is None and _every(words, i)[0]:
             out["repeat_days"], used = _every(words, i)
             i += used
+            continue
+        if ESTIMATE.match(word) and out["est"] is None:
+            out["est"] = word[1:]
+            i += 1
             continue
         if PRIORITY.match(word) and out["priority"] is None:
             out["priority"] = int(word[1])
