@@ -86,6 +86,14 @@ def test_lists_equal_the_plugins():
     assert 'friction' in ingest.TYPES and 'friction' not in ingest.RUN_TYPES
 
 
+@pytest.mark.parametrize('item,scope,ok', [(None, 'final', True), ('C7', 'final', False), (None, 'item', False),
+                                           ('C7', 'item', True), ('C7', 'full', True)])
+def test_final_suite_tests_event_has_no_item_on_both_sides(item, scope, ok):
+    e = event(type='tests', item=item, evidence_class='independent_test',
+              detail={'result': 'pass', 'exit': 0, 'scope': scope})
+    assert (ingest.validate(e) == []) is ok and (autoevents.validate(e) == []) is ok
+
+
 # --- friction (decision record 0011) ---
 
 def friction(item='C7', **detail):

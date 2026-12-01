@@ -103,6 +103,9 @@ def validate(event):
     elif event["type"] in OPTIONAL_ITEM_TYPES:
         if event["item"] is not None and (not isinstance(event["item"], str) or not event["item"]):
             errors.append("item: must be null or a non-empty item ID")
+    elif event["type"] == "tests" and isinstance(event["detail"], dict) and event["detail"].get("scope") == "final":
+        if event["item"] is not None:
+            errors.append("item: must be null for the final suite run")
     elif not isinstance(event["item"], str) or not event["item"]:
         errors.append("item: required for item events")
     if event["type"] == "friction" and isinstance(event["detail"], dict):

@@ -1056,8 +1056,8 @@ def test_item_run_gets_the_named_test_file_and_scope_item(project):
     item_project(project, item_test_command=ITEM_CMD)
     commands = []
     ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands))
-    assert commands == ['runitem tests/test_a.py', GREEN]
-    assert scopes(project) == ['item', 'full']          # A2 names no existing test file: the full command, scope full
+    assert commands == ['runitem tests/test_a.py', GREEN, GREEN]
+    assert scopes(project) == ['item', 'full', 'final']   # A2 names no existing test file: scope full; then the final run
     assert all(ar.autoevents.validate(e) == [] for e in events(project))
 
 
@@ -1094,3 +1094,66 @@ def test_red_item_run_fix_note_names_the_item_command(project):
     assert commands[0] == 'runitem tests/test_a.py'
     note = next(a for a in calls[1] if 'own test run (' in a)
     assert 'own test run (runitem tests/test_a.py)' in note and f'({GREEN})' not in note
+
+
+def recording_publish(monkeypatch, calls):
+    def fake(*a, draft=False, **kw):
+        calls.append(draft)
+        return None
+    monkeypatch.setattr(ar, 'publish', fake)
+
+
+def test_green_final_suite_after_item_gates_publishes_once(project, monkeypatch):
+    item_project(project, item_test_command=ITEM_CMD)
+    commands, drafts = [], []
+    recording_publish(monkeypatch, drafts)
+    assert ar.run(project, max_iterations=3, claude=fake_agent(), tests=recording_tests(commands)) == 0
+    assert commands == ['runitem tests/test_a.py', GREEN, GREEN]
+    assert scopes(project) == ['item', 'full', 'final']
+    final = [e for e in events(project) if e['type'] == 'tests'][-1]
+    assert final['item'] is None and final['detail']['result'] == 'pass'
+    assert all(ar.autoevents.validate(e) == [] for e in events(project))
+    assert drafts == [False]
+
+
+def test_red_final_suite_stops_with_suite_red_and_a_draft(project, monkeypatch, capsys):
+    item_project(project, item_test_command=ITEM_CMD)
+    commands, drafts = [], []
+    recording_publish(monkeypatch, drafts)
+    code = ar.run(project, max_iterations=3, claude=fake_agent(), tests=recording_tests(commands, 0, 0, 1))
+    assert code == 1
+    assert scopes(project) == ['item', 'full', 'final']
+    end = [e for e in events(project) if e['type'] == 'run_end'][-1]
+    assert end['detail']['reason'] == 'suite_red'
+    assert drafts == [True]
+    out = capsys.readouterr().out
+    assert 'full suite is RED before the push' in out and GREEN in out
+
+
+def test_no_final_suite_when_every_item_ran_the_full_suite(project, monkeypatch):
+    item_project(project, item_test_command='')
+    commands, drafts = [], []
+    recording_publish(monkeypatch, drafts)
+    assert ar.run(project, max_iterations=3, claude=fake_agent(), tests=recording_tests(commands)) == 0
+    assert commands == [GREEN, GREEN]
+    assert scopes(project) == ['full', 'full']
+    assert drafts == [False]
+
+
+def test_ui_knows_suite_red():
+    pytest.importorskip('flask')
+    root = str(Path(ar.__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from central import ui
+    assert ui.REASONS['suite_red'] == 'stopped: the full suite was red before the push'
+    assert ui.NEXT_STEP['suite_red'] == 'Read the run log and fix the failing tests.'
+
+
+def test_prompt_names_the_final_suite_with_per_item_tests():
+    base = {'test_command': 'python -m pytest -q', 'check_only': False, 'queue_file': '.auto/queue.md', 'rules_files': []}
+    text = ar.build_prompt(base, '.auto/queue.md')
+    assert "runs the item's own tests" in text and 'before the branch is pushed' in text
+    text = ar.build_prompt({**base, 'item_test_command': 'off'}, '.auto/queue.md')
+    assert 'runs the whole suite, python -m pytest -q, itself, and a red suite reopens the item' in text
+    assert 'before the branch is pushed' not in text
