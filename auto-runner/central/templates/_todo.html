@@ -14,7 +14,7 @@
   {%- for l in t.labels %} <span class="todo-label">#{{ l }}</span>{% endfor %}
   {%- if t.project_name %} <span class="todo-project">@{{ t.project_name }}</span>{% endif %}
   {%- if t.task_number %} <span class="muted">→ T-{{ t.task_number }}</span>{% endif %}
-  {%- if t.repeats %} <span class="muted" title="Repeats {{ t.repeats }}">↻ {{ t.repeats }}</span>{% endif %}
+  {%- if t.repeats %} <span class="muted todo-repeat" title="{{ 'Added on these days, done or not' if t.repeats == 'days' else 'The next one is added when this one is done' }}">↻ {{ t.repeat_label or t.repeats }}</span>{% endif %}
   {%- if t.checks %} <span class="muted" title="Checklist">☑ {{ t.checked }}/{{ t.checks }}</span>{% endif %}
   {%- if t.files or t.links %} <span class="muted" title="Outputs">📎 {{ t.files + t.links }}</span>{% endif %}
 </div>

@@ -718,6 +718,15 @@ today or overdue.
 - **Repeating** to-dos (daily, weekly, monthly): when one is done, the next is added once (`repeat_next`), due one
   period after its due date (or after today when it had none; a monthly one due on the 31st lands on the month's last
   day), with the same title, notes, labels, priority and project, the checklist unticked and no outputs.
+- **On chosen days, done or not** (central task T-42): `repeats` `days` with `repeat_days` (seven 0/1 characters,
+  Monday first). Set it on the to-do page (Mon to Sun boxes, with Every day and Weekdays shortcuts) or in quick add:
+  `every day`, `every weekday`, `every weekend`, `every mon wed fri` or `every mon,wed,fri`. Without a due date it is
+  due on the first chosen day. On each chosen day the latest to-do of the schedule is brought to today
+  (`todos.run_schedules`): a done or dropped one gets a new copy due today (same fields and time, checklist unticked,
+  no outputs, linked by `repeat_next`); an open one is moved to today, never copied twice. Central has no scheduler,
+  so this runs when the person opens any page (the sidebar count), `/todos` or My work, by the to-do's own time-zone
+  offset; days nobody opened central are not back-filled. Repeats Never, or deleting the latest one, stops it. Cards
+  show "↻ every day", "↻ weekdays" or "↻ Mon Wed Fri". `todo.repeat_days` is added by `init-db`.
 - **Outputs** (`todofiles.py`): files and links on the to-do page.
   - The type comes from the first bytes, never the name. Kept: PNG, JPEG, WebP, PDF, ZIP, Office Open XML
     (.docx .xlsx .pptx), OpenDocument (.odt .ods .odp), old Office (.doc .xls .ppt .msg), RTF and UTF-8 text

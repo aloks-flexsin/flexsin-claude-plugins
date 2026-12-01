@@ -402,3 +402,128 @@ def test_due_uses_the_todos_own_offset():
     row = {'due_on': '2026-12-03', 'due_time': None, 'tz_offset': 330, 'status': 'todo'}
     assert todos.due_text(row, late) == 'Today' and todos.due_state(row, late) == 'today'
     assert todos.due_state(dict(row, tz_offset=0), late) == 'week'
+
+
+# ---------- T-42: repeat on chosen days, done or not ----------
+
+MON = datetime.datetime(2026, 11, 30, 8, 0, tzinfo=datetime.timezone.utc)
+
+
+def day(n, hour=8):
+    """Monday 30 Nov 2026 plus n days."""
+    return MON + datetime.timedelta(days=n, hours=hour - 8)
+
+
+def chain(conn, title):
+    return conn.query("SELECT number, status, due_on, repeat_next FROM todo WHERE title = ? ORDER BY number", (title,))
+
+
+def test_a_weekday_schedule_comes_back_the_next_day_after_it_was_done(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Standup', day(0), due_time='10:00', repeat_days='1111100')['number']
+    assert todos.get(conn, me, n)['due_on'] == '2026-11-30' and todos.get(conn, me, n)['repeat_label'] == 'weekdays'
+    todos.set_status(conn, me, n, 'done', day(0))
+    assert todos.run_schedules(conn, me, day(0)) == 0                     # done today: nothing more today
+    assert todos.run_schedules(conn, me, day(1)) == 1                     # Tuesday
+    assert todos.run_schedules(conn, me, day(1)) == 0                     # once a day
+    rows = chain(conn, 'Standup')
+    assert [r['due_on'] for r in rows] == ['2026-11-30', '2026-12-01'] and rows[1]['status'] == 'todo'
+    assert todos.get(conn, me, rows[1]['number'])['due_time'] == '10:00'
+
+
+def test_not_on_days_left_out_and_no_back_fill(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Report', day(0), repeat_days='1111100')['number']
+    todos.set_status(conn, me, n, 'done', day(0))
+    assert todos.run_schedules(conn, me, day(5)) == 0                     # Saturday
+    assert todos.run_schedules(conn, me, day(7)) == 1                     # next Monday: one, not five
+    assert [r['due_on'] for r in chain(conn, 'Report')] == ['2026-11-30', '2026-12-07']
+
+
+def test_an_open_one_moves_to_today_instead_of_a_copy(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Inbox zero', day(0), repeat_days='1111111')['number']
+    todos.run_schedules(conn, me, day(2))
+    rows = chain(conn, 'Inbox zero')
+    assert len(rows) == 1 and rows[0]['due_on'] == '2026-12-02' and rows[0]['number'] == n
+
+
+def test_a_dropped_one_continues_and_never_stops_it(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Gym', day(0), repeat_days='1010100')['number']   # Mon Wed Fri
+    assert todos.get(conn, me, n)['repeat_label'] == 'Mon Wed Fri'
+    todos.set_status(conn, me, n, 'dropped', day(0), reason='sick')
+    todos.run_schedules(conn, me, day(2))
+    nxt = chain(conn, 'Gym')[-1]
+    assert nxt['due_on'] == '2026-12-02' and nxt['status'] == 'todo'
+    todos.update(conn, me, nxt['number'], {'repeats': ''}, day(2))
+    todos.set_status(conn, me, nxt['number'], 'done', day(2))
+    assert todos.run_schedules(conn, me, day(4)) == 0 and len(chain(conn, 'Gym')) == 2
+
+
+def test_the_todos_own_offset_decides_the_day(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Plan', day(0), repeat_days='0100000', tz_offset=330)['number']   # Tuesdays, India
+    assert todos.get(conn, me, n)['due_on'] == '2026-12-01'
+    todos.set_status(conn, me, n, 'done', day(1))
+    monday_night = datetime.datetime(2026, 12, 7, 19, 0, tzinfo=datetime.timezone.utc)          # Tue 00:30 in India
+    assert todos.run_schedules(conn, me, monday_night) == 1
+    assert chain(conn, 'Plan')[-1]['due_on'] == '2026-12-08'
+
+
+@pytest.mark.parametrize('days', ['0000000', '11111', 'abcdefg', ['funday'], []])
+def test_bad_chosen_days_are_refused(conn, world, days):
+    with pytest.raises(todos.TodoError):
+        todos.create(conn, acct(conn, 'owner'), 'x', NOW, repeat_days=days)
+
+
+def test_after_done_repeats_still_work_alongside(conn, world):
+    me = acct(conn, 'owner')
+    n = todos.create(conn, me, 'Invoice', NOW, due_on='2026-12-01', repeats='monthly')['number']
+    todos.set_status(conn, me, n, 'done', NOW)
+    assert todos.get(conn, me, todos.get(conn, me, n)['repeat_next'])['due_on'] == '2027-01-01'
+    assert todos.run_schedules(conn, me, NOW + datetime.timedelta(days=3)) == 0
+
+
+@pytest.mark.parametrize('text, mask', [
+    ('Standup every weekday 10am', '1111100'), ('Read every day', '1111111'), ('Chores every weekend', '0000011'),
+    ('Gym every mon wed fri', '1010100'), ('Gym every mon,wed,fri 7am', '1010100'), ('Call every one', None),
+    ('every', None),
+])
+def test_quick_add_schedules(text, mask):
+    got = todoparse.parse(text, TODAY)
+    assert got['repeat_days'] == mask
+    if mask:
+        assert 'every' not in got['title'] and got['due_on'] is None                  # the first chosen day decides
+
+
+def test_quick_add_page_and_the_edit_form(world, conn):
+    c = world['clients']['owner']
+    post(c, '/todos', text='Gym every mon,wed,fri 7am', tz_offset='0')
+    me = acct(conn, 'owner')
+    t = todos.get(conn, me, 1)
+    assert t['repeats'] == 'days' and t['repeat_days'] == '1010100' and t['due_time'] == '07:00'
+    assert t['due_on'] >= datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    assert '↻ Mon Wed Fri' in c.get('/todos').get_data(as_text=True)
+    c.post('/todos/1', data={'csrf_token': re.search(r'name="csrf_token" value="([^"]+)"', c.get('/todos/1').get_data(as_text=True)).group(1),
+                            'title': 'Gym', 'repeats': 'days', 'days': ['1', '3']})
+    assert todos.get(conn, me, 1)['repeat_days'] == '0101000'
+    page = c.get('/todos/1').get_data(as_text=True)
+    assert re.search(r'name="days" value="1" checked', page) and re.search(r'name="days" value="0">', page)
+    resp = post(c, '/todos/1', title='Gym', repeats='days')                              # no day ticked
+    assert 'error=' in resp.headers['Location'] and todos.get(conn, me, 1)['repeat_days'] == '0101000'
+    post(c, '/todos/1', title='Gym', repeats='')
+    assert todos.get(conn, me, 1)['repeats'] is None and todos.get(conn, me, 1)['repeat_days'] is None
+
+
+def test_opening_any_page_adds_todays(world, conn):
+    me = acct(conn, 'owner')
+    yesterday = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    n = todos.create(conn, me, 'Daily log', yesterday, repeat_days='1111111')['number']
+    todos.set_status(conn, me, n, 'done', yesterday)
+    world['clients']['owner'].get('/projects/alpha/settings/members')
+    assert len(chain(conn, 'Daily log')) == 2
+
+
+def test_init_db_adds_the_column():
+    assert ('todo', 'repeat_days', 'VARCHAR(7)') in db.COLUMNS_ADDED

@@ -11,6 +11,8 @@ Tokens (each a whole word, anywhere in the line; the rest is the title):
 - A date: `today`, `tomorrow` (`tmrw`), a weekday (`mon` ... `sunday`: the next one, today when it is today),
   `next week` (next Monday), `dd/mm`, `dd/mm/yyyy` or `yyyy-mm-dd` (a dd/mm already past this year means next year).
 - A time: `3pm`, `3:30pm`, `15:00`, optionally after `at`.
+- A schedule (central task T-42): `every day`, `every weekday`, `every weekend`, `every mon wed fri` or
+  `every mon,wed,fri` -> `repeat_days` (seven 0/1 characters, Monday first). `every` with no day after it is text.
 `today` is the person's local date; nothing here reads a clock.
 """
 import datetime
@@ -28,6 +30,27 @@ ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 TIME12 = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$", re.I)
 TIME24 = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 MAX_LABELS = 10
+EVERY = {"day": "1111111", "days": "1111111", "weekday": "1111100", "weekdays": "1111100", "weekend": "0000011",
+         "weekends": "0000011"}
+
+
+def _every(words, i):
+    """The schedule after `every` at words[i] -> (mask, how many words it used) or (None, 0)."""
+    if i + 1 >= len(words):
+        return None, 0
+    nxt = words[i + 1].lower()
+    if nxt in EVERY:
+        return EVERY[nxt], 2
+    days, used = set(), 1
+    for word in words[i + 1:]:
+        parts = [p for p in word.lower().split(",") if p]
+        if not parts or any(p not in WEEKDAYS for p in parts):
+            break
+        days.update(WEEKDAYS[p] for p in parts)
+        used += 1
+    if not days:
+        return None, 0
+    return "".join("1" if d in days else "0" for d in range(7)), used
 
 
 def _date(word, today):
@@ -78,12 +101,17 @@ def parse(text, today):
     """-> {"title", "priority", "labels", "project", "due_on", "due_time"}; the title keeps every word that is not a
     token. When nothing but tokens was typed, the title is the whole line as typed."""
     words = (text or "").split()
-    out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None}
+    out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None,
+           "repeat_days": None}
     keep = []
     i = 0
     while i < len(words):
         word, low = words[i], words[i].lower()
         nxt = words[i + 1].lower() if i + 1 < len(words) else ""
+        if low == "every" and out["repeat_days"] is None and _every(words, i)[0]:
+            out["repeat_days"], used = _every(words, i)
+            i += used
+            continue
         if PRIORITY.match(word) and out["priority"] is None:
             out["priority"] = int(word[1])
         elif LABEL.match(word):
@@ -105,7 +133,7 @@ def parse(text, today):
         else:
             keep.append(word)
         i += 1
-    if out["due_time"] and not out["due_on"]:
-        out["due_on"] = today.isoformat()
+    if out["due_time"] and not out["due_on"] and not out["repeat_days"]:
+        out["due_on"] = today.isoformat()          # with a schedule the caller picks its first chosen day
     out["title"] = " ".join(keep) or " ".join(words)
     return out

@@ -53,10 +53,21 @@
       <label for="f-due">Due date <input id="f-due" name="due_on" type="date" value="{{ t.due_on or '' }}"></label>
       <label for="f-time">Time <input id="f-time" name="due_time" type="time" value="{{ t.due_time or '' }}"></label>
       <label for="f-repeats">Repeats
-        <select id="f-repeats" name="repeats"><option value="">Never</option>
-          {% for r in repeats %}<option value="{{ r }}"{% if t.repeats == r %} selected{% endif %}>{{ r | capitalize }}</option>{% endfor %}
+        <select id="f-repeats" name="repeats" data-repeats>
+          <option value="">Never</option>
+          <option value="days"{% if t.repeats == 'days' %} selected{% endif %}>On chosen days, done or not</option>
+          {% for r, label in (("daily", "A day after it is done"), ("weekly", "A week after it is done"), ("monthly", "A month after it is done")) %}<option value="{{ r }}"{% if t.repeats == r %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select></label>
     </div>
+    <fieldset class="todo-days" data-repeat-days>
+      <legend>Chosen days <span class="muted">(with "On chosen days": a new one is in To do on each of these days)</span></legend>
+      {% set mask = t.repeat_days or "0000000" %}
+      {% for d in day_names %}<label class="todo-day"><input type="checkbox" name="days" value="{{ loop.index0 }}"{% if mask[loop.index0] == '1' %} checked{% endif %}> {{ d }}</label>{% endfor %}
+      <span class="todo-day-quick">
+        <button type="button" class="link-button" data-days="1111111">Every day</button> ·
+        <button type="button" class="link-button" data-days="1111100">Weekdays</button>
+      </span>
+    </fieldset>
     <label for="f-labels">Labels (comma or space separated)</label>
     <input id="f-labels" name="labels" type="text" maxlength="400" value="{{ t.labels | join(', ') }}" placeholder="sales, demo">
     <label for="f-project">Project (a central project or any name)</label>

@@ -181,6 +181,7 @@ def _todo_due(db, account):
     every other page keeps working."""
     from . import db as _db, todos
     try:
+        todos.run_schedules(db, account, auth.now())     # today's scheduled to-dos (T-42)
         return todos.due_count(db, account, auth.now())
     except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
         if not _db.schema_missing(exc):
