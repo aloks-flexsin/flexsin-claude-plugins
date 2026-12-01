@@ -1,0 +1,404 @@
+"""Central service: My to-dos (central task T-41). Private per person; board, list, filters and moves; lifecycle and
+repeats; quick add; checklist; output files and links; sending a to-do to a project; due items on My work."""
+import datetime
+import io
+import json
+import re
+
+import pytest
+
+from central import accounts, db, todofiles, todoparse, todos
+
+from .test_access import new_client, post, signed_in
+from .test_repo_url import PW, conn, world  # noqa: F401  (fixtures)
+
+NOW = datetime.datetime(2026, 12, 2, 10, 0, tzinfo=datetime.timezone.utc)      # a Wednesday
+TODAY = NOW.date()
+
+
+def acct(conn, who):
+    return accounts.find_by_email(conn, '%s@example.com' % who)
+
+
+def make(conn, who='owner', title='Thing', **kw):
+    return todos.create(conn, acct(conn, who), title, kw.pop('moment', NOW), **kw)
+
+
+def numbers(conn, who, status):
+    return [r['number'] for r in conn.query("SELECT number FROM todo WHERE account_id = ? AND status = ? ORDER BY pos",
+                                            (acct(conn, who)['id'], status))]
+
+
+# ---------- D1: the store ----------
+
+def test_create_list_and_move_keep_positions(conn, world):
+    a, b, c = (make(conn, title=t)['number'] for t in ('A', 'B', 'C'))
+    assert numbers(conn, 'owner', 'todo') == [c, b, a]                      # new ones on top
+    me = acct(conn, 'owner')
+    todos.set_status(conn, me, a, 'todo', NOW, position=0)
+    assert numbers(conn, 'owner', 'todo') == [a, c, b]
+    todos.set_status(conn, me, c, 'doing', NOW, position=0)
+    todos.set_status(conn, me, b, 'doing', NOW, position=1)
+    assert numbers(conn, 'owner', 'todo') == [a] and numbers(conn, 'owner', 'doing') == [c, b]
+    pos = [r['pos'] for r in conn.query("SELECT pos FROM todo WHERE status = 'doing' ORDER BY pos")]
+    assert pos == [0, 1]
+    with pytest.raises(todos.TodoError):
+        todos.set_status(conn, me, a, 'doing', NOW, position=5)
+
+
+def test_nobody_else_sees_a_todo(conn, world):
+    n = make(conn, title='Private')['number']
+    admin = acct(conn, 'admin')
+    assert todos.get(conn, admin, n) is None and todos.get(conn, acct(conn, 'manager'), n) is None
+    sup = accounts.create(conn, 'sup@example.com', PW, role=accounts.SUPERVISOR)
+    assert todos.get(conn, sup, n) is None
+    assert todos.get(conn, acct(conn, 'owner'), n)['title'] == 'Private'
+
+
+@pytest.mark.parametrize('kw', [{'title': ''}, {'title': 'x' * 201}, {'priority': 5}, {'priority': 'high'},
+                                {'labels': ['bad label!']}, {'labels': ['l%d' % i for i in range(11)]},
+                                {'due_on': '2026-13-01'}, {'due_on': None, 'due_time': '10:00'}, {'repeats': 'yearly'}])
+def test_bad_fields_are_refused(conn, world, kw):
+    kw.setdefault('title', 'ok')
+    with pytest.raises(todos.TodoError):
+        todos.create(conn, acct(conn, 'owner'), kw.pop('title'), NOW, **kw)
+
+
+def test_init_db_creates_the_tables(conn, world):
+    for table in ('todo', 'todo_check', 'todo_file', 'todo_link'):
+        assert table in db.TABLES and conn.query('SELECT * FROM %s' % table) == []
+
+
+# ---------- D2: the pages ----------
+
+def test_board_groups_by_status_in_order(world, conn):
+    me = acct(conn, 'owner')
+    a, b = make(conn, title='Alpha card')['number'], make(conn, title='Beta card')['number']
+    todos.set_status(conn, me, a, 'waiting', NOW)
+    page = world['clients']['owner'].get('/todos').get_data(as_text=True)
+    cols = {m.group(1): m.start() for m in re.finditer(r'data-col="(\w+)"', page)}
+    assert cols['todo'] < page.index('Beta card') < cols['doing'] < cols['waiting'] < page.index('Alpha card') < cols['done']
+
+
+def test_list_filters_and_search(world, conn):
+    me, now = acct(conn, 'owner'), datetime.datetime.now(datetime.timezone.utc)
+    today = now.date()
+    make(conn, title='Due today one', due_on=today.isoformat(), priority=1, labels=['sales'], moment=now)
+    make(conn, title='Overdue one', due_on=(today - datetime.timedelta(days=2)).isoformat(), moment=now)
+    make(conn, title='Later one', due_on=(today + datetime.timedelta(days=20)).isoformat(), project='Side gig',
+         notes='mentions ACME', moment=now)
+    c = world['clients']['owner']
+
+    def titles(q):
+        page = c.get('/todos?view=list&' + q).get_data(as_text=True)
+        return {t for t in ('Due today one', 'Overdue one', 'Later one') if t in page}
+    assert titles('due=today') == {'Due today one', 'Overdue one'}
+    assert titles('due=overdue') == {'Overdue one'}
+    assert titles('priority=1') == {'Due today one'}
+    assert titles('label=sales') == {'Due today one'}
+    assert titles('project=side+gig') == {'Later one'}
+    assert titles('q=acme') == {'Later one'}
+    assert todos.due_count(conn, me, now) == 2
+
+
+def test_other_people_get_404_on_every_route(world, conn):
+    n = make(conn, title='Mine')['number']
+    other = world['clients']['manager']
+    assert other.get('/todos/%d' % n).status_code == 404
+    for path in ('/todos/%d' % n, '/todos/%d/done' % n, '/todos/%d/move' % n, '/todos/%d/checks' % n,
+                 '/todos/%d/links' % n, '/todos/%d/delete' % n, '/todos/%d/files' % n):
+        assert post(other, path, title='x', dir='up', text='x', url='https://a.example').status_code == 404, path
+    assert todos.get(conn, acct(conn, 'owner'), n)['status'] == 'todo'
+
+
+def test_a_post_without_csrf_is_refused(world, conn):
+    n = make(conn)['number']
+    resp = world['clients']['owner'].post('/todos/%d/done' % n, data={})
+    assert resp.status_code in (400, 403) and todos.get(conn, acct(conn, 'owner'), n)['status'] == 'todo'
+
+
+def test_sidebar_counts_due_today_and_overdue(world, conn):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    make(conn, title='Today', due_on=now.date().isoformat(), moment=now)
+    make(conn, title='Past', due_on=(now.date() - datetime.timedelta(days=1)).isoformat(), moment=now)
+    make(conn, title='Next week', due_on=(now.date() + datetime.timedelta(days=5)).isoformat(), moment=now)
+    page = world['clients']['owner'].get('/todos').get_data(as_text=True)
+    assert re.search(r'My to-dos</span><span class="pill attention" title="to-dos due today or overdue">2<', page)
+
+
+def test_step_buttons_move_cards(world, conn):
+    me = acct(conn, 'owner')
+    a, b = make(conn, title='A')['number'], make(conn, title='B')['number']
+    c = world['clients']['owner']
+    assert post(c, '/todos/%d/move' % a, dir='up').status_code == 302
+    assert numbers(conn, 'owner', 'todo') == [a, b]
+    post(c, '/todos/%d/move' % a, dir='right')
+    assert todos.get(conn, me, a)['status'] == 'doing'
+    post(c, '/todos/%d/move' % a, dir='left')
+    assert todos.get(conn, me, a)['status'] == 'todo'
+
+
+# ---------- D3: the script's moves ----------
+
+def _csrf(client):
+    return re.search(r'name="csrf_token" value="([^"]+)"', client.get('/todos').get_data(as_text=True)).group(1)
+
+
+def test_json_move(world, conn):
+    me = acct(conn, 'owner')
+    a, b = make(conn, title='A')['number'], make(conn, title='B')['number']
+    c = world['clients']['owner']
+    token = _csrf(c)
+
+    def move(n, body, csrf=True):
+        return c.post('/todos/%d/move' % n, data=json.dumps(body), content_type='application/json',
+                      headers={'X-CSRF-Token': token} if csrf else {})
+    resp = move(a, {'status': 'doing', 'position': 0})
+    assert resp.status_code == 200 and resp.get_json()['columns']['doing'] == [a]
+    assert move(b, {'status': 'doing', 'position': 0}).get_json()['columns']['doing'] == [b, a]
+    assert move(b, {'status': 'nowhere', 'position': 0}).status_code == 400
+    assert move(b, {'status': 'todo', 'position': 9}).status_code == 400
+    assert move(b, {'status': 'todo', 'position': 'x'}).status_code == 400
+    assert move(b, {'status': 'todo', 'position': 0}, csrf=False).status_code in (400, 403)
+    other = world['clients']['manager']
+    resp = other.post('/todos/%d/move' % a, data=json.dumps({'status': 'todo', 'position': 0}),
+                      content_type='application/json', headers={'X-CSRF-Token': _csrf(other)})
+    assert resp.status_code == 404 and todos.get(conn, me, a)['status'] == 'doing'
+
+
+# ---------- D4: quick add and the to-do page ----------
+
+@pytest.mark.parametrize('text, want', [
+    ('Buy milk', {'title': 'Buy milk'}),
+    ('Demo to CEO fri 3pm !1 #sales @CBPP', {'title': 'Demo to CEO', 'priority': 1, 'labels': ['sales'],
+                                             'project': 'CBPP', 'due_on': '2026-12-04', 'due_time': '15:00'}),
+    ('Call today', {'title': 'Call', 'due_on': '2026-12-02'}),
+    ('Call tomorrow at 9am', {'title': 'Call', 'due_on': '2026-12-03', 'due_time': '09:00'}),
+    ('Review mon', {'title': 'Review', 'due_on': '2026-12-07'}),                     # past weekday: next week
+    ('Review wed', {'title': 'Review', 'due_on': '2026-12-02'}),                     # today's weekday: today
+    ('Plan next week', {'title': 'Plan', 'due_on': '2026-12-07'}),
+    ('Report 15/01', {'title': 'Report', 'due_on': '2027-01-15'}),                   # dd/mm already past: next year
+    ('Report 2026-12-31', {'title': 'Report', 'due_on': '2026-12-31'}),
+    ('Sync 15:30', {'title': 'Sync', 'due_on': '2026-12-02', 'due_time': '15:30'}),
+    ('Fix C# build !9', {'title': 'Fix C# build !9', 'priority': None, 'labels': []}),  # a # inside a word is text
+    ('Email bob@acme.com #a #b #a', {'title': 'Email bob@acme.com', 'labels': ['a', 'b']}),
+    ('#only', {'title': '#only', 'labels': ['only']}),
+    ('Pay 31/02', {'title': 'Pay 31/02', 'due_on': None}),
+])
+def test_quick_add_parser(text, want):
+    got = todoparse.parse(text, TODAY)
+    for k, v in want.items():
+        assert got[k] == v, (k, got)
+
+
+def test_quick_add_page_resolves_a_project_and_keeps_an_unknown_name(world, conn):
+    c = world['clients']['owner']
+    assert post(c, '/todos', text='Prep @alpha !2', tz_offset='330').status_code == 302
+    assert post(c, '/todos', text='Pitch @Nowhere').status_code == 302
+    me = acct(conn, 'owner')
+    first, second = todos.get(conn, me, 1), todos.get(conn, me, 2)
+    assert first['project_id'] == world['alpha']['id'] and first['project_name'] == 'Alpha' and first['priority'] == 2
+    assert first['tz_offset'] == 330 and second['tz_offset'] == 330                 # the last one when none is sent
+    assert second['project_id'] is None and second['project_name'] == 'Nowhere'
+
+
+def test_edit_saves_every_field_and_checklist_progress(world, conn):
+    n = make(conn)['number']
+    c = world['clients']['owner']
+    resp = post(c, '/todos/%d' % n, title='New title', notes='Some notes', priority='3', labels='a, b c',
+                due_on='2026-12-20', due_time='11:30', project='alpha', repeats='weekly')
+    assert resp.status_code == 302
+    t = todos.get(conn, acct(conn, 'owner'), n)
+    assert (t['title'], t['notes'], t['priority'], t['labels'], t['due_on'], t['due_time'], t['project_name'],
+            t['repeats']) == ('New title', 'Some notes', 3, ['a', 'b', 'c'], '2026-12-20', '11:30', 'Alpha', 'weekly')
+    for text in ('One', 'Two', 'Three'):
+        post(c, '/todos/%d/checks' % n, text=text)
+    ids = [r['id'] for r in todos.checks(conn, t['id'])]
+    post(c, '/todos/%d/checks/%s/toggle' % (n, ids[0]))
+    post(c, '/todos/%d/checks/%s/down' % (n, ids[0]))
+    assert [r['text'] for r in todos.checks(conn, t['id'])] == ['Two', 'One', 'Three']
+    page = c.get('/todos/%d' % n).get_data(as_text=True)
+    assert '1 of 3' in page and 'New title' in page
+    resp = post(c, '/todos/%d' % n, priority='7')
+    assert resp.status_code == 302 and 'error=' in resp.headers['Location']
+
+
+# ---------- D5: outputs ----------
+
+PNG = b'\x89PNG\r\n\x1a\n' + b'\0' * 20
+SAMPLES = {
+    'shot.png': (PNG, 'image/png'),
+    'photo.jpg': (b'\xff\xd8\xff\xe0' + b'\0' * 20, 'image/jpeg'),
+    'pic.webp': (b'RIFF\0\0\0\0WEBPVP8 ', 'image/webp'),
+    'spec.pdf': (b'%PDF-1.7\n...', 'application/pdf'),
+    'notes.docx': (b'PK\x03\x04' + b'\0' * 20, todofiles.ZIP_KINDS['.docx']),
+    'sheet.xlsx': (b'PK\x03\x04' + b'\0' * 20, todofiles.ZIP_KINDS['.xlsx']),
+    'bundle.zip': (b'PK\x03\x04' + b'\0' * 20, 'application/zip'),
+    'old.doc': (todofiles.OLE + b'\0' * 20, 'application/msword'),
+    'readme.txt': ('héllo'.encode(), 'text/plain; charset=utf-8'),
+    'data.csv': (b'a,b\n1,2\n', 'text/csv; charset=utf-8'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(SAMPLES))
+def test_each_allowed_kind_is_kept(conn, world, name):
+    data, kind = SAMPLES[name]
+    n = make(conn)['number']
+    row, why = todos.add_file(conn, acct(conn, 'owner'), n, name, data, NOW)
+    assert why is None and row['content_type'] == kind
+
+
+@pytest.mark.parametrize('name, data', [
+    ('cat.png', b'GIF89a' + b'\0' * 10), ('clip.mp4', b'\0\0\0\x18ftypmp42'), ('song.mp3', b'ID3\x03\0'),
+    ('tool.pdf', b'MZ\x90\0'), ('bin.txt', b'abc\x00def'), ('page.html', b'<html>'), ('old.bin', todofiles.OLE),
+    ('latin.txt', b'\xe9t\xe9'),
+])
+def test_refused_kinds(conn, world, name, data):
+    n = make(conn)['number']
+    row, why = todos.add_file(conn, acct(conn, 'owner'), n, name, data, NOW)
+    assert row is None and why
+
+
+def test_file_limits(conn, world, monkeypatch):
+    me = acct(conn, 'owner')
+    n = make(conn)['number']
+    for i in range(todofiles.MAX_PER_TODO):
+        assert todos.add_file(conn, me, n, 'f%d.png' % i, PNG, NOW)[1] is None
+    assert 'most' in todos.add_file(conn, me, n, 'one-more.png', PNG, NOW)[1]
+    other = make(conn)['number']
+    monkeypatch.setattr(todofiles, 'MAX_PER_PERSON', todos.used_bytes(conn, me) + 10)
+    assert '200 MB' in todos.add_file(conn, me, other, 'big.png', PNG, NOW)[1]
+
+
+def test_upload_download_and_headers(world, conn):
+    n = make(conn)['number']
+    c = world['clients']['owner']
+    page = c.get('/todos/%d' % n).get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    resp = c.post('/todos/%d/files' % n, data={'csrf_token': token, 'files': [
+        (io.BytesIO(PNG), 'shot.png'), (io.BytesIO(b'a,b\n'), 'report final.csv'), (io.BytesIO(b'GIF89a..'), 'x.gif')]},
+        content_type='multipart/form-data')
+    assert resp.status_code == 302 and 'GIF' in resp.headers['Location'].replace('%20', ' ')
+    files = {f['filename']: f for f in todos.files_of(conn, todos.get(conn, acct(conn, 'owner'), n)['id'])}
+    assert set(files) == {'shot.png', 'report final.csv'}
+    img = c.get('/todos/%d/files/%s' % (n, files['shot.png']['id']))
+    assert img.data == PNG and img.headers['Content-Disposition'].startswith('inline')
+    assert img.headers['X-Content-Type-Options'] == 'nosniff' and img.headers['Cache-Control'] == 'private'
+    csv = c.get('/todos/%d/files/%s' % (n, files['report final.csv']['id']))
+    assert csv.headers['Content-Disposition'].startswith('attachment') and 'report%20final.csv' in csv.headers['Content-Disposition']
+    other = world['clients']['manager']
+    assert other.get('/todos/%d/files/%s' % (n, files['shot.png']['id'])).status_code == 404
+    assert post(other, '/todos/%d/files/%s/delete' % (n, files['shot.png']['id']), confirm='1').status_code == 404
+    assert post(c, '/todos/%d/files/%s/delete' % (n, files['shot.png']['id']), confirm='1').status_code == 302
+    assert c.get('/todos/%d/files/%s' % (n, files['shot.png']['id'])).status_code == 404
+
+
+def test_links(world, conn):
+    n = make(conn)['number']
+    c = world['clients']['owner']
+    assert 'error=' in post(c, '/todos/%d/links' % n, url='javascript:alert(1)').headers['Location']
+    assert 'error=' in post(c, '/todos/%d/links' % n, url='ftp://x.example/a').headers['Location']
+    post(c, '/todos/%d/links' % n, url='https://www.example.com/deck', title='Deck')
+    page = c.get('/todos/%d' % n).get_data(as_text=True)
+    assert 'href="https://www.example.com/deck"' in page and 'example.com' in page and 'javascript:' not in page
+
+
+# ---------- D6: lifecycle ----------
+
+def test_drop_reopen_and_archive(world, conn):
+    me = acct(conn, 'owner')
+    n = make(conn)['number']
+    with pytest.raises(todos.TodoError):
+        todos.set_status(conn, me, n, 'dropped', NOW, reason='')
+    todos.set_status(conn, me, n, 'dropped', NOW, reason='Not needed')
+    assert todos.get(conn, me, n)['drop_reason'] == 'Not needed'
+    todos.set_status(conn, me, n, 'todo', NOW)
+    t = todos.get(conn, me, n)
+    assert t['done_at'] is None and t['drop_reason'] is None
+    old, recent = make(conn, title='Old')['number'], make(conn, title='Recent')['number']
+    todos.set_status(conn, me, old, 'done', NOW - datetime.timedelta(days=31))
+    todos.set_status(conn, me, recent, 'done', NOW - datetime.timedelta(days=29))
+    rows = {r['number']: r['archived'] for r in todos.all_of(conn, me, NOW)}
+    assert rows[old] is True and rows[recent] is False
+
+
+def test_weekly_and_monthly_repeats(conn, world):
+    me = acct(conn, 'owner')
+    weekly = make(conn, title='1:1', due_on='2026-11-30', repeats='weekly', labels=['team'])['number']   # a Monday
+    todos.add_check(conn, me, weekly, 'Agenda', NOW)
+    todos.change_check(conn, me, weekly, todos.checks(conn, todos.get(conn, me, weekly)['id'])[0]['id'], 'toggle', NOW)
+    todos.set_status(conn, me, weekly, 'done', NOW)                                                    # a Wednesday
+    nxt = todos.get(conn, me, todos.get(conn, me, weekly)['repeat_next'])
+    assert nxt['due_on'] == '2026-12-07' and nxt['labels'] == ['team'] and nxt['repeats'] == 'weekly'
+    assert [c['done'] for c in todos.checks(conn, nxt['id'])] == [0]
+    todos.set_status(conn, me, weekly, 'todo', NOW)
+    todos.set_status(conn, me, weekly, 'done', NOW)                                                    # not twice
+    assert conn.query_one("SELECT COUNT(*) AS n FROM todo WHERE title = '1:1'")['n'] == 2
+    monthly = make(conn, title='Report', due_on='2027-01-31', repeats='monthly')['number']
+    todos.set_status(conn, me, monthly, 'done', NOW)
+    assert todos.get(conn, me, todos.get(conn, me, monthly)['repeat_next'])['due_on'] == '2027-02-28'
+    daily = make(conn, title='Standup', repeats='daily')['number']                                    # no due date
+    todos.set_status(conn, me, daily, 'done', NOW)
+    assert todos.get(conn, me, todos.get(conn, me, daily)['repeat_next'])['due_on'] == '2026-12-03'
+
+
+def test_delete_asks_first(world, conn):
+    n = make(conn)['number']
+    c = world['clients']['owner']
+    assert post(c, '/todos/%d/delete' % n).status_code == 200 and todos.get(conn, acct(conn, 'owner'), n)
+    assert post(c, '/todos/%d/delete' % n, confirm='1').status_code == 302
+    assert todos.get(conn, acct(conn, 'owner'), n) is None
+
+
+# ---------- D7: send to a project, and My work ----------
+
+def test_send_to_a_project(world, conn):
+    me = acct(conn, 'owner')
+    n = make(conn, title='Build CSV export', notes='Customers asked for it.')['number']
+    c = world['clients']['owner']
+    resp = post(c, '/todos/%d/send' % n, project='alpha')
+    assert resp.status_code == 302 and '/projects/alpha/tasks/' in resp.headers['Location']
+    t = todos.get(conn, me, n)
+    task = conn.query_one('SELECT * FROM project_task WHERE project_id = ? AND number = ?', (world['alpha']['id'], t['task_number']))
+    assert task['title'] == 'Build CSV export' and task['description'].startswith('Customers asked for it.')
+    assert t['project_id'] == world['alpha']['id']
+    assert 'error=' in post(c, '/todos/%d/send' % n, project='alpha').headers['Location']              # twice
+    v = make(conn, who='viewer', title='Viewer idea')['number']
+    resp = post(world['clients']['viewer'], '/todos/%d/send' % v, project='alpha')
+    assert 'error=' in resp.headers['Location'] and todos.get(conn, acct(conn, 'viewer'), v)['task_number'] is None
+
+
+def test_my_work_lists_my_due_todos_only(world, conn):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    make(conn, title='Owner due today', due_on=now.date().isoformat(), moment=now)
+    make(conn, title='Owner later', due_on=(now.date() + datetime.timedelta(days=9)).isoformat(), moment=now)
+    make(conn, who='manager', title='Manager due', due_on=now.date().isoformat(), moment=now)
+    page = world['clients']['owner'].get('/my').get_data(as_text=True)
+    assert 'Owner due today' in page and 'Owner later' not in page and 'Manager due' not in page
+
+
+def test_pages_work_before_init_db(world, conn):
+    conn.execute('DROP TABLE todo_link')
+    conn.execute('DROP TABLE todo_file')
+    conn.execute('DROP TABLE todo_check')
+    conn.execute('DROP TABLE todo')
+    conn.commit()
+    c = world['clients']['owner']
+    assert c.get('/my').status_code == 200
+    assert c.get('/projects/alpha/settings/members').status_code == 200
+    assert c.get('/todos').status_code == 503
+
+
+@pytest.mark.parametrize('due_on, due_time, want', [
+    ('2026-12-02', '15:00', 'Today 15:00'), ('2026-12-03', None, 'Tomorrow'), ('2026-12-01', None, 'Yesterday'),
+    ('2026-12-04', '09:30', 'Fri 4 Dec 09:30'), ('2026-11-20', None, '20 Nov'), ('2027-02-01', None, '1 Feb 2027'),
+])
+def test_due_in_words(due_on, due_time, want):
+    assert todos.due_text({'due_on': due_on, 'due_time': due_time, 'tz_offset': 0}, NOW) == want
+
+
+def test_due_uses_the_todos_own_offset():
+    late = datetime.datetime(2026, 12, 2, 20, 0, tzinfo=datetime.timezone.utc)      # already the 3rd in India
+    row = {'due_on': '2026-12-03', 'due_time': None, 'tz_offset': 330, 'status': 'todo'}
+    assert todos.due_text(row, late) == 'Today' and todos.due_state(row, late) == 'today'
+    assert todos.due_state(dict(row, tz_offset=0), late) == 'week'

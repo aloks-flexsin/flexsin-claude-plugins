@@ -349,3 +349,60 @@ CREATE TABLE IF NOT EXISTS task_share (
     created_at VARCHAR(32) NOT NULL,
     revoked_at VARCHAR(32)
 );
+
+-- My to-dos (central task T-41): each person's private to-dos, outside any project. Only the owner reads or changes
+-- them (an admin and the supervisor included get 404). `pos` orders a column; `due_on`/`due_time` are the owner's local
+-- date and time, `tz_offset` the owner's offset from UTC in minutes when it was set; `repeats` is NULL, daily, weekly
+-- or monthly, and `repeat_next` the number of the to-do made when this one was done.
+CREATE TABLE IF NOT EXISTS todo (
+    id VARCHAR(64) PRIMARY KEY,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    status VARCHAR(16) NOT NULL DEFAULT 'todo',
+    priority INTEGER,
+    pos INTEGER NOT NULL DEFAULT 0,
+    due_on VARCHAR(10),
+    due_time VARCHAR(5),
+    tz_offset INTEGER NOT NULL DEFAULT 0,
+    labels TEXT NOT NULL DEFAULT '[]',
+    project_name VARCHAR(100),
+    project_id VARCHAR(64) REFERENCES project (id) ON DELETE SET NULL,
+    task_number INTEGER,
+    repeats VARCHAR(8),
+    repeat_next INTEGER,
+    drop_reason VARCHAR(500),
+    created_at VARCHAR(32) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    done_at VARCHAR(32),
+    UNIQUE (account_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS todo_check (
+    id VARCHAR(64) PRIMARY KEY,
+    todo_id VARCHAR(64) NOT NULL REFERENCES todo (id) ON DELETE CASCADE,
+    text VARCHAR(300) NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    pos INTEGER NOT NULL DEFAULT 0
+);
+
+-- A to-do's output files, kept in the database like task screenshots; the type comes from the first bytes (todofiles).
+CREATE TABLE IF NOT EXISTS todo_file (
+    id VARCHAR(64) PRIMARY KEY,
+    todo_id VARCHAR(64) NOT NULL REFERENCES todo (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    filename VARCHAR(200) NOT NULL,
+    content_type VARCHAR(120) NOT NULL,
+    size INTEGER NOT NULL,
+    data BYTEA NOT NULL,
+    created_at VARCHAR(32) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS todo_link (
+    id VARCHAR(64) PRIMARY KEY,
+    todo_id VARCHAR(64) NOT NULL REFERENCES todo (id) ON DELETE CASCADE,
+    url VARCHAR(2000) NOT NULL,
+    title VARCHAR(200),
+    created_at VARCHAR(32) NOT NULL
+);

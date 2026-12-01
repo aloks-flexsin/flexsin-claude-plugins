@@ -32,6 +32,7 @@ and an owner, manager or admin answers it there.
 | `notifications.py` | In-app notifications: `notify` (members only, no duplicates), `resolve`, `unread_count`, `for_account`, `delivery`, `recent`; the Notifications page, open and read-all (the admins' log is in `admin.py`) |
 | `push.py` | Browser push subscriptions: `POST /push/subscribe`, `POST /push/unsubscribe`, the Account page's push section |
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
+| `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
@@ -683,6 +684,60 @@ Delivery words for real pushes are **unverified** until push is tried live.
   every 8 seconds and swaps it in place; the rest of the page (items, activity) reloads every 2 minutes instead of 30 seconds. The tab must be visible; `X-Live: off` stops the
   polling once the task is done, and a failed fetch keeps the last view. Nothing is pushed to the browser: polling suits
   a serverless host.
+
+## My to-dos (central task T-41; `todos.py`)
+
+Each person's private to-do board for work outside central's projects: a meeting with a prospect, a demo to the CEO,
+research, a project that is not on central yet. **My to-dos** is in the sidebar under My work, with the number due
+today or overdue.
+
+- **Private.** Every query is scoped by the signed-in account. Another person, an admin and the supervisor get 404 on
+  every to-do route.
+- **Statuses:** To do (`todo`), In progress (`doing`), Waiting (`waiting`), Done (`done`) and Dropped (`dropped`, with
+  a reason). The board shows the first four columns. Done keeps 30 days (`ARCHIVE_DAYS`); older done to-dos and every
+  dropped one are under **Archive** (`/todos/archive`) and can be reopened from their page.
+- **Quick add** (`todoparse.py`): one line such as `Demo to CEO fri 3pm !1 #sales @CBPP`. `!1`–`!4` is the priority
+  (1 is the most urgent), `#label` a label (at most 10), `@name` a project (a central project the person sees, by slug
+  or name, else kept as a plain name). Dates: `today`, `tomorrow`, a weekday (the next one; today when it is today),
+  `next week` (next Monday), `dd/mm` (next year when already past), `dd/mm/yyyy`, `yyyy-mm-dd`. Times: `3pm`,
+  `3:30pm`, `15:00`, optionally after `at`. A time without a date means today. The rest is the title.
+- **Due dates** are the owner's local date and time (`due_on`, `due_time`). The page's script sends the browser's
+  offset from UTC (`tz_offset`, minutes); without it the person's last offset is used. That offset decides "today",
+  "overdue" (a past date, or today's time gone) and how the date reads ("Today 15:00", "Fri 4 Dec").
+- **Board and list.** The list view filters by priority, label, project, due (today, this week, overdue) and a
+  title/notes search, and sorts by priority, due date or last change.
+- **Moving cards.** The script drags cards (pointer events, so mouse, pen and touch, from the card's ⠿ handle; a
+  mouse can drag the whole card) and moves a focused card with Alt+arrow keys. Each move is
+  `POST /todos/<n>/move` with JSON `{status, position}` and the page's `X-CSRF-Token`. The answer is the new order of
+  every column; on an error the card goes back and the message says why. Without JavaScript the ◀ ▲ ▼ ▶ buttons on
+  each card post `dir` (left, up, down, right). Positions (`pos`) are renumbered 0..n-1 in one transaction.
+- **The to-do page** (`/todos/<n>`) edits the title, notes, priority, due date and time, repeats, labels and project,
+  and has a checklist (add, tick, reorder, delete; at most 100 items) with a progress bar.
+- **Close, drop, reopen, delete.** Done sets `done_at`. Drop needs a reason. Reopen puts it back in To do. Delete
+  asks first and removes its checklist, files and links.
+- **Repeating** to-dos (daily, weekly, monthly): when one is done, the next is added once (`repeat_next`), due one
+  period after its due date (or after today when it had none; a monthly one due on the 31st lands on the month's last
+  day), with the same title, notes, labels, priority and project, the checklist unticked and no outputs.
+- **Outputs** (`todofiles.py`): files and links on the to-do page.
+  - The type comes from the first bytes, never the name. Kept: PNG, JPEG, WebP, PDF, ZIP, Office Open XML
+    (.docx .xlsx .pptx), OpenDocument (.odt .ods .odp), old Office (.doc .xls .ppt .msg), RTF and UTF-8 text
+    (.txt .md .csv .tsv .json .log .xml .yaml .yml) with no NUL bytes.
+  - Refused with a reason: GIF, video, audio, programs and anything else.
+  - Limits: 4 MB per upload (the request cap), 20 files per to-do, 200 MB per person.
+  - Files are kept in the database (`todo_file`). Images and PDFs open in the browser; everything else downloads
+    (`Content-Disposition: attachment`). Every file is served with `nosniff` and `Cache-Control: private`. ZIPs are
+    never opened on the server.
+  - Links are `http` or `https` with a host (at most 50 per to-do), shown with their host.
+- **Send to a project** makes a central task from the to-do (its title, and its notes as the description). The task is
+  assigned to the person, in a project where they are a developer or above; it is refused anywhere else and a second
+  time. The to-do keeps the project and task number and links to the task; the task page shows nothing of the to-do.
+- **My work** lists the person's to-dos due today or overdue at the top.
+- **Tables** `todo`, `todo_check`, `todo_file` and `todo_link`, made by `python -m central init-db` (a person runs it
+  after the deploy). Until then the sidebar count and My work's to-dos are left out, and `/todos` answers the "needs a
+  database update" page.
+- **Tests:** `tests/central/test_todos.py`, and `test_todos_browser.py`, which drags a card in Chromium through
+  `tests/central/browser/todo_drag.js`. That one is skipped where Node, Playwright or Chromium is missing, as on CI.
+  Unverified against the live service.
 
 ## Runs
 

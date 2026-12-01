@@ -50,6 +50,7 @@
 <nav class="side" aria-label="Main">
   <div>
     <a class="side-item head" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" %} aria-current="page"{% endif %}><span class="grow">My work</span>{% if nav_badge %}<span class="pill attention" title="decisions waiting for you">{{ nav_badge }}</span>{% endif %}</a>
+    <a class="side-item head" href="{{ url_for('todos.todos_page') }}"{% if ep.startswith("todos.") %} aria-current="page"{% endif %}><span class="grow">My to-dos</span>{% if todo_due %}<span class="pill attention" title="to-dos due today or overdue">{{ todo_due }}</span>{% endif %}</a>
   </div>
   <div>
     <div class="side-label">Projects</div>

@@ -176,6 +176,19 @@ def side_projects(db, account, current_slug=None, now=None):
     return {"items": items, "total": len(rows), "markers": [m for m in MARKER_ORDER if m in used]}
 
 
+def _todo_due(db, account):
+    """The sidebar's count of the person's to-dos due today or overdue (T-41); None before init-db made the table, so
+    every other page keeps working."""
+    from . import db as _db, todos
+    try:
+        return todos.due_count(db, account, auth.now())
+    except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
+        if not _db.schema_missing(exc):
+            raise
+        db.rollback()
+        return None
+
+
 def init_app(app):
     @app.context_processor
     def _frame():
@@ -185,7 +198,8 @@ def init_app(app):
         db = get_db()
         out = {"nav_badge": nav_badge(db, account), "nav_endpoint": request.endpoint or "",
                "notif_count": notifications.unread_count(db, account["id"]),
-               "side": side_projects(db, account, g.project["slug"] if g.get("project") else None)}
+               "side": side_projects(db, account, g.project["slug"] if g.get("project") else None),
+               "todo_due": _todo_due(db, account)}
         # Queue item A1: the "turn on push" bar on every signed-in page except the Account page (its own section).
         if push.configured() and request.endpoint != "admin.account_page":
             out["push_ask_key"] = (current_app.config.get("CENTRAL_VAPID_PUBLIC_KEY") or "").strip()

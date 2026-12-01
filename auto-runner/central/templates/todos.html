@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_todo.html" as td with context %}
+{% block title %}My to-dos{% endblock %}
+{% block main_class %}{% if view == 'board' %}wide{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>My to-dos</h1>
+  <a class="btn" href="{{ url_for('todos.todos_archive') }}">Archive{% if archived %} <span class="count">{{ archived }}</span>{% endif %}</a>
+</div>
+<p class="lead">Your own to-dos, outside any project: only you see them.</p>
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ url_for('todos.todo_add') }}" class="todo-quick">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="tz_offset" value="" data-tz-offset>
+  <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+  <label for="todo-text" class="sr-only">Add a to-do</label>
+  <input id="todo-text" name="text" type="text" maxlength="400" required autocomplete="off"
+         placeholder="Add a to-do: Demo to CEO fri 3pm !1 #sales @CBPP">
+  <button type="submit" class="btn primary">Add</button>
+</form>
+<p class="muted todo-hint"><code>!1</code>–<code>!4</code> priority · <code>#label</code> · <code>@project</code> · today, tomorrow, fri, next week, 12/03, 2026-12-31 · 3pm, 15:00</p>
+
+<div class="toolbar">
+  <nav class="view-toggle" aria-label="To-do view">
+    <a href="{{ url_for('todos.todos_page') }}"{% if view == 'board' %} aria-current="page"{% endif %}>Board</a>
+    <a href="{{ url_for('todos.todos_page', view='list') }}"{% if view == 'list' %} aria-current="page"{% endif %}>List</a>
+  </nav>
+  {% if view == 'list' %}
+  <form method="get" action="{{ url_for('todos.todos_page') }}" class="search todo-filters" role="search">
+    <input type="hidden" name="view" value="list">
+    <label class="sr-only" for="todo-q">Search</label>
+    <input id="todo-q" type="search" name="q" value="{{ args.q }}" placeholder="Search titles and notes" maxlength="100">
+    <label class="sr-only" for="todo-due">Due</label>
+    <select id="todo-due" name="due">
+      <option value="">Any due date</option>
+      {% for k, label in (("today", "Due today"), ("week", "This week"), ("overdue", "Overdue")) %}<option value="{{ k }}"{% if args.due == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="todo-pri">Priority</label>
+    <select id="todo-pri" name="priority">
+      <option value="">Any priority</option>
+      {% for p in (1, 2, 3, 4) %}<option value="{{ p }}"{% if args.priority == p|string %} selected{% endif %}>P{{ p }}</option>{% endfor %}
+    </select>
+    {% if labels %}<label class="sr-only" for="todo-label">Label</label>
+    <select id="todo-label" name="label"><option value="">Any label</option>
+      {% for l in labels %}<option value="{{ l }}"{% if args.label == l %} selected{% endif %}>#{{ l }}</option>{% endfor %}</select>{% endif %}
+    {% if project_names %}<label class="sr-only" for="todo-project">Project</label>
+    <select id="todo-project" name="project"><option value="">Any project</option>
+      {% for p in project_names %}<option value="{{ p }}"{% if args.project|lower == p|lower %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>{% endif %}
+    <label class="sr-only" for="todo-sort">Sort</label>
+    <select id="todo-sort" name="sort">
+      {% for k, label in (("priority", "By priority"), ("due", "By due date"), ("updated", "Recently changed")) %}<option value="{{ k }}"{% if (args.sort or 'priority') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn">Filter</button>
+    {% if args.q or args.due or args.priority or args.label or args.project %}<a href="{{ url_for('todos.todos_page', view='list') }}">Clear</a>{% endif %}
+  </form>
+  {% endif %}
+</div>
+
+{% if not any_todos %}
+{{ ui.empty("No to-dos yet. Type one in the box above: a meeting, a demo, some research, anything outside your projects.") }}
+{% elif view == 'board' %}
+<p class="sr-only" id="todo-drag-help">Drag a card by its handle, or focus a card and press Alt with an arrow key to move it.</p>
+<p class="todo-msg" data-todo-msg role="status" aria-live="polite" hidden></p>
+<div class="board-wrap">
+<div class="board todo-board" data-todo-board data-csrf-token="{{ csrf_token() }}">
+  {% for c in columns %}
+  <section class="board-col" aria-labelledby="col-{{ c.key }}" data-col="{{ c.key }}">
+    <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.rows | length }}</span></span></h2>
+    <div class="todo-drop" data-drop="{{ c.key }}">
+    {% for t in c.rows %}{{ td.card(t, request) }}{% endfor %}
+    </div>
+    {% if not c.rows %}<p class="muted todo-empty">{% if c.key == 'done' %}Done to-dos show here for {{ 30 }} days.{% else %}Nothing here.{% endif %}</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+</div>
+{% else %}
+{% if rows %}
+<div class="list">
+  {% for t in rows %}
+  <div class="list-row todo-row">
+    {{ td.priority(t) }}
+    <div class="grow">
+      <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+      {{ td.meta(t) }}
+    </div>
+    <span class="badge{% if t.status == 'done' %} ok{% elif t.status == 'waiting' %} warn{% else %} off{% endif %}">{{ names[t.status] }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("No to-do matches these filters.") }}
+{% endif %}
+{% endif %}
+{% endblock %}

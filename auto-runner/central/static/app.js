@@ -352,4 +352,127 @@
       window.location.reload();
     }, every * 1000);
   }
+  /* My to-dos (central task T-41). The page's offset from UTC for quick add and due dates. */
+  document.querySelectorAll("input[data-tz-offset]").forEach(function (el) { el.value = String(-new Date().getTimezoneOffset()); });
+
+  /* Drag and drop on the to-do board: pointer events (mouse, pen and touch, from the card's handle; a mouse may also
+     drag the card itself) and Alt+arrow keys on a focused card. Each move is saved as JSON with the page's CSRF token;
+     when the save fails the card goes back and the message says why. Without this file the ◀▲▼▶ buttons move cards. */
+  var todoBoard = document.querySelector("[data-todo-board]");
+  if (todoBoard && window.fetch) {
+    var msg = document.querySelector("[data-todo-msg]");
+    var say = function (text) { if (!msg) return; msg.textContent = text || ""; msg.hidden = !text; };
+    var columnOf = function (card) { return card.parentElement && card.parentElement.getAttribute("data-drop"); };
+    var indexOf = function (card) {
+      return Array.prototype.filter.call(card.parentElement.children, function (c) { return c.hasAttribute("data-todo"); }).indexOf(card);
+    };
+    var counts = function () {
+      todoBoard.querySelectorAll("[data-col]").forEach(function (col) {
+        var n = col.querySelectorAll("[data-todo]").length, c = col.querySelector("h2 .count");
+        if (c) c.textContent = String(n);
+        var empty = col.querySelector(".todo-empty");
+        if (empty) empty.hidden = n > 0;
+      });
+    };
+    var save = function (card, from) {
+      var status = columnOf(card), position = indexOf(card);
+      if (from.parent === card.parentElement && from.index === position) return;
+      card.setAttribute("data-status", status);
+      counts();
+      fetch("/todos/" + card.getAttribute("data-todo") + "/move", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": todoBoard.getAttribute("data-csrf-token") },
+        body: JSON.stringify({ status: status, position: status === "done" ? 0 : position })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          if (!r.ok) throw new Error(body.error || ("the move was not saved (" + r.status + ")"));
+          say("");
+          if (status === "done" || from.status === "done") window.location.reload();   /* repeats, done order */
+        });
+      }).catch(function (err) {
+        from.parent.insertBefore(card, from.next && from.next.parentElement === from.parent ? from.next : null);
+        card.setAttribute("data-status", from.status);
+        counts();
+        say("Not moved: " + err.message + ". Try again, or use the arrow buttons.");
+      });
+    };
+    var place = function (card) {
+      return { parent: card.parentElement, next: card.nextElementSibling, index: indexOf(card), status: card.getAttribute("data-status") };
+    };
+
+    var drag = null;
+    todoBoard.addEventListener("pointerdown", function (e) {
+      var card = e.target.closest("[data-todo]");
+      if (!card || e.button !== 0) return;
+      var handle = e.target.closest("[data-drag-handle]");
+      if (!handle && (e.pointerType !== "mouse" || e.target.closest("a, button, input, select, textarea, form"))) return;
+      drag = { card: card, from: place(card), x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+    });
+    todoBoard.addEventListener("pointermove", function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.on) {
+        if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+        var r = drag.card.getBoundingClientRect();
+        drag.on = true;
+        drag.dx = drag.x - r.left; drag.dy = drag.y - r.top;
+        drag.ph = document.createElement("div");
+        drag.ph.className = "todo-placeholder";
+        drag.ph.style.height = r.height + "px";
+        drag.card.parentElement.insertBefore(drag.ph, drag.card);
+        drag.card.style.width = r.width + "px";
+        drag.card.classList.add("dragging");
+        drag.card.style.position = "fixed";
+        todoBoard.classList.add("drag-on");
+        try { todoBoard.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      }
+      e.preventDefault();
+      drag.card.style.left = (e.clientX - drag.dx) + "px";
+      drag.card.style.top = (e.clientY - drag.dy) + "px";
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      var col = under && under.closest("[data-col]");
+      if (!col) return;
+      var drop = col.querySelector("[data-drop]");
+      var before = null;
+      Array.prototype.some.call(drop.querySelectorAll("[data-todo]"), function (c) {
+        if (c === drag.card) return false;
+        var b = c.getBoundingClientRect();
+        if (e.clientY < b.top + b.height / 2) { before = c; return true; }
+        return false;
+      });
+      drop.insertBefore(drag.ph, before);
+    });
+    var end = function (e, cancel) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag; drag = null;
+      if (!d.on) return;
+      d.card.classList.remove("dragging");
+      d.card.style.position = d.card.style.left = d.card.style.top = d.card.style.width = "";
+      todoBoard.classList.remove("drag-on");
+      if (cancel) { d.ph.remove(); return; }
+      d.ph.parentElement.insertBefore(d.card, d.ph);
+      d.ph.remove();
+      save(d.card, d.from);
+    };
+    todoBoard.addEventListener("pointerup", function (e) { end(e, false); });
+    todoBoard.addEventListener("pointercancel", function (e) { end(e, true); });
+    todoBoard.addEventListener("click", function (e) {   /* a drag that ends on a link does not open it */
+      if (e.target.closest(".dragging")) e.preventDefault();
+    }, true);
+
+    todoBoard.addEventListener("keydown", function (e) {
+      var card = e.target.closest && e.target.closest("[data-todo]");
+      if (!card || e.target !== card || !e.altKey || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
+      e.preventDefault();
+      var from = place(card), drop = card.parentElement, cols = Array.prototype.slice.call(todoBoard.querySelectorAll("[data-drop]"));
+      if (e.key === "ArrowUp" && card.previousElementSibling) drop.insertBefore(card, card.previousElementSibling);
+      else if (e.key === "ArrowDown" && card.nextElementSibling) drop.insertBefore(card.nextElementSibling, card);
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        var i = cols.indexOf(drop) + (e.key === "ArrowLeft" ? -1 : 1);
+        if (i < 0 || i >= cols.length) return;
+        cols[i].insertBefore(card, cols[i].firstElementChild);
+      } else return;
+      card.focus();
+      save(card, from);
+    });
+  }
 })();
