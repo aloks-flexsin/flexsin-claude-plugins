@@ -166,9 +166,12 @@ def worktree(p):
     return p.parent / (p.name + '-auto')
 
 
-def agent(sentences):
-    """Ticks the first open item with one commit and writes sentences[item] (None: no sentence file)."""
+def agent(sentences, prompts=None):
+    """Ticks the first open item with one commit (none when a rewrite round leaves the code as it is) and writes
+    sentences[item] (None: no sentence file; a list: one sentence per attempt). Each prompt is kept in `prompts`."""
     def claude(cmd, cwd):
+        if prompts is not None:
+            prompts.append(' '.join(map(str, cmd)))
         cwd = Path(cwd)
         q = cwd / '.auto' / 'queue.md'
         lines = q.read_text(encoding='utf-8').splitlines()
@@ -182,11 +185,15 @@ def agent(sentences):
         q.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         (cwd / f'{item}.txt').write_text('made', encoding='utf-8')
         sh(cwd, 'add', f'{item}.txt')
-        sh(cwd, '-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '-m', item)
-        if sentences.get(item) is not None:
+        if sh(cwd, 'status', '--porcelain', '--', f'{item}.txt'):
+            sh(cwd, '-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '-m', item)
+        sentence = sentences.get(item)
+        if isinstance(sentence, list):
+            sentence = sentence.pop(0) if sentence else None
+        if sentence is not None:
             d = cwd / '.auto' / 'changes'
             d.mkdir(parents=True, exist_ok=True)
-            (d / f'{item}.txt').write_text(sentences[item], encoding='utf-8')
+            (d / f'{item}.txt').write_text(sentence, encoding='utf-8')
         return 0, 'done'
     return claude
 
@@ -240,14 +247,14 @@ def test_missing_sentence_stops_the_run_naming_the_item(project, capsys):
     calls = []
     inner = agent({})
     code = ar.run(project, max_iterations=3, claude=lambda c, w: calls.append(1) or inner(c, w))
-    assert code == 1 and len(calls) == 1
-    assert runs(project)[0]['result'] == 'changelog'
+    assert code == 1 and len(calls) == 3                      # the first try and two rewrite rounds (review.max_fix_rounds)
+    assert [r['result'] for r in runs(project)] == ['changelog'] * 3
     out = capsys.readouterr().out
-    assert 'item A1' in out and 'no sentence was written' in out
+    assert 'item A1' in out and 'no sentence was written' in out and 'rewrite round 2 of 2' in out
     st = {i: (s, d) for i, s, d in ar.queue.statuses((project / '.auto' / 'queue.md').read_text(encoding='utf-8'))}
     assert st['A1'][0] == 'blocked' and st['A1'][1].startswith('changelog: .auto/changes/A1.txt')
     assert not (worktree(project) / 'CHANGELOG.md').exists()
-    assert [e['detail']['result'] for e in events(project, 'changelog')] == ['refused']
+    assert [e['detail']['result'] for e in events(project, 'changelog')] == ['refused'] * 3
     assert [e['detail']['reason'] for e in events(project, 'run_end')] == ['changelog']
 
 
@@ -257,6 +264,44 @@ def test_invalid_sentence_is_rejected_with_the_reason(project, capsys):
     assert 'item ids (A1)' in out and 'one sentence' in out and 'link' in out
     assert runs(project)[0]['result'] == 'changelog'
     assert log_lines(worktree(project))[0] == 'A1'                                          # no changelog commit
+
+
+def test_prompt_states_the_sentence_rules():
+    text = ar.changelog_paragraph('A1')
+    assert 'one line, one sentence, 10 to 200 characters' in text
+    assert f'{ch.MIN_LEN} to {ch.MAX_LEN} characters' in text
+
+
+def test_a_refused_sentence_gets_a_rewrite_round_and_cites_the_first_commit(project, capsys):
+    prompts = []
+    code = ar.run(project, max_iterations=1, claude=agent({'A1': ['x' * 250, SENTENCE]}, prompts))
+    assert code == 0 and len(prompts) == 2
+    assert '10 to 200 characters' in prompts[0]
+    assert 'rewrite round 1 of 2' in prompts[1] and 'it has 250' in prompts[1] and '.auto/changes/A1.txt' in prompts[1]
+    assert 'rewrite round 1 of 2' not in prompts[0]
+    first, second = runs(project)
+    assert first['result'] == 'changelog' and first['commit']
+    assert second['result'] == 'done' and second['commit'] == first['commit'] and second['changelog']
+    wt = worktree(project)
+    text = (wt / 'CHANGELOG.md').read_text(encoding='utf-8')
+    assert text.count('_(A1 ') == 1 and SENTENCE in text and f'commit {first["commit"]}' in text
+    assert [e['detail']['result'] for e in events(project, 'changelog')] == ['refused', 'added']
+    st = {i: s for i, s, _ in ar.queue.statuses((project / '.auto' / 'queue.md').read_text(encoding='utf-8'))}
+    assert st['A1'] == 'done'
+    assert 'rewrite round 1 of 2' in capsys.readouterr().out
+
+
+def test_a_sentence_still_refused_after_the_rounds_stops_as_before(project):
+    cfg = json.loads((project / '.claude' / 'auto.json').read_text(encoding='utf-8'))
+    cfg['review'] = {'max_fix_rounds': 1}
+    (project / '.claude' / 'auto.json').write_text(json.dumps(cfg), encoding='utf-8')
+    sh(project, 'add', '.claude/auto.json')
+    sh(project, 'commit', '-q', '-m', 'one round')
+    prompts = []
+    assert ar.run(project, max_iterations=1, claude=agent({'A1': ['x' * 250, 'y' * 250]}, prompts)) == 1
+    assert len(prompts) == 2 and [r['result'] for r in runs(project)] == ['changelog', 'changelog']
+    assert [e['detail']['reason'] for e in events(project, 'run_end')] == ['changelog']
+    assert not (worktree(project) / 'CHANGELOG.md').exists()
 
 
 def test_with_the_changelog_off_nothing_changes(project):
