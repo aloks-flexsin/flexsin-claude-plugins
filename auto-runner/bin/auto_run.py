@@ -112,11 +112,13 @@ def say(msg):
     print(f'[auto_run] {msg}', flush=True)
 
 
-def git(cwd, *args, check=True):
+def git(cwd, *args, check=True, strip=True):
+    """Run git in `cwd` -> its stdout, stripped. With strip=False only trailing newlines go, so the first line of
+    `status --porcelain` keeps its leading status column."""
     r = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True, encoding='utf-8', errors='replace')
     if check and r.returncode != 0:
         raise RunnerError(f'git {" ".join(args)} failed: {r.stderr.strip() or r.stdout.strip()}')
-    return r.stdout.strip()
+    return r.stdout.strip() if strip else r.stdout.rstrip('\r\n')
 
 
 PATH_PREPEND = []        # absolute folders put first on every child's PATH; set by run() from `path_prepend`, then cleared
@@ -1092,7 +1094,7 @@ def _is_ignored(path, names):
 def leftovers(cwd, cfg):
     """Uncommitted paths in `cwd`, not counting the queue, .auto/ and shared folders."""
     names = [cfg['queue_file'].replace('\\', '/'), AUTO_DIR, *[d.replace('\\', '/').rstrip('/') for d in cfg['share_dirs']]]
-    out = git(cwd, 'status', '--porcelain', '-uall', check=False)
+    out = git(cwd, 'status', '--porcelain', '-uall', check=False, strip=False)
     return [ln for ln in out.splitlines() if ln.strip() and not _is_ignored(ln[3:], names)]
 
 
