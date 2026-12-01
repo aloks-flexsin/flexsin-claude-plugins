@@ -27,6 +27,7 @@ All notable changes to this project are written here (Keep a Changelog).
   everything its page has; fields save as you leave them and the board updates in place. On the cards: double-click
   to rename, chips for priority, estimate and due date, and ✓ to mark done. `/todos?open=<n>` links to one; Esc
   closes. Without JavaScript the to-do page works as before.
+- New autoservice.py run command keeps the watcher running: it restarts it a minute after a failure and gives up after five failures in ten minutes. _(AA1 A restart loop the Windows task can run; commit 2c592a1; acceptance: `python -m pytest -q tests/auto_runner/test_autoservice.py` passes, including new tests with a fake `spawn`, `sleep` and `clock`: exit 0 stops after one start; exit 2 stops after one start; exits 1,1,0 start three times and sleep twice with 60; six failures inside 600 s stop after the fifth start; failures spread over more than 600 s keep restarting; `main(['run', '--project', p], platform='win32', ...)` calls the fake `spawn` and does not return 2; tests: pass)_
 
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
