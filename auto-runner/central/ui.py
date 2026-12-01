@@ -177,7 +177,9 @@ def display_name(account_or_email, name=None):
         name = name or account_or_email.get("name")
         email = account_or_email.get("email") or ""
     else:
-        email = account_or_email or ""
+        email = account_or_email if isinstance(account_or_email, str) else ""
+    if not isinstance(email, str):
+        email = ""
     if name and str(name).strip():
         return str(name).strip()
     local = email.split("@", 1)[0]
