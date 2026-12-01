@@ -31,6 +31,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
   cost; Recent activity words only each row's own action and skips details it cannot read.
+- On Windows the runner's own test run now works when the test command starts with a virtual environment path such as .venv/Scripts/python.exe. _(Z1 The runner's own test run works with a venv path on Windows; commit 0eb234360b; acceptance: `python -m pytest -q tests/auto_runner/test_windows_commands.py` passes (new file): `shell_command('.venv/Scripts/python.exe tests/run_all.py', windows=True)` == `'".venv\\Scripts\\python.exe" tests/run_all.py'`; `'python -m pytest -q'` unchanged on Windows; an already quoted first token unchanged; any command unchanged with `windows=False`; and `run_tests` passes the converted command to `subprocess.run` (monkeypatched `os.name`/`subprocess.run`); tests: pass)_
 
 ## [0.29.1] - 2026-11-30
 
