@@ -354,7 +354,8 @@ CREATE TABLE IF NOT EXISTS task_share (
 -- them (an admin and the supervisor included get 404). `pos` orders a column; `due_on`/`due_time` are the owner's local
 -- date and time, `tz_offset` the owner's offset from UTC in minutes when it was set; `repeats` is NULL, daily, weekly
 -- or monthly (the next one when this one is done) or days (on the weekdays of `repeat_days`, seven 0/1 characters,
--- Monday first, done or not: T-42), and `repeat_next` the number of the to-do made after this one.
+-- Monday first, done or not: T-42), and `repeat_next` the number of the to-do made after this one. `est_minutes` is
+-- the estimate; a to-do split over days (T-43) is part `part` of `parts`, all with `split_of` the first part's number.
 CREATE TABLE IF NOT EXISTS todo (
     id VARCHAR(64) PRIMARY KEY,
     account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
@@ -374,6 +375,10 @@ CREATE TABLE IF NOT EXISTS todo (
     repeats VARCHAR(8),
     repeat_days VARCHAR(7),
     repeat_next INTEGER,
+    est_minutes INTEGER,
+    part INTEGER,
+    parts INTEGER,
+    split_of INTEGER,
     drop_reason VARCHAR(500),
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL,

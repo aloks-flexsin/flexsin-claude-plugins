@@ -10,6 +10,8 @@
 
 {% macro meta(t) -%}
 <div class="row-sub todo-meta">
+  {%- if t.est_text %}<span class="todo-est" title="Estimate">⏱ {{ t.est_text }}</span> {% endif %}
+  {%- if t.parts %}<span class="todo-part" title="Split over days">Part {{ t.part }}/{{ t.parts }}</span> {% endif %}
   {{ due(t) }}
   {%- for l in t.labels %} <span class="todo-label">#{{ l }}</span>{% endfor %}
   {%- if t.project_name %} <span class="todo-project">@{{ t.project_name }}</span>{% endif %}
@@ -21,7 +23,7 @@
 {%- endmacro %}
 
 {% macro card(t, request) -%}
-<article class="board-card todo-card{% if t.due == 'overdue' %} overdue{% endif %}" data-todo="{{ t.number }}" data-status="{{ t.status }}"
+<article class="board-card todo-card s-{{ t.status }}{% if t.shade %} {{ t.shade }}{% endif %}{% if t.due == 'overdue' %} overdue{% endif %}" data-todo="{{ t.number }}" data-status="{{ t.status }}"
          tabindex="0" aria-describedby="todo-drag-help">
   <div class="card-top">
     <span class="todo-handle" data-drag-handle aria-hidden="true" title="Drag to move">⠿</span>

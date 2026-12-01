@@ -726,7 +726,21 @@ today or overdue.
   no outputs, linked by `repeat_next`); an open one is moved to today, never copied twice. Central has no scheduler,
   so this runs when the person opens any page (the sidebar count), `/todos` or My work, by the to-do's own time-zone
   offset; days nobody opened central are not back-filled. Repeats Never, or deleting the latest one, stops it. Cards
-  show "↻ every day", "↻ weekdays" or "↻ Mon Wed Fri". `todo.repeat_days` is added by `init-db`.
+  show "↻ every day", "↻ weekdays" or "↻ Mon Wed Fri". `todo.repeat_days` is added by `init-db`, like T-43's `est_minutes`, `part`, `parts` and `split_of`.
+- **Colours** (central task T-43): To do cards in reds by priority (P1 darkest, no priority lightest), In progress in
+  yellow, Waiting in reds that darken with days waited (under 1, 1 to 3, more; `updated_at`) and a dashed edge (a
+  blocker), Done in black and white. Classes `s-<status>` with `p0`–`p4` or `w0`–`w2` (`todos._shade`); the colours are
+  `--td-*` variables for the light and dark themes. Column tops and titles match.
+- **Estimated hours** (T-43): `todo.est_minutes`, typed as hours on the to-do page (`1.5`, `2h`, `1h30m`, `90m`;
+  0 to 999 h) or `~2h`, `~1.5h`, `~90m` in quick add; cards show "⏱ 2 h". `todos.load` counts open to-dos with an
+  estimate on their due day; overdue ones and In progress ones without a date count on today; other undated ones are
+  "without a date" in the open total. The board shows today, the next 6 days and the open total, and flags a day over
+  9 h (`DAY_LIMIT`); My work flags today too.
+- **Split over days** (T-43): `POST /todos/<n>/split` with hours per day (default 8), a start date (else its due date,
+  else today) and Skip Sat and Sun (on by default). The to-do becomes part 1 (keeps its checklist and outputs); parts
+  2..N are new to-dos with its fields, one per day, the last with what is left (`part`, `parts`, `split_of`; cards show
+  "Part 1/2"). Refused for done, dropped, repeating or already split to-dos, without an estimate, when it fits in one
+  day, or over 30 parts.
 - **Outputs** (`todofiles.py`): files and links on the to-do page.
   - The type comes from the first bytes, never the name. Kept: PNG, JPEG, WebP, PDF, ZIP, Office Open XML
     (.docx .xlsx .pptx), OpenDocument (.odt .ods .odp), old Office (.doc .xls .ppt .msg), RTF and UTF-8 text

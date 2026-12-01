@@ -73,8 +73,22 @@ def my_page():
     if only and not any(p["slug"] == only for p in data["projects"]):
         only = None                                     # an unknown or hidden project shows like "All"
         data = collect(get_db(), g.account, auth.now())
+    items = _todo_items()
     return render_template("my_work.html", account=g.account, only=only, inline_items=INLINE_ITEMS,
-                           todo_items=_todo_items(), **data)
+                           todo_items=items, todo_today=_todo_today() if items is not None else None, **data)
+
+
+def _todo_today():
+    """Today's planned to-do hours (T-43), or None before init-db."""
+    from . import db as _db, todos
+    try:
+        db, moment = get_db(), auth.now()
+        return todos.load(todos.all_of(db, g.account, moment), moment, todos.last_offset(db, g.account))["today"]
+    except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
+        if not _db.schema_missing(exc):
+            raise
+        get_db().rollback()
+        return None
 
 
 def _todo_items():
