@@ -31,6 +31,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
   cost; Recent activity words only each row's own action and skips details it cannot read.
+- A refused changelog sentence no longer stops the run: the agent is told the rules and gets a round to rewrite just the sentence. _(AC1 The agent is told the changelog rules and gets a rewrite round; commit fe8bd0d913; acceptance: `python -m pytest -q tests/auto_runner/test_runner.py tests/auto_runner/test_changelog.py tests/auto_runner/test_docs_check.py` passes, with new tests driving `run()` with a fake `claude`: the prompt contains "10 to 200 characters"; a first attempt writing a 250-character sentence and a second writing a valid one ends with exit 0, one changelog entry that cites the first attempt's commit, and the item done, and the second prompt contains the rewrite note naming the error; a sentence still invalid after the rounds stops with reason `changelog` as today. If `tests/auto_runner/test_changelog.py` does not exist, leave it out of the command; tests: pass)_
 
 ## [0.29.1] - 2026-11-30
 
