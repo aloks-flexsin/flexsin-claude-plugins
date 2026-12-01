@@ -938,10 +938,26 @@ def item_tests(wt, block, commits):
     return sorted(found)
 
 
-def item_test_cmd(cfg, paths):
-    """-> the command that tests `paths` (the `item_test_command` with `{tests}` replaced by the quoted paths, or with them
-    appended), or None when the setting or the paths are empty."""
+_PYTEST_COMMAND = re.compile(r'^\S*python\S*(?:\.exe)?\s+-m\s+pytest\b|^pytest\b', re.IGNORECASE)
+
+
+def effective_item_test_command(cfg):
+    """-> the per-item test command in effect: `item_test_command` stripped when set, '' when it is `off`, and with no
+    `item_test_command` and a pytest `test_command` (`python -m pytest ...` or `pytest ...`), `test_command + ' {tests}'`
+    so items test only their own files by default; otherwise ''."""
     command = (cfg.get('item_test_command') or '').strip()
+    if command.lower() == 'off':
+        return ''
+    if command:
+        return command
+    full = (cfg.get('test_command') or '').strip()
+    return f'{full} {{tests}}' if _PYTEST_COMMAND.match(full) else ''
+
+
+def item_test_cmd(cfg, paths):
+    """-> the command that tests `paths` (`effective_item_test_command` with `{tests}` replaced by the quoted paths, or with
+    them appended), or None when that command or the paths are empty."""
+    command = effective_item_test_command(cfg)
     if not command or not paths:
         return None
     quote = subprocess.list2cmdline if os.name == 'nt' else shlex.quote

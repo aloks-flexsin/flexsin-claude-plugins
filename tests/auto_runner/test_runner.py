@@ -989,6 +989,28 @@ def test_item_test_cmd():
         assert shlex.split(parts) == ['my tests/a.py', 'b.py']
 
 
+def test_effective_item_test_command_defaults_for_pytest():
+    eff = ar.effective_item_test_command
+    assert eff({'test_command': 'python -m pytest -q', 'item_test_command': ''}) == 'python -m pytest -q {tests}'
+    assert eff({'test_command': '.venv/Scripts/python.exe -m pytest -q'}) == '.venv/Scripts/python.exe -m pytest -q {tests}'
+    assert eff({'test_command': 'python3 -m pytest'}) == 'python3 -m pytest {tests}'
+    assert eff({'test_command': 'pytest -x'}) == 'pytest -x {tests}'
+    assert eff({'test_command': 'PyTest -x'}) == 'PyTest -x {tests}'
+    assert eff({'test_command': 'npm test'}) == ''
+    assert eff({'test_command': 'python -m pytestish'}) == ''
+    assert eff({'test_command': ''}) == ''
+    assert eff({}) == ''
+    assert eff({'test_command': 'python -m pytest -q', 'item_test_command': '  runitem {tests} '}) == 'runitem {tests}'
+    assert eff({'test_command': 'python -m pytest -q', 'item_test_command': 'off'}) == ''
+    assert eff({'test_command': 'python -m pytest -q', 'item_test_command': ' OFF '}) == ''
+
+
+def test_item_test_cmd_uses_the_default_and_off():
+    assert ar.item_test_cmd({'test_command': 'python -m pytest -q'}, ['tests/a.py']) == 'python -m pytest -q tests/a.py'
+    assert ar.item_test_cmd({'test_command': 'python -m pytest -q', 'item_test_command': 'off'}, ['tests/a.py']) is None
+    assert ar.item_test_cmd({'test_command': 'npm test'}, ['tests/a.py']) is None
+
+
 def test_config_accepts_item_test_command(tmp_path):
     (tmp_path / '.claude').mkdir()
     (tmp_path / '.claude' / 'auto.json').write_text('{"item_test_command": "pytest -q {tests}"}', encoding='utf-8')
@@ -1045,6 +1067,22 @@ def test_empty_item_test_command_runs_the_full_command_every_time(project):
     ar.run(project, max_iterations=2, claude=fake_agent(), tests=recording_tests(commands))
     assert commands == [GREEN, GREEN]
     assert scopes(project) == ['full', 'full']
+
+
+def test_pytest_project_gets_per_item_tests_by_default(project):
+    item_project(project, test_command='python -m pytest -q')      # no item_test_command set
+    commands = []
+    ar.run(project, max_iterations=1, claude=fake_agent(), tests=recording_tests(commands))
+    assert commands[0] == 'python -m pytest -q tests/test_a.py'
+    assert scopes(project)[0] == 'item'
+
+
+def test_off_keeps_the_full_run_on_a_pytest_project(project):
+    item_project(project, test_command='python -m pytest -q', item_test_command='off')
+    commands = []
+    ar.run(project, max_iterations=1, claude=fake_agent(), tests=recording_tests(commands))
+    assert commands[0] == 'python -m pytest -q'
+    assert scopes(project)[0] == 'full'
 
 
 def test_red_item_run_fix_note_names_the_item_command(project):
