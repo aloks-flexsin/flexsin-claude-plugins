@@ -31,6 +31,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
   cost; Recent activity words only each row's own action and skips details it cannot read.
+- Setup now finds tests in more layouts (nested folders, *_test.py, tests/run_all.py) and runs them with the project's own venv, which it links into each run. _(O1 Setup finds tests in more layouts and uses the project's venv; commit 62c2d65; acceptance: `python -m pytest -q tests/auto_runner/test_init.py` passes, with `test_test_command_detection` extended by cases: `tests/unit/test_a.py` → `python -m pytest -q`; `tests/a_test.py` → `python -m pytest -q`; `tests/run_all.py` with `tests/test_a.py` → `python tests/run_all.py`; `.venv/Scripts/python.exe` with `tests/test_a.py` → `.venv/Scripts/python.exe -m pytest -q`; `.venv/bin/python` with `tests/run_all.py` → `.venv/bin/python tests/run_all.py`; `package.json` with a test script → `npm test`; empty → `''`; and applying setup on a repo with `.venv/bin/python` and `tests/test_a.py` writes `"share_dirs": [".venv"]` and `"test_command": ".venv/bin/python -m pytest -q"` in `.claude/auto.json`; `ci_workflow('.venv/bin/python -m pytest -q')` ends with `- run: python -m pytest -q` and has the setup-python step; `ci_workflow('.venv/Scripts/python.exe tests/run_all.py')` ends with `- run: python tests/run_all.py`; tests: pass)_
 
 ## [0.29.1] - 2026-11-30
 
