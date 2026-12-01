@@ -293,3 +293,122 @@ def test_ci_workflow_per_stack(cmd, setup):
     text = ai.ci_workflow(cmd)
     assert setup in text and ('- run: ' + cmd) in text
     assert ai.ci_workflow('make check') is None
+
+
+# ---------- setup commits the files it wrote ----------
+
+def git_out(cwd, *args):
+    return subprocess.run(['git', '-C', str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def committed_files(p):
+    return sorted(git_out(p, 'show', '--name-only', '--format=', 'HEAD').splitlines())
+
+
+SETUP_FILES = ['.claude/auto.json', '.claude/settings.json', '.gitignore']
+
+
+def with_origin(tmp_path, p):
+    """A local bare repository as origin (no network), with main pushed to it."""
+    origin = tmp_path / 'origin.git'
+    subprocess.run(['git', 'init', '-q', '--bare', str(origin)], check=True, capture_output=True)
+    sh(p, 'remote', 'add', 'origin', str(origin))
+    sh(p, 'push', '-q', 'origin', 'main')
+    sh(p, 'remote', 'set-head', 'origin', 'main')
+    return origin
+
+
+def written_files(p, skip=('README.md', 'notes.txt')):
+    return sorted(f.relative_to(p).as_posix() for f in p.rglob('*') if f.is_file()
+                  and f.relative_to(p).parts[0] not in ('.git', '.auto') and f.relative_to(p).as_posix() not in skip)
+
+
+def test_apply_on_base_branch_commits_exactly_setups_files_on_a_setup_branch(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    origin = with_origin(tmp_path, p)
+    (p / 'notes.txt').write_text('mine', encoding='utf-8')               # unrelated dirty file
+    assert ai.main(['--project', str(p), '--local', '--apply']) == 0
+    out = capsys.readouterr().out
+    branch = 'tester/acct-claude-cli/chore/auto-runner-setup'
+    assert git_out(p, 'branch', '--show-current') == branch
+    assert committed_files(p) == written_files(p) and set(SETUP_FILES) <= set(committed_files(p))
+    assert git_out(p, 'log', '-1', '--format=%an|%ae|%s') == 'tester/acct-claude-cli|t@example.com|chore: set up auto-runner'
+    assert git_out(p, 'rev-parse', 'main') == git_out(p, 'rev-parse', 'HEAD~1')     # main itself is untouched
+    assert f'branch {branch}' in out and 'push it and open a pull request to main' in out
+    status = git_out(p, 'status', '--porcelain').splitlines()
+    assert [ln for ln in status if '.auto/' not in ln] == ['?? notes.txt']         # stays uncommitted (.auto/ is the runner's)
+    (p / 'notes.txt').unlink()
+    assert ar.leftovers(p, ar.autocfg.load(p)) == []
+    assert git_out(origin, 'branch', '--list').split() == ['main']                   # nothing was pushed
+    assert ai.main(['--project', str(p), '--local', '--apply']) == 0                 # again: nothing changed, no commit
+    assert git_out(p, 'rev-list', '--count', 'HEAD') == '2'
+
+
+def test_setup_branch_taken_gets_a_date_suffix(tmp_path):
+    p = make_repo(tmp_path)
+    sh(p, 'branch', 'tester/acct-claude-cli/chore/auto-runner-setup')
+    ai.main(['--project', str(p), '--local', '--apply'])
+    assert git_out(p, 'branch', '--show-current').startswith('tester/acct-claude-cli/chore/auto-runner-setup-20')
+
+
+def test_apply_on_a_feature_branch_commits_there(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    with_origin(tmp_path, p)
+    sh(p, 'switch', '-q', '-c', 'feat/x')
+    ai.main(['--project', str(p), '--local', '--apply', '--surface', 'desktop'])
+    assert git_out(p, 'branch', '--show-current') == 'feat/x'
+    assert committed_files(p) == written_files(p)
+    assert git_out(p, 'log', '-1', '--format=%an') == 'tester/acct-claude-desktop'
+    assert 'push it and open a pull request to main' in capsys.readouterr().out
+
+
+def test_gitignore_dirty_before_setup_means_no_commit(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    (p / '.gitignore').write_text('*.log\n', encoding='utf-8')
+    sh(p, 'add', '.gitignore')
+    sh(p, 'commit', '-q', '-m', 'ignore')
+    (p / '.gitignore').write_text('*.log\nbuild/\n', encoding='utf-8')            # the person's own edit
+    ai.main(['--project', str(p), '--local', '--apply'])
+    out = capsys.readouterr().out
+    assert 'Not committed' in out and '.gitignore' in out.split('Not committed', 1)[1].splitlines()[0]
+    assert 'git commit -m "chore: set up auto-runner"' in out
+    assert git_out(p, 'branch', '--show-current') == 'main' and git_out(p, 'rev-list', '--count', 'HEAD') == '2'
+
+
+def test_no_commit_flag_leaves_files_uncommitted_and_prints_commands(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local', '--apply', '--no-commit'])
+    out = capsys.readouterr().out
+    assert 'Not committed: --no-commit' in out
+    assert 'git switch -c tester/acct-claude-cli/chore/auto-runner-setup' in out and 'git push -u origin' in out
+    assert git_out(p, 'rev-list', '--count', 'HEAD') == '1' and git_out(p, 'branch', '--show-current') == 'main'
+    assert '.claude/settings.json' in git_out(p, 'status', '--porcelain', '-uall')
+
+
+def test_missing_identity_leaves_files_uncommitted(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv('AUTO_RUNNER_USER')
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local', '--apply'])
+    out = capsys.readouterr().out
+    assert 'Not committed: Set AUTO_RUNNER_USER' in out and 'git commit -m' in out
+    assert git_out(p, 'rev-list', '--count', 'HEAD') == '1'
+
+
+@pytest.mark.parametrize('state', ['no-commits', 'detached', 'not-git'])
+def test_commit_setup_refuses_without_a_branch_to_commit_on(tmp_path, state):
+    if state == 'not-git':
+        p = tmp_path / 'plain'
+        p.mkdir()
+    else:
+        p = make_repo(tmp_path, commit=state != 'no-commits')
+        if state == 'detached':
+            sh(p, 'switch', '-q', '--detach')
+    (p / '.gitignore').write_text('x\n', encoding='utf-8')
+    branch, reason = ai.commit_setup(p, 'main', ['.gitignore'])
+    expected = {'no-commits': 'no commits', 'detached': 'detached', 'not-git': 'not a git'}[state]
+    assert branch is None and expected in reason
+
+
+def test_commit_setup_with_nothing_changed(tmp_path):
+    p = make_repo(tmp_path)
+    assert ai.commit_setup(p, 'main', ['README.md']) == (None, 'nothing changed.')

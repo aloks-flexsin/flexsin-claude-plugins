@@ -27,7 +27,13 @@ Set up the auto-runner for this project. The central service is the default: blo
    run it with) with the PowerShell line shown; never set or guess them for the user.
 4. If the preview says REFUSED, explain why (for example: this folder's `origin` is not the project's repository, or the token is
    another project's) and stop. Do not work around it.
-5. Ask whether to apply. Only after a clear yes, run the same command with `--apply` added, and report what was written.
+5. Ask whether to apply. Only after a clear yes, run the same command with `--apply` added (and `--surface desktop` or
+   `--surface browser` when this session is not the CLI), and report what was written. `--apply` then commits exactly the
+   files setup wrote (never `.auto/` files or anything else that was uncommitted): on the base branch it first creates
+   `<user>/<account>-claude-<surface>/chore/auto-runner-setup` (with `-YYYYMMDD` when that name is taken), on another
+   branch it commits there. Tell the user to push that branch and open a pull request to the base branch (it never pushes
+   itself). When it prints "Not committed" (no identity, a target file already had uncommitted edits, no commits yet,
+   detached HEAD, or `--no-commit`), show the reason and the commands it printed; never commit the person's own edits.
 6. Tell the user that `--remove` previews what init added and `--remove --apply` takes away only that.
 
 Do not edit `.claude/settings.json` or any other file by hand as part of this command.
