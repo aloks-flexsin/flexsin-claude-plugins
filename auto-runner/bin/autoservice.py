@@ -15,15 +15,21 @@ person signs in and starts it again when it fails.
 - **macOS**: a launchd agent `~/Library/LaunchAgents/<name>.plist` with `KeepAlive` = `{SuccessfulExit: false}` (only
   a non-zero exit is restarted) and `ThrottleInterval` 60. Started with `launchctl bootstrap gui/<uid>`. launchd cannot
   skip exit 2, so a second watcher on the same checkout is retried once a minute and refuses each time (harmless).
-- **Windows** is not supported yet (use WSL, then the Linux unit). `run` is the restart loop a Windows scheduled task
-  will start: it runs the watcher by the systemd unit's rules (wait `RESTART_SEC` and start again after a failure, never
-  after exit 0 or exit 2, give up after 5 starts in 10 minutes) and opens no console window on Windows.
+- **Windows**: a Task Scheduler task from `~/AppData/Local/auto-runner/<name>.xml` (no WSL needed for the watcher) with a
+  `LogonTrigger` for the signed-in user (`USERDOMAIN\\USERNAME`), `InteractiveToken` (it starts at sign-in and runs
+  only while that person is signed in), `IgnoreNew` for a second start and no time limit. Its one action runs
+  `pythonw.exe` (no console window; the Python in use when there is no `pythonw.exe` beside it) on
+  `autoservice.py run --project DIR`, the restart loop: it runs the watcher by the systemd unit's rules (wait
+  `RESTART_SEC` and start again after a failure, never after exit 0 or exit 2, give up after 5 starts in 10 minutes).
+  Registered with `schtasks /Create /XML` and started with `schtasks /Run`; `remove` ends it (a task that is not
+  running is fine) and deletes it.
 
 The file runs this Python on this plugin's `autowatch.py` in the project folder and logs to `.auto/run/watch-service.log`.
-It carries only `PATH` (so `claude` and `git` are found) and, when set, `AUTO_RUNNER_USER`, `AUTO_RUNNER_ACCOUNT` and
+The Linux and macOS files carry only `PATH` (so `claude` and `git` are found) and, when set, `AUTO_RUNNER_USER`, `AUTO_RUNNER_ACCOUNT` and
 `CLAUDE_CONFIG_DIR`: never a token or any other variable. The central sign-in is read from its credentials file as usual.
 A person who needs more variables (for example `GITHUB_TOKEN`) puts them in `~/.config/auto-runner/watch.env`, which the
-Linux unit reads when it exists (`EnvironmentFile=-`); this tool never writes that file.
+Linux unit reads when it exists (`EnvironmentFile=-`); this tool never writes that file. The Windows task holds no
+variable at all: it runs with the signed-in person's own environment.
 `install` refuses to overwrite a different file it did not write (say `remove` first) and is a no-op when the file is
 already current. Every command goes through `runner(argv)` and every path through `home`, so tests use fakes. Stdlib only.
 """
@@ -37,6 +43,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
 WATCH_SCRIPT = HERE / 'autowatch.py'
@@ -59,6 +66,8 @@ def kind_for(platform):
         return 'systemd'
     if platform == 'darwin':
         return 'launchd'
+    if platform == 'win32':
+        return 'schtasks'
     return None
 
 
@@ -76,7 +85,9 @@ def service_path(kind, home, name):
         return home / '.config' / 'systemd' / 'user' / f'{name}.service'
     if kind == 'launchd':
         return home / 'Library' / 'LaunchAgents' / f'{name.replace("auto-runner-watch-", "com.flexsin.auto-runner.watch.")}.plist'
-    raise ServiceError('no service definition for this operating system (use WSL on Windows)')
+    if kind == 'schtasks':
+        return home / 'AppData' / 'Local' / 'auto-runner' / f'{name}.xml'
+    raise ServiceError('no service definition for this operating system')
 
 
 def passed_env(env):
@@ -134,13 +145,69 @@ def render_launchd(project, python, env, label):
     return plistlib.dumps(data).decode('utf-8')
 
 
-def plan(project, platform=None, home=None, python=None, env=None, uid=None):
+def windows_user(env):
+    """DOMAIN\\user of the signed-in person (the task's trigger and principal), or the user alone without a domain."""
+    user, domain = env.get('USERNAME') or '', env.get('USERDOMAIN') or ''
+    return f'{domain}\\{user}' if domain else user
+
+
+def windowless_python(python):
+    """pythonw.exe beside `python` when it exists (no console window), else `python` itself."""
+    w = Path(python).with_name('pythonw.exe')
+    return str(w) if w.is_file() else str(python)
+
+
+def render_schtasks(project, python, env):
+    """Task Scheduler XML: start `autoservice.py run` (the restart loop) at sign-in, only while signed in."""
+    project = Path(project).resolve()
+    user = escape(windows_user(env))
+    args = escape(f'"{Path(__file__).resolve()}" run --project "{project}"')
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             f'<!-- {MARK} for {escape(str(project)).replace("--", "- -")} '
+             '(written by autoservice.py; remove it with autoservice.py remove) -->',
+             '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
+             '  <RegistrationInfo>',
+             f'    <Description>auto-runner watcher for {escape(project.name)}</Description>',
+             '  </RegistrationInfo>',
+             '  <Triggers>',
+             '    <LogonTrigger>',
+             '      <Enabled>true</Enabled>',
+             f'      <UserId>{user}</UserId>',
+             '    </LogonTrigger>',
+             '  </Triggers>',
+             '  <Principals>',
+             '    <Principal id="Author">',
+             f'      <UserId>{user}</UserId>',
+             '      <LogonType>InteractiveToken</LogonType>',
+             '      <RunLevel>LeastPrivilege</RunLevel>',
+             '    </Principal>',
+             '  </Principals>',
+             '  <Settings>',
+             '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>',
+             '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>',
+             '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>',
+             '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',
+             '    <Enabled>true</Enabled>',
+             '  </Settings>',
+             '  <Actions Context="Author">',
+             '    <Exec>',
+             f'      <Command>{escape(windowless_python(python))}</Command>',
+             f'      <Arguments>{args}</Arguments>',
+             f'      <WorkingDirectory>{escape(str(project))}</WorkingDirectory>',
+             '    </Exec>',
+             '  </Actions>',
+             '</Task>',
+             '']
+    return '\n'.join(lines)
+
+
+def plan(project,platform=None, home=None, python=None, env=None, uid=None):
     """-> {'kind', 'name', 'path', 'text', 'start': [argv...], 'stop': [argv...]}. Reads nothing, writes nothing."""
     platform = platform or sys.platform
     env = os.environ if env is None else env
     kind = kind_for(platform)
     if kind is None:
-        raise ServiceError('no service definition for this operating system (use WSL on Windows, then run this there)')
+        raise ServiceError('no service definition for this operating system')
     name = service_name(project)
     path = service_path(kind, home or Path.home(), name)
     python = python or sys.executable
@@ -148,6 +215,10 @@ def plan(project, platform=None, home=None, python=None, env=None, uid=None):
         text = render_systemd(project, python, env)
         start = [['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'enable', '--now', f'{name}.service']]
         stop = [['systemctl', '--user', 'disable', '--now', f'{name}.service']]
+    elif kind == 'schtasks':
+        text = render_schtasks(project, python, env)
+        start = [['schtasks', '/Create', '/TN', name, '/XML', str(path), '/F'], ['schtasks', '/Run', '/TN', name]]
+        stop = [['schtasks', '/End', '/TN', name], ['schtasks', '/Delete', '/TN', name, '/F']]
     else:
         label = path.stem
         text = render_launchd(project, python, env, label)
@@ -187,6 +258,10 @@ def status(p, runner=default_runner):
     if p['kind'] == 'systemd':
         code, said = runner(['systemctl', '--user', 'is-active', f'{p["name"]}.service'])
         out['running'], out['detail'] = code == 0 and said.splitlines()[-1:] == ['active'], said
+    elif p['kind'] == 'schtasks':
+        code, said = runner(['schtasks', '/Query', '/TN', p['name'], '/FO', 'LIST'])
+        out['running'] = code == 0 and re.search(r'^\s*Status:\s*Running\s*$', said, re.M) is not None
+        out['detail'] = said.splitlines()[0] if said else ''
     else:
         code, said = runner(['launchctl', 'print', p['stop'][0][2]])
         out['running'], out['detail'] = code == 0 and 'state = running' in said, said.splitlines()[0] if said else ''
@@ -224,6 +299,9 @@ def remove(p, runner=default_runner):
     done = []
     for argv in p['stop']:
         code, said = runner(argv)
+        if code != 0 and argv[:2] == ['schtasks', '/End']:    # the task was not running: nothing to end
+            done.append(f'ran {shlex.join(argv)} (not running)')
+            continue
         done.append(f'ran {shlex.join(argv)}' + ('' if code == 0 else f' (exit {code}: {said})'))
     Path(p['path']).unlink()
     done.append(f'deleted {p["path"]}')
@@ -283,6 +361,8 @@ def describe(p):
     lines += [f'would run: {shlex.join(a)}' for a in p['start']]
     if p['kind'] == 'systemd':
         lines.append('to keep it running while you are signed out, run once yourself: loginctl enable-linger $USER')
+    if p['kind'] == 'schtasks':
+        lines.append('it starts when you sign in to Windows and runs only while you are signed in')
     return '\n'.join(lines)
 
 

@@ -80,9 +80,93 @@ def test_name_is_stable_per_checkout_and_differs_between_clones(project, tmp_pat
     assert sv.service_name(project).startswith('auto-runner-watch-my-project-')
 
 
-def test_windows_is_refused_with_a_reason(project, tmp_path):
-    with pytest.raises(sv.ServiceError, match='WSL'):
-        sv.plan(project, platform='win32', home=tmp_path, env=ENV)
+def test_an_unsupported_platform_is_refused_with_a_reason(project, tmp_path):
+    with pytest.raises(sv.ServiceError, match='no service definition for this operating system'):
+        sv.plan(project, platform='sunos5', home=tmp_path, env=ENV)
+    with pytest.raises(sv.ServiceError, match='no service definition for this operating system'):
+        sv.service_path(None, tmp_path, 'x')
+
+
+WIN_ENV = {'PATH': r'C:\Windows', 'USERDOMAIN': 'DOM', 'USERNAME': 'me', 'GITHUB_TOKEN': 'ghp_secret_value'}
+TASK_NS = '{http://schemas.microsoft.com/windows/2004/02/mit/task}'
+
+
+def windows(project, tmp_path, python='C:/Python312/python.exe', env=WIN_ENV):
+    return sv.plan(project, platform='win32', home=tmp_path / 'home', python=python, env=env)
+
+
+def test_windows_task_starts_the_restart_loop_at_sign_in_for_this_user(project, tmp_path):
+    import xml.etree.ElementTree as ET
+    p = windows(project, tmp_path)
+    assert p['kind'] == 'schtasks'
+    assert p['path'] == tmp_path / 'home' / 'AppData' / 'Local' / 'auto-runner' / (p['name'] + '.xml')
+    assert p['text'].startswith('<?xml version="1.0" encoding="UTF-8"?>') and sv.MARK in p['text']
+    assert 'ghp_secret_value' not in p['text']
+    root = ET.fromstring(p['text'].encode('utf-8'))
+    assert root.find(f'{TASK_NS}Triggers/{TASK_NS}LogonTrigger/{TASK_NS}UserId').text == 'DOM\\me'
+    principal = root.find(f'{TASK_NS}Principals/{TASK_NS}Principal')
+    assert principal.find(f'{TASK_NS}UserId').text == 'DOM\\me'
+    assert principal.find(f'{TASK_NS}LogonType').text == 'InteractiveToken'
+    settings = root.find(f'{TASK_NS}Settings')
+    assert settings.find(f'{TASK_NS}MultipleInstancesPolicy').text == 'IgnoreNew'
+    assert settings.find(f'{TASK_NS}ExecutionTimeLimit').text == 'PT0S'
+    assert settings.find(f'{TASK_NS}DisallowStartIfOnBatteries').text == 'false'
+    execs = root.findall(f'{TASK_NS}Actions/{TASK_NS}Exec')
+    assert len(execs) == 1
+    args = execs[0].find(f'{TASK_NS}Arguments').text
+    assert 'run --project' in args and f'"{BIN / "autoservice.py"}"' in args and f'"{project.resolve()}"' in args
+    assert execs[0].find(f'{TASK_NS}Command').text == 'C:/Python312/python.exe'
+    assert execs[0].find(f'{TASK_NS}WorkingDirectory').text == str(project.resolve())
+    assert p['start'] == [['schtasks', '/Create', '/TN', p['name'], '/XML', str(p['path']), '/F'],
+                          ['schtasks', '/Run', '/TN', p['name']]]
+    assert p['stop'] == [['schtasks', '/End', '/TN', p['name']], ['schtasks', '/Delete', '/TN', p['name'], '/F']]
+
+
+def test_windows_user_without_a_domain(project, tmp_path):
+    assert sv.windows_user({'USERNAME': 'me'}) == 'me'
+    assert '<UserId>me</UserId>' in windows(project, tmp_path, env={'USERNAME': 'me'})['text']
+
+
+def test_windows_task_prefers_pythonw_beside_the_python_in_use(project, tmp_path):
+    folder = tmp_path / 'py'
+    folder.mkdir()
+    (folder / 'python.exe').write_text('')
+    assert f'<Command>{folder / "python.exe"}</Command>' in windows(project, tmp_path, str(folder / 'python.exe'))['text']
+    (folder / 'pythonw.exe').write_text('')
+    assert f'<Command>{folder / "pythonw.exe"}</Command>' in windows(project, tmp_path, str(folder / 'python.exe'))['text']
+
+
+def test_windows_install_status_and_remove(project, tmp_path):
+    p, run = windows(project, tmp_path), Runner()
+    sv.install(p, run, project)
+    assert p['path'].read_text(encoding='utf-8') == p['text']
+    assert [c[1] for c in run.calls] == ['/Create', '/Run']
+    query = ('schtasks', '/Query', '/TN')
+    running = 'Folder: \\\nTaskName:                             \\x\nStatus:                               Running\n'
+    assert sv.status(p, Runner({query: (0, running)}))['running']
+    assert not sv.status(p, Runner({query: (0, running.replace('Running', 'Ready'))}))['running']
+    assert not sv.status(p, Runner({query: (1, 'ERROR: The system cannot find the file specified.')}))['running']
+    run = Runner({('schtasks', '/End', '/TN'): (1, 'ERROR: The task is not running.')})
+    done = sv.remove(p, run)
+    assert [c[1] for c in run.calls] == ['/End', '/Delete'] and not p['path'].exists()
+    assert 'not running' in done[0] and done[-1].startswith('deleted ')
+
+
+def test_windows_never_overwrites_a_file_it_did_not_write(project, tmp_path):
+    p = windows(project, tmp_path)
+    p['path'].parent.mkdir(parents=True)
+    p['path'].write_text('<Task/>', encoding='utf-8')
+    with pytest.raises(sv.ServiceError, match='not overwritten'):
+        sv.install(p, Runner())
+    assert p['path'].read_text(encoding='utf-8') == '<Task/>'
+
+
+def test_windows_preview_says_it_runs_only_while_signed_in(project, tmp_path, capsys):
+    run = Runner()
+    assert sv.main(['install', '--project', str(project)], run, 'win32', tmp_path / 'home', WIN_ENV) == 0
+    out = capsys.readouterr().out
+    assert 'sign in' in out and 'only while you are signed in' in out and 'schtasks /Create' in out
+    assert run.calls == []
 
 
 def test_install_writes_starts_and_a_second_install_changes_nothing(project, tmp_path):
@@ -148,7 +232,7 @@ def test_cli_previews_without_apply_and_exit_codes(project, tmp_path, capsys):
     assert sv.main(['status', '--project', str(project)], Runner({('systemctl', '--user', 'is-active'): (0, 'active')}),
                    'linux', home, ENV) == 0
     assert 'watch service: running' in capsys.readouterr().out
-    assert sv.main(['status', '--project', str(project)], run, 'win32', home, ENV) == 2
+    assert sv.main(['status', '--project', str(project)], run, 'sunos5', home, ENV) == 2
 
 
 class Spawn:
