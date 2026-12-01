@@ -566,3 +566,54 @@ aside.stack .block-head .muted{font-size:13px}
 .copy-area{align-items:flex-start}
 .copy-area textarea{flex:1;min-height:10em;font-family:inherit}
 .client-view.shared{max-width:720px;margin:0 auto}
+/* My to-dos (central task T-41). */
+.todo-quick{display:flex;gap:8px;margin:12px 0 4px}
+.todo-quick input[type=text]{flex:1;min-width:0;font-size:15px;padding:10px 12px}
+.todo-hint{font-size:12px;margin:4px 0 14px}
+.todo-board{grid-template-columns:repeat(4,minmax(220px,1fr))}
+.todo-drop{min-height:40px;display:flex;flex-direction:column}
+.todo-card{position:relative;align-items:stretch}
+.todo-card .row-title{font-weight:600}
+.todo-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.todo-card.overdue{border-left:3px solid var(--danger)}
+.todo-card .card-top{justify-content:flex-start}
+.todo-card .task-no{margin-left:auto}
+.todo-handle{cursor:grab;touch-action:none;user-select:none;color:var(--muted);font-size:16px;line-height:1;padding:2px 4px;margin:-2px 0 0 -4px}
+.todo-card.dragging{opacity:.9;box-shadow:0 12px 28px rgba(16,24,40,.22);cursor:grabbing;z-index:50;pointer-events:none}
+.todo-placeholder{border:2px dashed var(--brand);border-radius:10px;margin:0 0 8px;background:var(--brand-soft)}
+.todo-board.drag-on .todo-drop{outline:1px dashed var(--line);outline-offset:2px;border-radius:8px}
+.todo-steps{display:flex;gap:2px;margin:2px 0 0;opacity:.55}
+.todo-card:hover .todo-steps,.todo-card:focus-within .todo-steps{opacity:1}
+.icon-btn{background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);font-size:11px;padding:2px 6px;cursor:pointer;line-height:1.2}
+.icon-btn:hover,.icon-btn:focus-visible{border-color:var(--line);color:var(--text)}
+.todo-pri{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;vertical-align:middle}
+.todo-pri.p1{background:var(--danger-soft);color:var(--danger)}
+.todo-pri.p2{background:var(--warn-soft);color:var(--warn)}
+.todo-pri.p3{background:var(--brand-soft);color:var(--brand)}
+.todo-pri.p4{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.todo-meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px}
+.todo-due{color:var(--muted)}
+.todo-due.today{color:var(--warn);font-weight:600}
+.todo-due.overdue{color:var(--danger);font-weight:600}
+.todo-label{color:var(--brand)}
+.todo-project{color:var(--muted);font-weight:600}
+.todo-msg{background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:8px 12px;margin:0 0 10px}
+.todo-empty{font-size:13px}
+.todo-row{align-items:center}
+.todo-fields{display:flex;flex-wrap:wrap;gap:10px}
+.todo-fields label{display:flex;flex-direction:column;gap:4px;margin:10px 0 0}
+.todo-checks{list-style:none;padding:0;margin:8px 0}
+.todo-checks li{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}
+.todo-checks li.checked .grow{text-decoration:line-through;color:var(--muted)}
+.check-btn{background:none;border:none;font-size:18px;cursor:pointer;color:var(--brand);padding:0 2px}
+.todo-progress{width:100%;height:8px}
+.todo-outputs{list-style:none;padding:0;margin:8px 0}
+.todo-outputs li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
+.todo-outputs li a{word-break:break-all}
+.todo-inline-add{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+.todo-inline-add input[type=text],.todo-inline-add input[type=url],.todo-inline-add select{flex:1;min-width:140px}
+@media (max-width:720px){.todo-board{grid-template-columns:repeat(4,minmax(78vw,1fr))}.todo-quick{flex-wrap:wrap}}
+.todo-detail input[type=date],.todo-detail input[type=time],.todo-detail input[type=url],.todo-detail input[type=text]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}
+.todo-detail input[type=file]{font:inherit;font-size:13px;flex:1;min-width:0}
+.todo-detail input[type=file]::file-selector-button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer;margin-right:8px}
+.todo-outputs .inline{margin-left:auto}

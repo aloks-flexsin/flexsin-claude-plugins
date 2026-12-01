@@ -9,6 +9,11 @@ All notable changes to this project are written here (Keep a Changelog).
   Bitbucket, the Supervisor reads its checks and approvals, merges it at the head it checked and deletes the merged
   runner branch, and setup adds a `bitbucket-pipelines.yml` test check. Needs a Bitbucket app password, API token or
   access token in the runner's environment. Unverified against Bitbucket itself.
+- Central: **My to-dos** (central task T-41), each person's private kanban for work outside central's projects. Quick
+  add (`Demo to CEO fri 3pm !1 #sales @CBPP`), drag and drop (mouse, touch and keyboard), To do, In progress, Waiting
+  and Done, close, drop and reopen with an archive, checklists, repeating to-dos, outputs (images, PDF, Office, text,
+  ZIP and links, checked by their first bytes; 4 MB per upload, 200 MB per person), "Send to a project" to make a
+  central task, and due items on My work. Needs `python -m central init-db`. Unverified against the live service.
 
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client

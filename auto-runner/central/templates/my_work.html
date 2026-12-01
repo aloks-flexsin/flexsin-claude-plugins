@@ -21,6 +21,19 @@
   {% for p in projects | sort(attribute="name") %}<a href="{{ url_for('mywork.my_page', project=p.slug) }}"{% if only == p.slug %} aria-current="page"{% endif %}>{{ p.name }}</a>{% endfor %}
 </nav>
 {% endif %}
+{% if todo_items %}
+{#- My to-dos due today or overdue (central task T-41). -#}
+<section class="block todo-due-block">
+  <div class="block-head"><h2>To-dos due <span class="pill attention">{{ todo_items | length }}</span></h2><a href="{{ url_for('todos.todos_page', view='list', due='today') }}">All due</a></div>
+  <div class="list">{% for t in todo_items %}
+    <div class="list-row todo-row">
+      {%- if t.priority %}<span class="todo-pri p{{ t.priority }}">P{{ t.priority }}</span>{% endif %}
+      <div class="grow"><a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+        <div class="row-sub"><span class="todo-due {{ t.due }}">{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text }}</span>{% if t.project_name %} <span class="todo-project">@{{ t.project_name }}</span>{% endif %}</div></div>
+    </div>{% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <div class="two-col">
 <div class="col">

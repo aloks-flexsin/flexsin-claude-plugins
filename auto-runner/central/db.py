@@ -12,7 +12,8 @@ TABLES = (
     "account", "session", "project", "member", "token", "event", "task",
     "plan", "blocker", "decision", "delivery", "issue", "audit", "invite", "device_login", "personal_token",
     "project_task", "claude_identity", "runner", "notification", "push_subscription",
-    "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share",
+    "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share", "todo", "todo_check",
+    "todo_file", "todo_link",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing

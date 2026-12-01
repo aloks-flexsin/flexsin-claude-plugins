@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_todo.html" as td with context %}
+{% block title %}To-do archive{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('todos.todos_page') }}">My to-dos</a> / Archive</p>
+<div class="page-head"><h1>Archive</h1></div>
+<p class="lead">To-dos done more than 30 days ago, and every dropped one. Reopen one from its page.</p>
+{% if rows %}
+<div class="list">
+  {% for t in rows %}
+  <div class="list-row todo-row">
+    {{ td.priority(t) }}
+    <div class="grow">
+      <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+      {{ td.meta(t) }}
+      {% if t.status == 'dropped' and t.drop_reason %}<div class="row-sub muted">Dropped: {{ t.drop_reason }}</div>{% endif %}
+    </div>
+    <span class="badge{% if t.status == 'done' %} ok{% else %} off{% endif %}">{{ names[t.status] }}</span>
+    {% if t.done_at %}<span class="muted">{{ ui.when(t.done_at) }}</span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("Nothing archived yet.") }}
+{% endif %}
+{% endblock %}

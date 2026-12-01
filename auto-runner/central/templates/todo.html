@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "_todo.html" as td with context %}
+{% block title %}{{ t.title }} · My to-dos{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('todos.todos_page') }}">My to-dos</a> / #{{ t.number }}</p>
+<div class="page-head">
+  <div>
+    <h1>{{ td.priority(t) }} {{ t.title }}</h1>
+    <div class="row-sub">{{ td.meta(dict(t, checks=checks|length, checked=checked, files=files|length, links=links|length)) }}</div>
+  </div>
+  <div class="head-actions">
+    <span class="badge{% if t.status == 'done' %} ok{% elif t.status == 'waiting' %} warn{% else %} off{% endif %}">{{ names[t.status] }}</span>
+    {% if t.status in ('done', 'dropped') %}
+    <form method="post" action="{{ url_for('todos.todo_reopen', number=t.number) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn">Reopen</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ url_for('todos.todo_done', number=t.number) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn primary">Done</button>
+    </form>
+    <details class="pop" id="drop">
+      <summary class="btn">Drop…</summary>
+      <form method="post" action="{{ url_for('todos.todo_drop', number=t.number) }}" class="pop-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="drop-reason">Why is it no longer needed?</label>
+        <textarea id="drop-reason" name="reason" rows="3" maxlength="500" required></textarea>
+        <button type="submit" class="btn danger">Drop it</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% if t.status == 'dropped' %}<p class="muted">Dropped: {{ t.drop_reason }}</p>{% endif %}
+{% if t.repeat_next %}<p class="muted">The next one is <a href="{{ url_for('todos.todo_page', number=t.repeat_next) }}">#{{ t.repeat_next }}</a>.</p>{% endif %}
+
+<div class="two-col todo-detail">
+<section class="block">
+  <div class="block-head"><h2>Details</h2></div>
+  <form method="post" action="{{ url_for('todos.todo_page', number=t.number) }}" class="stack-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="tz_offset" value="" data-tz-offset>
+    <label for="f-title">Title</label>
+    <input id="f-title" name="title" type="text" maxlength="200" required value="{{ t.title }}">
+    <label for="f-notes">Notes</label>
+    <textarea id="f-notes" name="notes" rows="6" maxlength="20000">{{ t.notes }}</textarea>
+    <div class="todo-fields">
+      <label for="f-priority">Priority
+        <select id="f-priority" name="priority"><option value="">None</option>
+          {% for p in (1, 2, 3, 4) %}<option value="{{ p }}"{% if t.priority == p %} selected{% endif %}>P{{ p }}{% if p == 1 %} (most urgent){% endif %}</option>{% endfor %}
+        </select></label>
+      <label for="f-due">Due date <input id="f-due" name="due_on" type="date" value="{{ t.due_on or '' }}"></label>
+      <label for="f-time">Time <input id="f-time" name="due_time" type="time" value="{{ t.due_time or '' }}"></label>
+      <label for="f-repeats">Repeats
+        <select id="f-repeats" name="repeats"><option value="">Never</option>
+          {% for r in repeats %}<option value="{{ r }}"{% if t.repeats == r %} selected{% endif %}>{{ r | capitalize }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <label for="f-labels">Labels (comma or space separated)</label>
+    <input id="f-labels" name="labels" type="text" maxlength="400" value="{{ t.labels | join(', ') }}" placeholder="sales, demo">
+    <label for="f-project">Project (a central project or any name)</label>
+    <input id="f-project" name="project" type="text" maxlength="100" value="{{ t.project_name or '' }}" list="todo-projects">
+    <datalist id="todo-projects">{% for p in visible %}<option value="{{ p.name }}">{% endfor %}</datalist>
+    <div class="row-actions"><button type="submit" class="btn primary">Save</button></div>
+  </form>
+</section>
+
+<div>
+<section class="block" id="checklist">
+  <div class="block-head"><h2>Checklist</h2>{% if checks %}<span class="muted">{{ checked }} of {{ checks | length }}</span>{% endif %}</div>
+  {% if checks %}<progress class="todo-progress" value="{{ checked }}" max="{{ checks | length }}">{{ checked }} / {{ checks | length }}</progress>{% endif %}
+  <ul class="todo-checks">
+    {% for c in checks %}
+    <li class="{% if c.done %}checked{% endif %}">
+      <form method="post" action="{{ url_for('todos.todo_check_change', number=t.number, check_id=c.id, action='toggle') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="check-btn" aria-pressed="{{ 'true' if c.done else 'false' }}" aria-label="{{ 'Untick' if c.done else 'Tick' }} {{ c.text }}">{{ "☑" if c.done else "☐" }}</button>
+      </form>
+      <span class="grow">{{ c.text }}</span>
+      {% for action, sign, label in (("up", "▲", "Move up"), ("down", "▼", "Move down"), ("delete", "✕", "Delete")) %}
+      <form method="post" action="{{ url_for('todos.todo_check_change', number=t.number, check_id=c.id, action=action) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="icon-btn" title="{{ label }}" aria-label="{{ label }}: {{ c.text }}">{{ sign }}</button>
+      </form>
+      {% endfor %}
+    </li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('todos.todo_check_add', number=t.number) }}" class="todo-inline-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="check-text" class="sr-only">Add a checklist item</label>
+    <input id="check-text" name="text" type="text" maxlength="300" required placeholder="Add a step">
+    <button type="submit" class="btn">Add</button>
+  </form>
+</section>
+
+<section class="block" id="outputs">
+  <div class="block-head"><h2>Outputs</h2><span class="muted">{{ size_text(used) }} of {{ limits.PERSON_TEXT }} used</span></div>
+  {% if files or links %}
+  <ul class="todo-outputs">
+    {% for f in files %}
+    <li>
+      <a href="{{ url_for('todos.todo_file', number=t.number, file_id=f.id) }}"{% if f.content_type.split(';')[0] in inline %} target="_blank" rel="noopener"{% endif %}>{{ f.filename }}</a>
+      <span class="muted">{{ size_text(f.size) }}</span>
+      {{ ui.danger_form(url_for('todos.todo_file_delete', number=t.number, file_id=f.id), "Delete", "Delete " ~ f.filename ~ "?", "The file is removed from this to-do.") }}
+    </li>
+    {% endfor %}
+    {% for l in links %}
+    <li>
+      <a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{{ l.title or l.url }}</a> <span class="muted">{{ l.host }}</span>
+      <form method="post" action="{{ url_for('todos.todo_link_delete', number=t.number, link_id=l.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn danger">Remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Nothing attached yet.</p>{% endif %}
+  <form method="post" action="{{ url_for('todos.todo_file_add', number=t.number) }}" enctype="multipart/form-data" class="todo-inline-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="todo-files" class="sr-only">Files</label>
+    <input id="todo-files" name="files" type="file" multiple
+           accept=".png,.jpg,.jpeg,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.zip,.msg">
+    <button type="submit" class="btn">Upload</button>
+  </form>
+  <p class="muted todo-hint">Images, PDF, Office, text and ZIP; up to {{ limits.LIMIT_TEXT }} per upload and {{ limits.MAX_PER_TODO }} files per to-do. No video, audio or GIF: add a link for those.</p>
+  <form method="post" action="{{ url_for('todos.todo_link_add', number=t.number) }}" class="todo-inline-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="link-url" class="sr-only">Link</label>
+    <input id="link-url" name="url" type="url" maxlength="2000" required placeholder="https://…">
+    <label for="link-title" class="sr-only">Link title</label>
+    <input id="link-title" name="title" type="text" maxlength="200" placeholder="Title (optional)">
+    <button type="submit" class="btn">Add link</button>
+  </form>
+</section>
+
+<section class="block" id="send">
+  <div class="block-head"><h2>Project work</h2></div>
+  {% if t.task_number %}
+  <p>This to-do is {% if task_slug %}<a href="{{ url_for('tasks.task_page', slug=task_slug, number=t.task_number) }}">task T-{{ t.task_number }} in {{ t.project_name }}</a>{% else %}task T-{{ t.task_number }}{% endif %}.</p>
+  {% elif targets %}
+  <form method="post" action="{{ url_for('todos.todo_send', number=t.number) }}" class="todo-inline-add"
+        data-confirm="Send this to-do to a project?" data-confirm-detail="A central task is made from its title and notes, assigned to you; a runner can then plan and build it." data-confirm-action="Send to the project">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="send-project" class="sr-only">Project</label>
+    <select id="send-project" name="project" required>
+      {% for p in targets %}<option value="{{ p.slug }}"{% if p.id == t.project_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn">Send to a project</button>
+  </form>
+  <p class="muted todo-hint">Makes a central task from this to-do, so the auto-runner can build it.</p>
+  {% else %}
+  <p class="muted">You are not a developer in any project, so this to-do cannot become a task.</p>
+  {% endif %}
+</section>
+
+<section class="block">
+  <div class="block-head"><h2>Delete</h2></div>
+  {{ ui.danger_form(url_for('todos.todo_delete', number=t.number), "Delete to-do", "Delete this to-do?", t.title ~ ", with its checklist, files and links. This cannot be undone.") }}
+</section>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,111 @@
+"""Quick add for My to-dos (central task T-41, D4): one line in, the to-do's fields out.
+
+    parse("Demo to CEO fri 3pm !1 #sales @CBPP", today) ->
+        {"title": "Demo to CEO", "priority": 1, "labels": ["sales"], "project": "CBPP",
+         "due_on": "2026-12-04", "due_time": "15:00"}
+
+Tokens (each a whole word, anywhere in the line; the rest is the title):
+- `!1` to `!4`: priority (1 is the most urgent).
+- `#label`: a label (letters, digits, `_` and `-`, at most 30); a `#` inside a word is text.
+- `@name`: a project (a central project's slug or name, else kept as a plain name by the caller).
+- A date: `today`, `tomorrow` (`tmrw`), a weekday (`mon` ... `sunday`: the next one, today when it is today),
+  `next week` (next Monday), `dd/mm`, `dd/mm/yyyy` or `yyyy-mm-dd` (a dd/mm already past this year means next year).
+- A time: `3pm`, `3:30pm`, `15:00`, optionally after `at`.
+`today` is the person's local date; nothing here reads a clock.
+"""
+import datetime
+import re
+
+WEEKDAYS = {name: i for i, names in enumerate((("mon", "monday"), ("tue", "tues", "tuesday"),
+                                                ("wed", "wednesday"), ("thu", "thur", "thurs", "thursday"),
+                                                ("fri", "friday"), ("sat", "saturday"), ("sun", "sunday")))
+            for name in names}
+LABEL = re.compile(r"^#([\w-]{1,30})$", re.UNICODE)
+PROJECT = re.compile(r"^@([\w.-]{1,100})$", re.UNICODE)
+PRIORITY = re.compile(r"^!([1-4])$")
+DMY = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{4}))?$")
+ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+TIME12 = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$", re.I)
+TIME24 = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+MAX_LABELS = 10
+
+
+def _date(word, today):
+    w = word.lower()
+    if w == "today":
+        return today
+    if w in ("tomorrow", "tmrw"):
+        return today + datetime.timedelta(days=1)
+    if w in WEEKDAYS:
+        return today + datetime.timedelta(days=(WEEKDAYS[w] - today.weekday()) % 7)
+    m = ISO.match(w)
+    if m:
+        try:
+            return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    m = DMY.match(w)
+    if m:
+        year = int(m.group(3)) if m.group(3) else today.year
+        try:
+            got = datetime.date(year, int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return None
+        if not m.group(3) and got < today:
+            try:
+                got = got.replace(year=year + 1)
+            except ValueError:
+                return None
+        return got
+    return None
+
+
+def _time(word):
+    m = TIME12.match(word)
+    if m:
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        if not 1 <= hour <= 12 or minute > 59:
+            return None
+        hour = hour % 12 + (12 if m.group(3).lower() == "pm" else 0)
+        return "%02d:%02d" % (hour, minute)
+    m = TIME24.match(word)
+    if m:
+        return "%02d:%02d" % (int(m.group(1)), int(m.group(2)))
+    return None
+
+
+def parse(text, today):
+    """-> {"title", "priority", "labels", "project", "due_on", "due_time"}; the title keeps every word that is not a
+    token. When nothing but tokens was typed, the title is the whole line as typed."""
+    words = (text or "").split()
+    out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None}
+    keep = []
+    i = 0
+    while i < len(words):
+        word, low = words[i], words[i].lower()
+        nxt = words[i + 1].lower() if i + 1 < len(words) else ""
+        if PRIORITY.match(word) and out["priority"] is None:
+            out["priority"] = int(word[1])
+        elif LABEL.match(word):
+            label = LABEL.match(word).group(1).lower()
+            if label not in out["labels"] and len(out["labels"]) < MAX_LABELS:
+                out["labels"].append(label)
+        elif PROJECT.match(word) and out["project"] is None:
+            out["project"] = PROJECT.match(word).group(1)
+        elif low == "next" and nxt == "week" and out["due_on"] is None:
+            out["due_on"] = (today + datetime.timedelta(days=7 - today.weekday())).isoformat()
+            i += 1
+        elif low == "at" and out["due_time"] is None and _time(nxt):
+            out["due_time"] = _time(nxt)
+            i += 1
+        elif out["due_on"] is None and _date(word, today):
+            out["due_on"] = _date(word, today).isoformat()
+        elif out["due_time"] is None and _time(word):
+            out["due_time"] = _time(word)
+        else:
+            keep.append(word)
+        i += 1
+    if out["due_time"] and not out["due_on"]:
+        out["due_on"] = today.isoformat()
+    out["title"] = " ".join(keep) or " ".join(words)
+    return out

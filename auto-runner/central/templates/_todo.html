@@ -1,0 +1,42 @@
+{#- Pieces of My to-dos (central task T-41). -#}
+
+{% macro priority(t) -%}
+{%- if t.priority %}<span class="todo-pri p{{ t.priority }}" title="Priority {{ t.priority }}">P{{ t.priority }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro due(t) -%}
+{%- if t.due_on %}<span class="todo-due{% if t.due %} {{ t.due }}{% endif %}" title="Due {{ t.due_on }}{% if t.due_time %} {{ t.due_time }}{% endif %}">{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text or t.due_on }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro meta(t) -%}
+<div class="row-sub todo-meta">
+  {{ due(t) }}
+  {%- for l in t.labels %} <span class="todo-label">#{{ l }}</span>{% endfor %}
+  {%- if t.project_name %} <span class="todo-project">@{{ t.project_name }}</span>{% endif %}
+  {%- if t.task_number %} <span class="muted">→ T-{{ t.task_number }}</span>{% endif %}
+  {%- if t.repeats %} <span class="muted" title="Repeats {{ t.repeats }}">↻ {{ t.repeats }}</span>{% endif %}
+  {%- if t.checks %} <span class="muted" title="Checklist">☑ {{ t.checked }}/{{ t.checks }}</span>{% endif %}
+  {%- if t.files or t.links %} <span class="muted" title="Outputs">📎 {{ t.files + t.links }}</span>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro card(t, request) -%}
+<article class="board-card todo-card{% if t.due == 'overdue' %} overdue{% endif %}" data-todo="{{ t.number }}" data-status="{{ t.status }}"
+         tabindex="0" aria-describedby="todo-drag-help">
+  <div class="card-top">
+    <span class="todo-handle" data-drag-handle aria-hidden="true" title="Drag to move">⠿</span>
+    {{ priority(t) }}
+    <span class="task-no muted">#{{ t.number }}</span>
+  </div>
+  <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+  {{ meta(t) }}
+  <form method="post" action="{{ url_for('todos.todo_move', number=t.number) }}" class="todo-steps" aria-label="Move {{ t.title }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+    {% if t.status != 'todo' %}<button type="submit" name="dir" value="left" class="icon-btn" title="Move to the column on the left" aria-label="Move left">◀</button>{% endif %}
+    {% if t.status != 'done' %}<button type="submit" name="dir" value="up" class="icon-btn" title="Move up" aria-label="Move up">▲</button>
+    <button type="submit" name="dir" value="down" class="icon-btn" title="Move down" aria-label="Move down">▼</button>
+    <button type="submit" name="dir" value="right" class="icon-btn" title="Move to the column on the right" aria-label="Move right">▶</button>{% endif %}
+  </form>
+</article>
+{%- endmacro %}
