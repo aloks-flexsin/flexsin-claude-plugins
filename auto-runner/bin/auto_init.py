@@ -37,6 +37,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -128,6 +129,36 @@ CI_SETUP = {
     'go test ./...': '      - uses: actions/setup-go@v5\n        with:\n          go-version: stable\n',
     'cargo test': '',
 }
+
+
+PIPELINES_PATH = Path('bitbucket-pipelines.yml')            # Bitbucket Cloud's CI (central task T-40)
+PIPELINES_SETUP = {
+    'npm test': ('node:20', ['npm ci']),
+    'python -m pytest -q': ('python:3.12', ['python -m pip install --upgrade pip pytest',
+                                            'if [ -f requirements.txt ]; then pip install -r requirements.txt; fi']),
+    'dotnet test': ('mcr.microsoft.com/dotnet/sdk:8.0', []),
+    'go test ./...': ('golang:1', []),
+    'cargo test': ('rust:1', []),
+}
+
+
+def origin_forge(project):
+    """'bitbucket' or 'github' for the project's origin (as configured), else None."""
+    got = subprocess.run(['git', '-C', str(project), 'config', '--get', 'remote.origin.url'], capture_output=True,
+                         text=True, encoding='utf-8', errors='replace')
+    return _load('autorunner_forge_init', 'autoforge.py').forge_for(got.stdout.strip())[0] if got.returncode == 0 else None
+
+
+def pipelines_ci(cmd):
+    """A minimal bitbucket-pipelines.yml that runs `cmd` on every pull request (the check the Supervisor's merge gate
+    waits for on Bitbucket), or None for a command it has no image for."""
+    if cmd not in PIPELINES_SETUP:
+        return None
+    image, setup = PIPELINES_SETUP[cmd]
+    script = ''.join(f'          - {line}\n' for line in [*setup, cmd])
+    return ('# Added by /auto-runner:setup: the Supervisor merges a pull request only when its checks pass.\n'
+            f'image: {image}\n\npipelines:\n  pull-requests:\n    \'**\':\n      - step:\n          name: tests\n'
+            f'          script:\n{script}')
 
 
 RELEASE_WF = Path('.github') / 'workflows' / 'release.yml'
@@ -466,10 +497,25 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
         notes.append(routing_how)
         routing_how = None
 
-    ci_text = ci_workflow(cmd) if cmd and not has_ci(project) else None
-    if cmd and not has_ci(project) and ci_text is None:
-        notes.append(f'No CI workflow and none is known for `{cmd}`: add one so the Supervisor can merge (it waits for '
-                     'green checks).')
+    bitbucket = origin_forge(project) == 'bitbucket'
+    if bitbucket:                                        # Bitbucket Cloud (central task T-40): Pipelines, no GH Actions
+        has = (project / PIPELINES_PATH).exists()
+        ci_text, ci_rel = (pipelines_ci(cmd) if cmd and not has else None), PIPELINES_PATH
+        if cmd and not has and ci_text is None:
+            notes.append(f'No bitbucket-pipelines.yml and none is known for `{cmd}`: add one so the Supervisor can '
+                         'merge (it waits for green checks).')
+        notes.append('Bitbucket repository: the release and version workflows are GitHub Actions only, so they are not '
+                     'added here.')
+        if _load('autorunner_forge_init', 'autoforge.py').bitbucket_credentials(env)[0] is None:
+            notes.append('Bitbucket credentials are missing: set AUTO_RUNNER_BITBUCKET_USER and '
+                         'AUTO_RUNNER_BITBUCKET_PASSWORD (an app password or API token with repository and pull '
+                         'request read/write), or AUTO_RUNNER_BITBUCKET_TOKEN (an access token), on the runner\'s '
+                         'computer; without them the runner pushes but opens no pull request and nothing is merged.')
+    else:
+        ci_text, ci_rel = (ci_workflow(cmd) if cmd and not has_ci(project) else None), CI_PATH
+        if cmd and not has_ci(project) and ci_text is None:
+            notes.append(f'No CI workflow and none is known for `{cmd}`: add one so the Supervisor can merge (it waits '
+                         'for green checks).')
     found = []
     if (project / '.claude' / 'commands' / 'auto.md').exists():
         found.append('.claude/commands/auto.md (project `auto` command)')
@@ -481,8 +527,8 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
             'central_add': central_add if new_cfg is None else None, 'central_notes': central_notes,
             'central_problems': central_problems, 'central_steps': central_steps,
             'routing_file': routing_file, 'routing_how': routing_how,
-            'ci_path': project / CI_PATH if ci_text else None, 'ci_text': ci_text,
-            'release_files': [] if problems else release_files(project, base, new_cfg)}
+            'ci_path': project / ci_rel if ci_text else None, 'ci_text': ci_text,
+            'release_files': [] if problems or bitbucket else release_files(project, base, new_cfg)}
 
 
 def describe(plan):
@@ -516,8 +562,8 @@ def describe(plan):
         lines.append(f'{rel.as_posix()}: create (central task #33: the project tags its releases and checks its version '
                      'on every pull request)')
     if plan.get('ci_path'):
-        lines.append(f'{CI_PATH.as_posix()}: create (runs `{plan["test_cmd"]}` on every pull request; the Supervisor '
-                     'merges only when checks pass)')
+        lines.append(f'{plan["ci_path"].relative_to(plan["project"]).as_posix()}: create (runs `{plan["test_cmd"]}` on '
+                     'every pull request; the Supervisor merges only when checks pass)')
     for f in plan['existing']:
         lines.append(f'Found, left untouched: {f}')
     lines += plan['notes'] + plan['central_notes']

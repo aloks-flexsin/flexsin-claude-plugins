@@ -318,9 +318,10 @@ def confirm_page(question, detail, action_label, cancel_url):
 
 
 def pr_label(url):
-    """'https://github.com/o/r/pull/7' -> '#7'; any other address unchanged."""
+    """'https://github.com/o/r/pull/7' or 'https://bitbucket.org/w/r/pull-requests/7' -> '#7'; any other address
+    unchanged."""
     tail = (url or "").rstrip("/").rsplit("/", 2)
-    return "#" + tail[2] if len(tail) == 3 and tail[1] == "pull" and tail[2].isdigit() else (url or "")
+    return "#" + tail[2] if len(tail) == 3 and tail[1] in ("pull", "pull-requests") and tail[2].isdigit() else (url or "")
 
 
 def safe_next(value):

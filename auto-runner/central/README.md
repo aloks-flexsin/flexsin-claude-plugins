@@ -403,6 +403,11 @@ Every developer's watcher runs a Supervisor pass, so two may act on the same thi
 A plan decision was already once-only (`already: true`). The pass treats these 409s as skipped, not as errors.
 Unverified on the live service.
 
+### Bitbucket pull requests (central task T-40)
+
+A Bitbucket Cloud pull request link (`https://bitbucket.org/<workspace>/<repo>/pull-requests/<n>`) is stored like a
+GitHub one; `ui.pr_label` shows `#<n>` for both shapes. The service itself calls neither forge.
+
 ## Task screenshots (`attachments.py`)
 
 - Images attached to a task, stored in the database (table `task_attachment`, data as `BYTEA`; init-db adds the table to

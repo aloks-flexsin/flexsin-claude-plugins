@@ -87,9 +87,11 @@ MERGE = '/api/v1/supervisor/tasks/%d/merge?project=%s'
 
 
 def pr_number(url):
-    """The pull request number at the end of `https://host/owner/repo/pull/<n>`, or None."""
+    """The pull request number at the end of `https://host/owner/repo/pull/<n>` (GitHub) or
+    `.../pull-requests/<n>` (Bitbucket, central task T-40), or None."""
     parts = urlsplit(url or '').path.rstrip('/').split('/')
-    return int(parts[-1]) if len(parts) >= 2 and parts[-2] == 'pull' and parts[-1].isdigit() else None
+    return (int(parts[-1]) if len(parts) >= 2 and parts[-2] in ('pull', 'pull-requests') and parts[-1].isdigit()
+            else None)
 
 
 RUNNER_BRANCH = '*-claude-auto-runner/*'
@@ -508,11 +510,29 @@ def github_repo(url):
     return None
 
 
+BITBUCKET_PREFIX = 'bitbucket:'
+
+
+def repo_of(url):
+    """The repository a remote URL names, as the Supervisor keeps it: `owner/repo` on GitHub, `bitbucket:workspace/repo`
+    on Bitbucket Cloud (central task T-40), else None."""
+    kind, path = autoforge.forge_for(url)
+    return path if kind == 'github' else (BITBUCKET_PREFIX + path if kind == 'bitbucket' else None)
+
+
+def forge_for_repo(repo, github_token=''):
+    """The forge for a repository kept as `repo_of` writes it: BitbucketForge (credentials from the environment) for
+    `bitbucket:...`, else GithubForge."""
+    if (repo or '').startswith(BITBUCKET_PREFIX):
+        return autoforge.BitbucketForge(repo[len(BITBUCKET_PREFIX):])
+    return autoforge.GithubForge(repo, token=github_token)
+
+
 def origin_repo(repo_dir):
-    """`owner/repo` of a clone's `origin` remote, or None."""
-    got = subprocess.run(['git', '-C', str(repo_dir), 'remote', 'get-url', 'origin'], capture_output=True, text=True,
-                         encoding='utf-8', errors='replace', timeout=60)
-    return github_repo(got.stdout) if got.returncode == 0 else None
+    """The repository of a clone's `origin` remote (`repo_of` its configured URL), or None."""
+    got = subprocess.run(['git', '-C', str(repo_dir), 'config', '--get', 'remote.origin.url'], capture_output=True,
+                         text=True, encoding='utf-8', errors='replace', timeout=60)
+    return repo_of(got.stdout.strip()) if got.returncode == 0 else None
 
 
 def watch_projects(env, origin=origin_repo):
@@ -537,7 +557,7 @@ def watch_projects(env, origin=origin_repo):
             continue
         repo = origin(repo_dir)
         if repo is None:
-            problems.append(f'{slug}: the origin of {repo_dir} is not a GitHub repository')
+            problems.append(f'{slug}: the origin of {repo_dir} is not a GitHub or Bitbucket repository')
             continue
         out.append({'slug': slug, 'repo_dir': repo_dir, 'repo': repo})
     return out, problems
@@ -649,7 +669,7 @@ def watch_main(argv, env, http=None, make_read=None, make_forge=None, make_deplo
     if refused is not None:
         return refused
     make_read = make_read or git_reader
-    make_forge = make_forge or (lambda repo: autoforge.GithubForge(repo, token=s['github_token']))
+    make_forge_for = make_forge or (lambda repo: forge_for_repo(repo, s['github_token']))
     make_deployer = make_deployer or autodeploy.ShellDeployer
     base_ref = s['base']
     out('Supervisor: watching %s every %d s (create %s to stop)' % (', '.join(p['slug'] for p in projects), a.every,
@@ -661,7 +681,7 @@ def watch_main(argv, env, http=None, make_read=None, make_forge=None, make_deplo
                 out('Supervisor: STOP file found: stopping.')
                 return EXIT_OK
             try:
-                forge = make_forge(p['repo'])
+                forge = make_forge_for(p['repo'])
                 result = run_pass(p['slug'], http, make_read(p['repo_dir']), base_ref, forge,
                                   s['merger'] or forge.login() or '', make_deployer(p['repo_dir']), probe)
                 for line in summary(result):
@@ -698,7 +718,7 @@ def main(argv=None, env=None, http=None, read=None, forge=None, out=print, deplo
     refused = check_role(http, out, [s['project']])
     if refused is not None:
         return refused
-    forge = forge or autoforge.GithubForge(s['repo'], token=s['github_token'])
+    forge = forge or forge_for_repo(s['repo'], s['github_token'])
     merger = s['merger'] or forge.login() or ''
     read = read or git_reader(s['repo_dir'])
     deployer = deployer or autodeploy.ShellDeployer(s['repo_dir'])

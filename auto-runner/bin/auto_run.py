@@ -95,6 +95,7 @@ autodocs = _load('autorunner_docs', 'autodocs.py')
 autojourney = _load('autorunner_journey', 'autojourney.py')
 autodeck = _load('autorunner_deck', 'autodeck.py')
 autocentral = _load('autorunner_central', 'autocentral.py')
+autoforge = _load('autorunner_forge_run', 'autoforge.py')
 
 AUTO_DIR = '.auto'
 STALE_NOTE = '(stale artifact)'
@@ -1162,13 +1163,46 @@ def push_branch(project, wt, cfg, base, branch, start=None, name=None, handed=No
     return out
 
 
-def publish(project, wt, cfg, base, branch, pr_runner=None, start=None, name=None, handed=None, draft=False, suite=None):
+def bitbucket_pull_request(wt, remote, base, branch, title, body, draft, client=None):
+    """Open, or reuse and update, the pull request on Bitbucket Cloud (central task T-40) -> (url, existing, error).
+    `client` (a `autoforge.BitbucketForge`) is made from the push remote's URL and the Bitbucket credentials in the
+    environment when not given."""
+    forge_mod = autoforge
+    kind, path = forge_mod.forge_for(remote_url_as_set(wt, remote))
+    if kind != 'bitbucket':
+        return None, False, f'not a Bitbucket remote: {remote}'
+    client = client or forge_mod.BitbucketForge(path)
+    try:
+        found = client.find_open_pr(branch)
+        if found:
+            got = client.update_pr(found['number'], title, body, draft)
+            return got.get('url') or found.get('url'), True, None
+        made = client.open_pr(branch, base, title, body, draft)
+        return made.get('url'), False, None if made.get('url') else 'Bitbucket answered without a pull request link'
+    except forge_mod.ForgeError as e:
+        return None, False, f'Bitbucket pull request failed: {e}'
+
+
+def is_bitbucket_remote(wt, remote):
+    """True when the push remote is on bitbucket.org (the pull request then goes through the Bitbucket API, not gh)."""
+    return autoforge.forge_for(remote_url_as_set(wt, remote))[0] == 'bitbucket'
+
+
+def remote_url_as_set(wt, remote):
+    """The remote's URL as configured (`remote.<name>.url`), before any `url.<x>.insteadOf` rewriting."""
+    return git(wt, 'config', '--get', f'remote.{remote}.url', check=False) or git(wt, 'remote', 'get-url', remote, check=False)
+
+
+def publish(project, wt, cfg, base, branch, pr_runner=None, start=None, name=None, handed=None, draft=False, suite=None,
+            bitbucket=None):
     """Push the run branch (push_branch) and, unless `publish.pull_request` is false, open a pull request into `base`.
     `draft` (a run that stopped with the task's items still open) opens it as a draft, so nothing merges half-done
     work; a pull request that already exists for the branch (an earlier, stopped run of the task) is reused and, when
     this run finished the work, marked ready for review. The description is the team's template filled from the run's
     facts (`autopr`, central task #25; `suite` is the last independent suite line); a reused pull request gets it too
-    (`gh pr edit --body`, draft or not). -> None when publishing is off, else a dict for the `publish` event."""
+    (`gh pr edit --body`, draft or not). A push remote on bitbucket.org opens, or reuses and updates, the pull request
+    through the Bitbucket API instead (`bitbucket_pull_request`, central task T-40; `bitbucket` is a client for tests).
+    -> None when publishing is off, else a dict for the `publish` event."""
     pr_runner = pr_runner or run_pr
     start = start or base
     name = autosafe.runner_name() if name is None else name
@@ -1181,6 +1215,15 @@ def publish(project, wt, cfg, base, branch, pr_runner=None, start=None, name=Non
         ahead = out['commits']
         body = autopr.pr_body(autopr.gather(project, wt, cfg, base, branch, start, suite=suite, name=name), draft)
         title = pr_title(branch, name, ahead)
+        if bitbucket is not None or is_bitbucket_remote(wt, out['remote']):      # Bitbucket Cloud (T-40): its API, not gh
+            url, existing, error = bitbucket_pull_request(wt, out['remote'], base, branch, title, body, draft, bitbucket)
+            if url:
+                out['pr_url'] = url
+                if existing:
+                    out['pr_existing'] = True
+            else:
+                out['pr_error'] = error
+            return out
         code, text = pr_runner(['gh', 'pr', 'create', '--head', branch, '--base', base, '--title', title, '--body', body,
                                 *(['--draft'] if draft else [])], wt)
         url = _pr_url(code, text) or _existing_pr_url(code, text)
