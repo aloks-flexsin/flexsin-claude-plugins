@@ -152,9 +152,11 @@ def origin_forge(project):
 def pipelines_ci(cmd):
     """A minimal bitbucket-pipelines.yml that runs `cmd` on every pull request (the check the Supervisor's merge gate
     waits for on Bitbucket), or None for a command it has no image for."""
-    if cmd not in PIPELINES_SETUP:
+    cmd = ci_command(cmd)
+    found = PIPELINES_SETUP.get(cmd, PIPELINES_SETUP['python -m pytest -q'] if cmd.startswith('python ') else None)
+    if found is None:
         return None
-    image, setup = PIPELINES_SETUP[cmd]
+    image, setup = found
     script = ''.join(f'          - {line}\n' for line in [*setup, cmd])
     return ('# Added by /auto-runner:setup: the Supervisor merges a pull request only when its checks pass.\n'
             f'image: {image}\n\npipelines:\n  pull-requests:\n    \'**\':\n      - step:\n          name: tests\n'
@@ -266,15 +268,52 @@ def has_ci(project):
 def ci_workflow(cmd):
     """A minimal GitHub Actions workflow that runs `cmd` on every pull request (the check the Supervisor's merge gate
     waits for), or None for a command it has no setup for."""
-    if cmd not in CI_SETUP:
+    cmd = ci_command(cmd)
+    setup = CI_SETUP.get(cmd, CI_SETUP['python -m pytest -q'] if cmd.startswith('python ') else None)
+    if setup is None:
         return None
     return ('name: tests\n\n# Added by /auto-runner:init: the Supervisor merges a pull request only when its checks pass.\n'
             'on:\n  pull_request:\n\npermissions:\n  contents: read\n\njobs:\n  tests:\n    runs-on: ubuntu-latest\n'
-            '    steps:\n      - uses: actions/checkout@v4\n' + CI_SETUP[cmd] + f'      - run: {cmd}\n')
+            '    steps:\n      - uses: actions/checkout@v4\n' + setup + f'      - run: {cmd}\n')
+
+
+VENV_PYTHONS = ('.venv/Scripts/python.exe', 'venv/Scripts/python.exe', '.venv/bin/python', 'venv/bin/python')
+
+
+def project_python(project):
+    """The interpreter of the project's own venv (Windows layout first), or plain 'python' when it has none."""
+    p = Path(project)
+    return next((rel for rel in VENV_PYTHONS if (p / rel).is_file()), 'python')
+
+
+def venv_dir(cmd):
+    """'.venv' or 'venv' when `cmd` runs a venv interpreter from VENV_PYTHONS, else None."""
+    first = (cmd or '').split(' ', 1)[0]
+    return first.split('/', 1)[0] if first in VENV_PYTHONS else None
+
+
+def ci_command(cmd):
+    """`cmd` as CI runs it: a venv interpreter becomes plain `python` (the venv is not on the CI runner)."""
+    first, _, rest = (cmd or '').partition(' ')
+    return 'python' + (' ' + rest if rest else '') if first in VENV_PYTHONS else cmd
+
+
+def _pytest_reason(p):
+    if any((p / f).exists() for f in ('pytest.ini', 'conftest.py', 'tox.ini')):
+        return 'pytest files found'
+    if (p / 'pyproject.toml').exists() and 'pytest' in (p / 'pyproject.toml').read_text(encoding='utf-8', errors='replace'):
+        return 'pyproject.toml mentions pytest'
+    tests = p / 'tests'
+    if tests.is_dir() and (any(tests.glob('**/test_*.py')) or any(tests.glob('**/*_test.py'))):
+        return 'test files found under tests/'
+    if any(p.glob('test_*.py')):
+        return 'test_*.py files found in the project root'
+    return None
 
 
 def detect_test_command(project):
-    """-> (command, reason) or ('', reason). A proposal: the person confirms it by applying and may edit .claude/auto.json."""
+    """-> (command, reason) or ('', reason). A proposal: the person confirms it by applying and may edit .claude/auto.json.
+    Python commands use the project's venv interpreter when it has one (project_python)."""
     p = Path(project)
     pkg = p / 'package.json'
     if pkg.exists():
@@ -284,10 +323,14 @@ def detect_test_command(project):
             scripts = {}
         if isinstance(scripts, dict) and scripts.get('test'):
             return 'npm test', 'package.json has a "test" script'
-    if any((p / f).exists() for f in ('pytest.ini', 'conftest.py', 'tox.ini')) or (
-            (p / 'pyproject.toml').exists() and 'pytest' in (p / 'pyproject.toml').read_text(encoding='utf-8', errors='replace')) or (
-            (p / 'tests').is_dir() and any((p / 'tests').glob('test_*.py'))):
-        return 'python -m pytest -q', 'pytest files found'
+    py = project_python(p)
+    via = f' (run with {py})' if py != 'python' else ''
+    for runner in ('tests/run_all.py', 'run_tests.py'):
+        if (p / runner).is_file():
+            return f'{py} {runner}', f'{runner} found{via}'
+    why = _pytest_reason(p)
+    if why:
+        return f'{py} -m pytest -q', why + via
     if any(p.glob('*.sln')) or any(p.glob('*.csproj')) or any(p.glob('*/*.csproj')):
         return 'dotnet test', 'a .NET solution or project found'
     if (p / 'go.mod').exists():
@@ -450,6 +493,10 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
         new_cfg = {}
         if cmd:
             new_cfg['test_command'] = cmd
+            if venv_dir(cmd):                    # git does not carry the venv: link it into each run's worktree
+                new_cfg['share_dirs'] = [venv_dir(cmd)]
+                notes.append(f'share_dirs: {venv_dir(cmd)} is linked into the worktree of each run so the tests use '
+                             "the project's venv; CI runs the same command with plain python.")
         else:
             new_cfg['check_only'] = True
             notes.append(f'{why}: auto.json will say check_only (results are "{autosafe.NO_TESTS}") until you set test_command.')
