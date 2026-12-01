@@ -25,7 +25,7 @@ import json
 import re
 import secrets
 
-from flask import Blueprint, Response, abort, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
 from . import attachments, auth, projects, sessions, tasks, todofiles, todoparse, ui
 from .db import get_db
@@ -857,8 +857,8 @@ def project_slug(db, project_id):
 # ---------- pages ----------
 
 def _fail(exc, back):
-    """A refused change: JSON for the script, else the page it came from with the message."""
-    if request.is_json:
+    """A refused change: JSON for the script (`{error}` with its status), else the page it came from with the message."""
+    if request.is_json or _panel_mode():
         response = jsonify(error=str(exc))
         response.status_code = exc.status
         return response
@@ -874,6 +874,54 @@ def _quote(text):
 
 def _back(default):
     return ui.safe_next(request.form.get("next")) or default
+
+
+def _panel_mode():
+    """The board's script sends `X-Todo-Panel: 1` (an action) or `fields` (a field saved as you leave it) to get JSON
+    back instead of a redirect (central task T-44)."""
+    return request.headers.get("X-Todo-Panel") in ("1", "fields")
+
+
+def _page_context(number):
+    """What the to-do page and the side panel show for to-do `number`, or None for anyone else's."""
+    db, moment = get_db(), auth.now()
+    row = get(db, g.account, number)
+    if row is None:
+        return None
+    row["due"], row["due_text"] = due_state(row, moment), due_text(row, moment)
+    items = checks(db, row["id"])
+    return dict(t=row, checks=items, checked=sum(1 for c in items if c["done"]),
+                files=files_of(db, row["id"]), links=links_of(db, row["id"]), names=NAMES,
+                repeats=REPEATS, day_names=DAY_NAMES, limits=todofiles,
+                used=used_bytes(db, g.account), targets=send_targets(db, g.account),
+                task_slug=project_slug(db, row["project_id"]) if row["task_number"] else None,
+                visible=projects.visible_to(db, g.account), inline=todofiles.INLINE, size_text=size_text,
+                hours_text=hours_text, day_limit=DAY_LIMIT, max_parts=MAX_PARTS)
+
+
+def _reply(number, back, closed=False, go=None, error=None):
+    """After a change: a redirect for a plain form, else JSON for the board's script with the board's columns, the
+    hours strip and the to-do's panel (each rendered by the board's own templates), `closed` when the to-do is gone,
+    `go` to leave for another page, and `error` for a change that was partly refused."""
+    if not _panel_mode():
+        if error:
+            return redirect(back + ("&" if "?" in back else "?") + "error=" + _quote(error))
+        return redirect(back)
+    db, moment = get_db(), auth.now()
+    rows = all_of(db, g.account, moment)
+    out = {"ok": not error, "number": number, "closed": closed,
+           "columns": render_template("_todo_columns.html", columns=board(rows)),
+           "load": render_template("_todo_load.html", load=load(rows, moment, last_offset(db, g.account))
+                                   if any(not r["archived"] for r in rows) else None)}
+    if go:
+        out["go"] = go
+    if error:
+        out["error"] = error
+    if not closed:
+        context = _page_context(number)
+        if context is not None:
+            out["panel"] = render_template("_todo_panel.html", **context)
+    return jsonify(out)
 
 
 @bp.get("/todos")
@@ -914,19 +962,36 @@ def todos_archive():
 @bp.get("/todos/<int:number>")
 @auth.login_required
 def todo_page(number):
-    db = get_db()
-    row = get(db, g.account, number)
-    if row is None:
+    context = _page_context(number)
+    if context is None:
         abort(404)
-    row["due"], row["due_text"] = due_state(row, auth.now()), due_text(row, auth.now())
-    items = checks(db, row["id"])
-    return render_template("todo.html", t=row, checks=items, checked=sum(1 for c in items if c["done"]),
-                           files=files_of(db, row["id"]), links=links_of(db, row["id"]), names=NAMES,
-                           repeats=REPEATS, day_names=DAY_NAMES, error=request.args.get("error"), limits=todofiles,
-                           used=used_bytes(db, g.account), targets=send_targets(db, g.account),
-                           task_slug=project_slug(db, row["project_id"]) if row["task_number"] else None,
-                           visible=projects.visible_to(db, g.account), inline=todofiles.INLINE, size_text=size_text,
-                           hours_text=hours_text, day_limit=DAY_LIMIT, max_parts=MAX_PARTS)
+    return render_template("todo.html", error=request.args.get("error"), **context)
+
+
+@bp.get("/todos/<int:number>/panel")
+@auth.login_required
+def todo_panel(number):
+    """The to-do's content alone, for the board's side panel (T-44)."""
+    context = _page_context(number)
+    if context is None:
+        abort(404)
+    response = make_response(render_template("_todo_panel.html", **context))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.post("/todos/<int:number>/status")
+@auth.login_required
+def todo_status(number):
+    """Move the to-do to another column (top of it), from the status menu on its page or panel (T-44)."""
+    status = request.form.get("status", "")
+    try:
+        if status not in [k for k, _ in BOARD]:
+            raise TodoError("the status is todo, doing, waiting or done")
+        set_status(get_db(), g.account, number, status, auth.now())
+    except TodoError as exc:
+        return _fail(exc, url_for("todos.todo_page", number=number))
+    return _reply(number, url_for("todos.todo_page", number=number))
 
 
 @bp.post("/todos/<int:number>")
@@ -940,7 +1005,7 @@ def todo_edit(number):
         update(get_db(), g.account, number, fields, auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todo_page", number=number))
+    return _reply(number, url_for("todos.todo_page", number=number))
 
 
 @bp.post("/todos/<int:number>/split")
@@ -951,7 +1016,7 @@ def todo_split(number):
               request.form.get("skip_weekends") == "1", auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todos_page"))
+    return _reply(number, url_for("todos.todos_page"))
 
 
 @bp.post("/todos/<int:number>/move")
@@ -971,7 +1036,7 @@ def todo_move(number):
         step(db, g.account, number, request.form.get("dir", ""), moment)
     except TodoError as exc:
         return _fail(exc, _back(url_for("todos.todos_page")))
-    return redirect(_back(url_for("todos.todos_page")))
+    return _reply(number, _back(url_for("todos.todos_page")))
 
 
 def _status_route(number, status, reason=None):
@@ -979,7 +1044,7 @@ def _status_route(number, status, reason=None):
         set_status(get_db(), g.account, number, status, auth.now(), reason=reason)
     except TodoError as exc:
         return _fail(exc, _back(url_for("todos.todo_page", number=number)))
-    return redirect(_back(url_for("todos.todo_page", number=number)))
+    return _reply(number, _back(url_for("todos.todo_page", number=number)))
 
 
 @bp.post("/todos/<int:number>/done")
@@ -1012,7 +1077,7 @@ def todo_delete(number):
         return ui.confirm_page("Delete this to-do?", "%s, with its checklist, files and links. This cannot be undone."
                                % row["title"], "Delete to-do", back)
     delete(db, g.account, number)
-    return redirect(url_for("todos.todos_page"))
+    return _reply(number, url_for("todos.todos_page"), closed=True)
 
 
 @bp.post("/todos/<int:number>/checks")
@@ -1022,7 +1087,7 @@ def todo_check_add(number):
         add_check(get_db(), g.account, number, request.form.get("text", ""), auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todo_page", number=number) + "#checklist")
+    return _reply(number, url_for("todos.todo_page", number=number) + "#checklist")
 
 
 @bp.post("/todos/<int:number>/checks/<check_id>/<action>")
@@ -1034,7 +1099,7 @@ def todo_check_change(number, check_id, action):
         change_check(get_db(), g.account, number, check_id, action, auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todo_page", number=number) + "#checklist")
+    return _reply(number, url_for("todos.todo_page", number=number) + "#checklist")
 
 
 @bp.post("/todos/<int:number>/files")
@@ -1051,9 +1116,9 @@ def todo_file_add(number):
         if why:
             problems.append(why)
     back = url_for("todos.todo_page", number=number)
-    if problems:
+    if problems and not _panel_mode():
         return redirect(back + "?error=" + _quote("; ".join(problems)) + "#outputs")
-    return redirect(back + "#outputs")
+    return _reply(number, back + "#outputs", error="; ".join(problems) or None)
 
 
 @bp.get("/todos/<int:number>/files/<file_id>")
@@ -1080,7 +1145,7 @@ def todo_file_delete(number, file_id):
     if not ui.confirmed():
         return ui.confirm_page("Delete %s?" % row["filename"], "The file is removed from this to-do.", "Delete file", back)
     delete_file(db, g.account, number, file_id)
-    return redirect(back)
+    return _reply(number, back)
 
 
 @bp.post("/todos/<int:number>/links")
@@ -1090,7 +1155,7 @@ def todo_link_add(number):
         add_link(get_db(), g.account, number, request.form.get("url", ""), request.form.get("title", ""), auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todo_page", number=number) + "#outputs")
+    return _reply(number, url_for("todos.todo_page", number=number) + "#outputs")
 
 
 @bp.post("/todos/<int:number>/links/<link_id>/delete")
@@ -1100,7 +1165,7 @@ def todo_link_delete(number, link_id):
         delete_link(get_db(), g.account, number, link_id)
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("todos.todo_page", number=number) + "#outputs")
+    return _reply(number, url_for("todos.todo_page", number=number) + "#outputs")
 
 
 @bp.post("/todos/<int:number>/send")
@@ -1110,4 +1175,5 @@ def todo_send(number):
         project, task = send(get_db(), g.account, number, request.form.get("project", ""), auth.now())
     except TodoError as exc:
         return _fail(exc, url_for("todos.todo_page", number=number))
-    return redirect(url_for("tasks.task_page", slug=project["slug"], number=task["number"]))
+    go = url_for("tasks.task_page", slug=project["slug"], number=task["number"])
+    return _reply(number, go, go=go)

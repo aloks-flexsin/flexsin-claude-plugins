@@ -30,9 +30,18 @@
     {{ priority(t) }}
     <span class="task-no muted">#{{ t.number }}</span>
   </div>
-  <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+  <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}" data-todo-open="{{ t.number }}" title="Open (double-click to rename)">{{ t.title }}</a>
   {{ meta(t) }}
-  <form method="post" action="{{ url_for('todos.todo_move', number=t.number) }}" class="todo-steps" aria-label="Move {{ t.title }}">
+  {%- if t.status != 'done' %}
+  {#- Quick edits (T-44): shown by the script only; each opens a small picker. -#}
+  <div class="todo-chips" data-todo-chips>
+    <button type="button" class="todo-chip" data-chip="priority" data-value="{{ t.priority or '' }}" aria-label="Priority: {{ ('P%d' % t.priority) if t.priority else 'none' }}">{{ ('P%d' % t.priority) if t.priority else '+ priority' }}</button>
+    <button type="button" class="todo-chip" data-chip="est" data-value="{{ t.est_input }}" aria-label="Estimate: {{ t.est_text or 'none' }}">⏱ {{ t.est_text or '+ hours' }}</button>
+    <button type="button" class="todo-chip" data-chip="due" data-value="{{ t.due_on or '' }}" aria-label="Due: {{ t.due_text or 'none' }}">📅 {{ t.due_text or '+ due' }}</button>
+  </div>
+  {%- endif %}
+  <div class="todo-card-actions">
+  <form method="post" action="{{ url_for('todos.todo_move', number=t.number) }}" class="todo-steps" aria-label="Move {{ t.title }}" data-todo-quick>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
     {% if t.status != 'todo' %}<button type="submit" name="dir" value="left" class="icon-btn" title="Move to the column on the left" aria-label="Move left">◀</button>{% endif %}
@@ -40,5 +49,13 @@
     <button type="submit" name="dir" value="down" class="icon-btn" title="Move down" aria-label="Move down">▼</button>
     <button type="submit" name="dir" value="right" class="icon-btn" title="Move to the column on the right" aria-label="Move right">▶</button>{% endif %}
   </form>
+  {%- if t.status != 'done' %}
+  <form method="post" action="{{ url_for('todos.todo_done', number=t.number) }}" class="todo-done-form" data-todo-quick>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+    <button type="submit" class="icon-btn todo-done-btn" title="Mark done" aria-label="Mark {{ t.title }} done">✓</button>
+  </form>
+  {%- endif %}
+  </div>
 </article>
 {%- endmacro %}

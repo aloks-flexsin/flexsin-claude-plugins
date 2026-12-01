@@ -30,7 +30,8 @@
         if (v === "ok" && dialog.form) {
           var f = dialog.form, hidden = document.createElement("input");
           hidden.type = "hidden"; hidden.name = "confirm"; hidden.value = "1";
-          f.appendChild(hidden); dialog.close(); f.submit();
+          f.appendChild(hidden); dialog.close();
+          if (f.closest("[data-todo-panel]")) todoPanelSubmit(f, "1"); else f.submit();   /* T-44: stays in the panel */
         }
       });
     }
@@ -487,4 +488,273 @@
   document.querySelectorAll('[data-repeat-days] input[name="days"]').forEach(function (c) {
     c.addEventListener("change", function () { var sel = document.querySelector("[data-repeats]"); if (sel && c.checked) sel.value = "days"; });
   });
+  /* Edit to-dos on the board (central task T-44): a side panel (a bottom sheet on phones) with the to-do's content,
+     fields saved as you leave them, and quick edits on the cards (double-click or F2 renames; priority, estimate and
+     due chips; ✓ done). Every change posts the same forms as without this file, with X-Todo-Panel, and swaps in the
+     board's columns, the hours strip and the panel that come back. Without this file, links open the to-do's page. */
+  var todoPanel = document.querySelector("[data-todo-panel]");
+  var todoPanelBody = todoPanel && todoPanel.querySelector("[data-panel-body]");
+  var todoCurrent = null, todoReturnFocus = null, todoChanged = false, todoClickTimer = null;
+
+  function todoCsrf() {
+    var b = document.querySelector("[data-todo-board]");
+    var i = document.querySelector('input[name="csrf_token"]');
+    return (b && b.getAttribute("data-csrf-token")) || (i && i.value) || "";
+  }
+  function todoUrl(n) {
+    var u = new URL(window.location.href);
+    if (n) u.searchParams.set("open", String(n)); else u.searchParams.delete("open");
+    return u.pathname + u.search + u.hash;
+  }
+  function todoSay(text, saved) {
+    if (!todoPanelBody) return;
+    var msg = todoPanelBody.querySelector("[data-panel-msg]"), ok = todoPanelBody.querySelector("[data-panel-saved]");
+    if (msg) { msg.textContent = text || ""; msg.hidden = !text; }
+    if (ok) ok.textContent = saved ? "Saved ✓" : "";
+  }
+  function todoBoardMsg(text) {
+    var m = document.querySelector("[data-todo-msg]");
+    if (m) { m.textContent = text || ""; m.hidden = !text; }
+  }
+  function todoMark() {
+    document.querySelectorAll("[data-todo].is-open").forEach(function (c) { c.classList.remove("is-open"); });
+    var card = todoCurrent && document.querySelector('[data-todo="' + todoCurrent + '"]');
+    if (card) card.classList.add("is-open");
+  }
+  function todoFill(html) {
+    todoPanelBody.innerHTML = html;
+    todoPanelBody.querySelectorAll("input[data-tz-offset]").forEach(function (el) { el.value = String(-new Date().getTimezoneOffset()); });
+  }
+  function todoApply(body, mode) {
+    if (body.go) { window.location.href = body.go; return; }
+    var board = document.querySelector("[data-todo-board]"), loadBox = document.querySelector("[data-todo-load]");
+    if (board && body.columns !== undefined) board.innerHTML = body.columns;
+    if (loadBox && body.load !== undefined) loadBox.innerHTML = body.load;
+    todoChanged = true;
+    if (body.closed) { todoClose(true); return; }
+    if (todoPanelBody && body.panel && todoCurrent === body.number) {
+      if (mode === "fields") {                     /* keep the fields being typed in; refresh the header only */
+        var tmp = document.createElement("div"); tmp.innerHTML = body.panel;
+        var fresh = tmp.querySelector("[data-panel-head]"), here = todoPanelBody.querySelector("[data-panel-head]");
+        if (fresh && here) here.replaceWith(fresh);
+      } else {
+        todoFill(body.panel);
+      }
+    }
+    todoMark();
+    if (todoCurrent === body.number) todoSay(body.error || "", !body.error && mode === "fields");
+    else todoBoardMsg(body.error || "");
+  }
+  function todoPost(url, data, mode) {
+    return fetch(url, {
+      method: "POST", credentials: "same-origin", body: data,
+      headers: { "X-Todo-Panel": mode || "1", "X-CSRF-Token": todoCsrf(), "Accept": "application/json" }
+    }).then(function (r) {
+      return r.json().catch(function () { return { error: "not saved (" + r.status + ")" }; }).then(function (b) {
+        if (!r.ok && !b.columns) {
+          if (todoCurrent && todoPanel && !todoPanel.hidden) todoSay(b.error || "not saved"); else todoBoardMsg("Not saved: " + (b.error || r.status));
+          return b;
+        }
+        todoApply(b, mode);
+        return b;
+      });
+    }).catch(function () {
+      var text = "Not saved: the connection failed. Try again.";
+      if (todoCurrent && todoPanel && !todoPanel.hidden) todoSay(text); else todoBoardMsg(text);
+    });
+  }
+  function todoPanelSubmit(form, mode, submitter) {
+    var data = new FormData(form);
+    if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+    return todoPost(form.action, data, mode);
+  }
+  function todoOpen(n, push) {
+    if (!todoPanel || !window.fetch) { window.location.href = "/todos/" + n; return; }
+    n = parseInt(n, 10);
+    if (!todoCurrent) todoReturnFocus = document.activeElement;
+    todoCurrent = n;
+    fetch("/todos/" + n + "/panel", { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.text();
+    }).then(function (html) {
+      todoFill(html);
+      todoPanel.hidden = false;
+      document.body.classList.add("todo-panel-open");
+      todoMark();
+      if (push) history.pushState({ todo: n }, "", todoUrl(n));
+      var h = todoPanelBody.querySelector("h1");
+      if (h) h.focus();
+    }).catch(function () {
+      todoCurrent = null;
+      todoBoardMsg("That to-do could not be opened. It may have been deleted.");
+    });
+  }
+  function todoClose(push) {
+    if (!todoPanel || todoPanel.hidden) { todoCurrent = null; return; }
+    var card = todoCurrent && document.querySelector('[data-todo="' + todoCurrent + '"]');
+    todoPanel.hidden = true;
+    todoPanelBody.innerHTML = "";
+    document.body.classList.remove("todo-panel-open");
+    todoCurrent = null;
+    todoMark();
+    if (push) history.pushState({}, "", todoUrl(null));
+    if (todoChanged && !document.querySelector("[data-todo-board]")) { window.location.reload(); return; }   /* list view */
+    var back = card || todoReturnFocus;
+    if (back && back.focus) back.focus();
+  }
+
+  if (todoPanel && window.fetch && window.FormData) {
+    document.documentElement.classList.add("js-todo");
+    var openParam = new URL(window.location.href).searchParams.get("open");
+    if (openParam && /^\d+$/.test(openParam)) todoOpen(openParam, false);
+    window.addEventListener("popstate", function () {
+      var n = new URL(window.location.href).searchParams.get("open");
+      if (n && /^\d+$/.test(n)) todoOpen(n, false); else todoClose(false);
+    });
+
+    /* Open: a click on a card's title (one click; a double click renames instead). */
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest("[data-todo-open]");
+      if (a && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) {
+        e.preventDefault();
+        if (a.isContentEditable) return;
+        clearTimeout(todoClickTimer);
+        var n = a.getAttribute("data-todo-open");
+        todoClickTimer = setTimeout(function () { todoOpen(n, String(n) !== String(todoCurrent) || todoPanel.hidden); }, a.closest("[data-todo]") ? 230 : 0);
+        return;
+      }
+      if (e.target.closest("[data-panel-close]")) { todoClose(true); return; }
+      if (e.target.closest("[data-todo-panel] [data-days]")) {               /* Every day / Weekdays shortcuts */
+        var form = e.target.closest("form");
+        setTimeout(function () { if (form) todoPanelSubmit(form, "fields"); }, 0);
+      }
+    });
+
+    /* Forms inside the panel and the cards' quick forms post with fetch. */
+    document.addEventListener("submit", function (e) {
+      var f = e.target;
+      if (e.defaultPrevented) return;
+      var inPanel = f.closest("[data-todo-panel]"), quick = f.hasAttribute("data-todo-quick");
+      if (!inPanel && !quick) return;
+      e.preventDefault();
+      todoPanelSubmit(f, quick ? "fields" : "1", e.submitter);
+    });
+
+    /* Fields save as you leave them; the status menu moves at once. */
+    document.addEventListener("change", function (e) {
+      var f = e.target.form;
+      if (!f || !f.closest("[data-todo-panel]")) return;
+      if (f.hasAttribute("data-todo-edit")) { todoPanelSubmit(f, "fields"); return; }
+      if (f.hasAttribute("data-todo-autosubmit")) todoPanelSubmit(f, "1");
+    });
+
+    /* Esc closes; Up and Down open the card above or below. */
+    document.addEventListener("keydown", function (e) {
+      if (todoPanel.hidden || document.querySelector("dialog[open]") || document.querySelector(".todo-picker")) return;
+      var typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+      if (e.key === "Escape") { e.preventDefault(); todoClose(true); return; }
+      if (typing || e.altKey || !/^Arrow(Up|Down)$/.test(e.key) || !todoCurrent) return;
+      var cards = Array.prototype.slice.call(document.querySelectorAll("[data-todo]"));
+      var i = cards.findIndex(function (c) { return c.getAttribute("data-todo") === String(todoCurrent); });
+      var next = cards[i + (e.key === "ArrowUp" ? -1 : 1)];
+      if (i < 0 || !next) return;
+      e.preventDefault();
+      todoOpen(next.getAttribute("data-todo"), false);
+      history.replaceState({ todo: next.getAttribute("data-todo") }, "", todoUrl(next.getAttribute("data-todo")));
+    });
+
+    /* Rename in place: double-click a card's title, or F2 on a focused card. Enter saves, Esc cancels. */
+    function todoRename(card) {
+      var a = card.querySelector("[data-todo-open]");
+      if (!a || a.isContentEditable) return;
+      clearTimeout(todoClickTimer);
+      var before = a.textContent, n = card.getAttribute("data-todo"), done = false;
+      a.contentEditable = "true";
+      a.classList.add("renaming");
+      a.focus();
+      var range = document.createRange(); range.selectNodeContents(a);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      function finish(save) {
+        if (done) return; done = true;
+        a.contentEditable = "false"; a.classList.remove("renaming");
+        var title = a.textContent.replace(/\s+/g, " ").trim();
+        if (!save || !title || title === before) { a.textContent = before; return; }
+        var data = new FormData(); data.append("csrf_token", todoCsrf()); data.append("title", title);
+        todoPost("/todos/" + n, data, "fields");
+      }
+      a.addEventListener("keydown", function k(e) {
+        if (e.key === "Enter") { e.preventDefault(); a.removeEventListener("keydown", k); finish(true); }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); a.removeEventListener("keydown", k); finish(false); }
+      });
+      a.addEventListener("blur", function () { finish(true); }, { once: true });
+    }
+    document.addEventListener("dblclick", function (e) {
+      var a = e.target.closest("[data-todo] [data-todo-open]");
+      if (a) { e.preventDefault(); todoRename(a.closest("[data-todo]")); }
+    });
+    document.addEventListener("keydown", function (e) {
+      var card = e.target.closest && e.target.closest("[data-todo]");
+      if (e.key === "F2" && card && e.target === card) { e.preventDefault(); todoRename(card); }
+      if (e.key === "Enter" && card && e.target === card) { e.preventDefault(); todoOpen(card.getAttribute("data-todo"), true); }
+    });
+
+    /* Chips: a small picker for priority, estimate or due date. */
+    var picker = null;
+    function closePicker() { if (picker) { picker.remove(); picker = null; } }
+    function isoDay(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+    function quickSave(n, fields) {
+      var data = new FormData(); data.append("csrf_token", todoCsrf());
+      Object.keys(fields).forEach(function (k) { data.append(k, fields[k]); });
+      closePicker();
+      return todoPost("/todos/" + n, data, "fields");
+    }
+    function addButton(box, label, onClick, cls) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "todo-pick" + (cls ? " " + cls : "");
+      b.textContent = label; b.addEventListener("click", onClick); box.appendChild(b); return b;
+    }
+    document.addEventListener("click", function (e) {
+      var chip = e.target.closest("[data-chip]");
+      if (picker && !e.target.closest(".todo-picker") && !chip) closePicker();
+      if (!chip) return;
+      e.preventDefault();
+      closePicker();
+      var n = chip.closest("[data-todo]").getAttribute("data-todo"), kind = chip.getAttribute("data-chip");
+      picker = document.createElement("div");
+      picker.className = "todo-picker"; picker.setAttribute("role", "dialog");
+      picker.setAttribute("aria-label", { priority: "Priority", est: "Estimate", due: "Due date" }[kind]);
+      if (kind === "priority") {
+        [1, 2, 3, 4].forEach(function (p) { addButton(picker, "P" + p, function () { quickSave(n, { priority: String(p) }); }, "p" + p); });
+        addButton(picker, "None", function () { quickSave(n, { priority: "" }); });
+      } else if (kind === "est") {
+        [["¼ h", "0.25"], ["½ h", "0.5"], ["1 h", "1"], ["2 h", "2"], ["4 h", "4"], ["8 h", "8"]].forEach(function (x) {
+          addButton(picker, x[0], function () { quickSave(n, { est: x[1] }); });
+        });
+        var inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "1h30m"; inp.size = 6;
+        inp.setAttribute("aria-label", "Estimate in hours"); inp.value = chip.getAttribute("data-value") || "";
+        inp.addEventListener("keydown", function (k) {
+          if (k.key === "Enter") { k.preventDefault(); quickSave(n, { est: inp.value }); }
+          if (k.key === "Escape") closePicker();
+        });
+        picker.appendChild(inp);
+        addButton(picker, "Clear", function () { quickSave(n, { est: "" }); });
+      } else {
+        var today = new Date(), tomorrow = new Date(today.getTime() + 864e5), mon = new Date(today.getTime());
+        mon.setDate(today.getDate() + ((8 - today.getDay()) % 7 || 7));
+        addButton(picker, "Today", function () { quickSave(n, { due_on: isoDay(today) }); });
+        addButton(picker, "Tomorrow", function () { quickSave(n, { due_on: isoDay(tomorrow) }); });
+        addButton(picker, "Next Mon", function () { quickSave(n, { due_on: isoDay(mon) }); });
+        var day = document.createElement("input"); day.type = "date"; day.value = chip.getAttribute("data-value") || "";
+        day.setAttribute("aria-label", "Due date");
+        day.addEventListener("change", function () { if (day.value) quickSave(n, { due_on: day.value }); });
+        picker.appendChild(day);
+        addButton(picker, "Clear", function () { quickSave(n, { due_on: "", due_time: "" }); });
+      }
+      document.body.appendChild(picker);
+      var r = chip.getBoundingClientRect();
+      picker.style.top = (window.scrollY + r.bottom + 4) + "px";
+      picker.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - picker.offsetWidth - 8)) + "px";
+      var first = picker.querySelector("button, input"); if (first) first.focus();
+      picker.addEventListener("keydown", function (k) { if (k.key === "Escape") { closePicker(); chip.focus(); } });
+    });
+  }
 })();

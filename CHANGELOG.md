@@ -23,6 +23,10 @@ All notable changes to this project are written here (Keep a Changelog).
   (`~2h` in quick add); the board counts open hours and the next 7 days and flags a day over 9 hours (My work flags
   today). A long to-do splits over days (16 h at 8 h a day makes two parts on two working days). Needs
   `python -m central init-db`.
+- Central: edit to-dos on the board (central task T-44). A card opens in a side panel (a bottom sheet on phones) with
+  everything its page has; fields save as you leave them and the board updates in place. On the cards: double-click
+  to rename, chips for priority, estimate and due date, and ✓ to mark done. `/todos?open=<n>` links to one; Esc
+  closes. Without JavaScript the to-do page works as before.
 
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client

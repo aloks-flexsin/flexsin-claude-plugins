@@ -1,0 +1,13 @@
+{#- Hours planned (T-43), also sent to the side panel's script after each change (T-44). -#}
+{% if load %}
+{#- Hours planned (T-43): open to-dos with an estimate, on their due day; a day over the limit is flagged. -#}
+<section class="todo-load{% if load.today.over %} over{% endif %}" aria-label="Hours planned">
+  <div class="todo-load-head">
+    <strong>Today {{ load.today.text }}</strong>{% if load.today.over %} <span class="todo-flag" role="alert">over {{ load.limit_text }}: move or split something</span>{% endif %}
+    <span class="muted">· open {{ load.total_text }}{% if load.unscheduled %} ({{ load.unscheduled_text }} without a date){% endif %}</span>
+  </div>
+  <ol class="todo-days-load">
+    {% for d in load.days %}<li class="{% if d.over %}over{% elif d.minutes %}some{% endif %}" title="{{ d.date }}"><span>{{ d.label }}</span><b>{{ d.text }}</b></li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
