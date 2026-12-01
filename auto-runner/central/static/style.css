@@ -617,3 +617,7 @@ aside.stack .block-head .muted{font-size:13px}
 .todo-detail input[type=file]{font:inherit;font-size:13px;flex:1;min-width:0}
 .todo-detail input[type=file]::file-selector-button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);cursor:pointer;margin-right:8px}
 .todo-outputs .inline{margin-left:auto}
+.todo-days{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.todo-days legend{font-size:13px;padding:0 4px}
+.todo-day{display:inline-flex;gap:4px;align-items:center;margin:0;font-weight:500}
+.todo-day-quick{font-size:13px;margin-left:auto}

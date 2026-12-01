@@ -353,7 +353,8 @@ CREATE TABLE IF NOT EXISTS task_share (
 -- My to-dos (central task T-41): each person's private to-dos, outside any project. Only the owner reads or changes
 -- them (an admin and the supervisor included get 404). `pos` orders a column; `due_on`/`due_time` are the owner's local
 -- date and time, `tz_offset` the owner's offset from UTC in minutes when it was set; `repeats` is NULL, daily, weekly
--- or monthly, and `repeat_next` the number of the to-do made when this one was done.
+-- or monthly (the next one when this one is done) or days (on the weekdays of `repeat_days`, seven 0/1 characters,
+-- Monday first, done or not: T-42), and `repeat_next` the number of the to-do made after this one.
 CREATE TABLE IF NOT EXISTS todo (
     id VARCHAR(64) PRIMARY KEY,
     account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
@@ -371,6 +372,7 @@ CREATE TABLE IF NOT EXISTS todo (
     project_id VARCHAR(64) REFERENCES project (id) ON DELETE SET NULL,
     task_number INTEGER,
     repeats VARCHAR(8),
+    repeat_days VARCHAR(7),
     repeat_next INTEGER,
     drop_reason VARCHAR(500),
     created_at VARCHAR(32) NOT NULL,

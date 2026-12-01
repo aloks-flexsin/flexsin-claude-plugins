@@ -475,4 +475,16 @@
       save(card, from);
     });
   }
+  /* A to-do's chosen days: the Every day / Weekdays shortcuts tick the boxes and pick "On chosen days". */
+  document.querySelectorAll("[data-repeat-days] [data-days]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var mask = b.getAttribute("data-days"), box = b.closest("[data-repeat-days]");
+      box.querySelectorAll('input[name="days"]').forEach(function (c) { c.checked = mask.charAt(parseInt(c.value, 10)) === "1"; });
+      var sel = document.querySelector("[data-repeats]");
+      if (sel) sel.value = "days";
+    });
+  });
+  document.querySelectorAll('[data-repeat-days] input[name="days"]').forEach(function (c) {
+    c.addEventListener("change", function () { var sel = document.querySelector("[data-repeats]"); if (sel && c.checked) sel.value = "days"; });
+  });
 })();

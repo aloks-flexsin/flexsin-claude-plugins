@@ -36,7 +36,9 @@ STATUSES = ("todo", "doing", "waiting", "done", "dropped")
 OPEN = ("todo", "doing", "waiting")
 BOARD = (("todo", "To do"), ("doing", "In progress"), ("waiting", "Waiting"), ("done", "Done"))
 NAMES = dict(BOARD, dropped="Dropped")
-REPEATS = ("daily", "weekly", "monthly")
+REPEATS = ("daily", "weekly", "monthly")           # the next one is added when this one is done
+SCHEDULE = "days"                                   # on chosen weekdays (`repeat_days`), done or not (T-42)
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ARCHIVE_DAYS = 30
 MAX_TITLE, MAX_NOTES, MAX_LABEL, MAX_LABELS = 200, 20000, 30, 10
 MAX_PROJECT, MAX_REASON, MAX_CHECK, MAX_CHECKS = 100, 500, 300, 100
@@ -109,9 +111,50 @@ def clean_due(due_on, due_time):
 
 def clean_repeats(value):
     value = (value or "").strip() or None
-    if value is not None and value not in REPEATS:
-        raise TodoError("repeats is daily, weekly or monthly")
+    if value is not None and value not in REPEATS + (SCHEDULE,):
+        raise TodoError("repeats is days, daily, weekly or monthly")
     return value
+
+
+def clean_days(value):
+    """Chosen weekdays -> seven 0/1 characters, Monday first: from such a text, or a list of day indexes (0 is Monday)
+    or names ("mon"). At least one day."""
+    if isinstance(value, str) and re.fullmatch(r"[01]{7}", value):
+        mask = value
+    elif isinstance(value, (list, tuple)):
+        days = set()
+        for v in value:
+            v = str(v).strip().lower()[:3]
+            if v.isdigit() and 0 <= int(v) <= 6:
+                days.add(int(v))
+            elif v.capitalize() in DAY_NAMES:
+                days.add(DAY_NAMES.index(v.capitalize()))
+            else:
+                raise TodoError("the chosen days are Mon to Sun")
+        mask = "".join("1" if i in days else "0" for i in range(7))
+    else:
+        raise TodoError("the chosen days are seven 0/1 characters, Monday first")
+    if "1" not in mask:
+        raise TodoError("choose at least one day")
+    return mask
+
+
+def next_day(mask, start):
+    """The first chosen day on or after `start`."""
+    for i in range(7):
+        day = start + datetime.timedelta(days=i)
+        if mask[day.weekday()] == "1":
+            return day
+    return start
+
+
+def repeat_label(row):
+    """"every day", "weekdays", "weekends", "Mon Wed Fri" for a schedule; "daily", "weekly", "monthly" after done."""
+    if row.get("repeats") != SCHEDULE:
+        return row.get("repeats") or ""
+    mask = row.get("repeat_days") or ""
+    return {"1111111": "every day", "1111100": "weekdays", "0000011": "weekends"}.get(
+        mask, " ".join(d for d, on in zip(DAY_NAMES, mask) if on == "1"))
 
 
 def clean_offset(value, default=0):
@@ -131,6 +174,7 @@ def _shape(row):
     except ValueError:
         labels = []
     row["labels"] = [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else []
+    row["repeat_label"] = repeat_label(row)
     return row
 
 
@@ -226,13 +270,18 @@ def resolve_project(db, account, name):
 
 
 def create(db, account, title, moment, notes="", priority=None, labels=(), due_on=None, due_time=None, tz_offset=0,
-           project=None, repeats=None, status="todo", commit=True):
-    """Add a to-do at the top of its column and commit -> its row."""
+           project=None, repeats=None, status="todo", commit=True, repeat_days=None):
+    """Add a to-do at the top of its column and commit -> its row. `repeat_days` (chosen weekdays) makes it repeat on
+    those days; without a due date it is due on the first of them."""
     title = _text(title, MAX_TITLE, "the title", required=True)
     notes = _text(notes, MAX_NOTES, "the notes")
     priority, labels = clean_priority(priority), clean_labels(list(labels or []))
-    due_on, due_time = clean_due(due_on, due_time)
     repeats = clean_repeats(repeats)
+    if repeat_days is not None or repeats == SCHEDULE:
+        repeats, repeat_days = SCHEDULE, clean_days(repeat_days)
+        if not due_on:
+            due_on = next_day(repeat_days, local_now(clean_offset(tz_offset), moment).date()).isoformat()
+    due_on, due_time = clean_due(due_on, due_time)
     if status not in OPEN:
         raise TodoError("a new to-do is to do, in progress or waiting")
     project_id, project_name = resolve_project(db, account, project) if project else (None, None)
@@ -240,10 +289,10 @@ def create(db, account, title, moment, notes="", priority=None, labels=(), due_o
     todo_id, at = secrets.token_hex(16), _at(moment)
     db.execute("UPDATE todo SET pos = pos + 1 WHERE account_id = ? AND status = ?", (account["id"], status))
     db.execute("INSERT INTO todo (id, account_id, number, title, notes, status, priority, pos, due_on, due_time, tz_offset,"
-               " labels, project_name, project_id, repeats, created_at, updated_at)"
-               " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               " labels, project_name, project_id, repeats, repeat_days, created_at, updated_at)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (todo_id, account["id"], number, title, notes, status, priority, due_on, due_time,
-                clean_offset(tz_offset), json.dumps(labels), project_name, project_id, repeats, at, at))
+                clean_offset(tz_offset), json.dumps(labels), project_name, project_id, repeats, repeat_days, at, at))
     if commit:
         db.commit()
     return get(db, account, number)
@@ -254,7 +303,8 @@ def quick_add(db, account, text, moment, tz_offset=None):
     offset = clean_offset(tz_offset, last_offset(db, account))
     got = todoparse.parse(text, local_now(offset, moment).date())
     return create(db, account, got["title"], moment, priority=got["priority"], labels=got["labels"],
-                  due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset, project=got["project"])
+                  due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset, project=got["project"],
+                  repeat_days=got.get("repeat_days"))
 
 
 def update(db, account, number, fields, moment):
@@ -278,6 +328,10 @@ def update(db, account, number, fields, moment):
         sets["project_id"], sets["project_name"] = resolve_project(db, account, fields["project"])
     if "repeats" in fields:
         sets["repeats"] = clean_repeats(fields["repeats"])
+        sets["repeat_days"] = clean_days(fields.get("repeat_days")) if sets["repeats"] == SCHEDULE else None
+        if sets["repeats"] == SCHEDULE and not sets.get("due_on", row["due_on"]):
+            offset = sets.get("tz_offset", row["tz_offset"])
+            sets["due_on"] = next_day(sets["repeat_days"], local_now(offset, moment).date()).isoformat()
     if sets:
         sets["updated_at"] = _at(moment)
         db.execute("UPDATE todo SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in sets), tuple(sets.values()) + (row["id"],))
@@ -302,19 +356,49 @@ def add_period(due, repeats):
 
 
 def _repeat(db, account, row, moment):
-    """Add the next to-do of a repeating one (once) -> its number or None."""
-    if not row["repeats"] or row["repeat_next"]:
+    """Add the next to-do of one that repeats after it is done (once) -> its number or None."""
+    if row["repeats"] not in REPEATS or row["repeat_next"]:
         return None
     base = datetime.date.fromisoformat(row["due_on"]) if row["due_on"] else local_now(row, moment).date()
+    return _copy(db, account, row, add_period(base, row["repeats"]), moment)
+
+
+def _copy(db, account, row, due, moment):
+    """The next to-do of a repeating one, due on `due`: same title, notes, priority, labels, project, time and
+    schedule; the checklist unticked; no outputs. Links it from `row` (repeat_next) -> its number. The caller commits."""
     nxt = create(db, account, row["title"], moment, notes=row["notes"], priority=row["priority"], labels=row["labels"],
-                 due_on=add_period(base, row["repeats"]).isoformat(), due_time=row["due_time"],
-                 tz_offset=row["tz_offset"], repeats=row["repeats"], commit=False)
+                 due_on=due.isoformat(), due_time=row["due_time"], tz_offset=row["tz_offset"], repeats=row["repeats"],
+                 repeat_days=row.get("repeat_days") if row["repeats"] == SCHEDULE else None, commit=False)
     db.execute("UPDATE todo SET project_id = ?, project_name = ? WHERE id = ?", (row["project_id"], row["project_name"], nxt["id"]))
     for i, check in enumerate(checks(db, row["id"])):
         db.execute("INSERT INTO todo_check (id, todo_id, text, done, pos) VALUES (?, ?, ?, 0, ?)",
                    (secrets.token_hex(16), nxt["id"], check["text"], i))
     db.execute("UPDATE todo SET repeat_next = ? WHERE id = ?", (nxt["number"], row["id"]))
     return nxt["number"]
+
+
+def run_schedules(db, account, moment):
+    """Bring the person's scheduled to-dos up to today (central task T-42) -> how many changed. Central has no
+    scheduler, so this runs when the person opens a page. For the latest to-do of each schedule (`repeats` 'days',
+    no `repeat_next`): when its own local today is a chosen day and it is due before today, a done or dropped one gets
+    a new to-do due today, and an open one is moved to today (never a second copy). Missed days are not back-filled."""
+    heads = db.query("SELECT * FROM todo WHERE account_id = ? AND repeats = ? AND repeat_next IS NULL",
+                     (account["id"], SCHEDULE))
+    changed = 0
+    for row in heads:
+        row = _shape(row)
+        mask = row.get("repeat_days") or ""
+        today = local_now(row, moment).date()
+        if len(mask) != 7 or mask[today.weekday()] != "1" or (row["due_on"] or "") >= today.isoformat():
+            continue
+        if row["status"] in OPEN:
+            db.execute("UPDATE todo SET due_on = ?, updated_at = ? WHERE id = ?", (today.isoformat(), _at(moment), row["id"]))
+        else:
+            _copy(db, account, row, today, moment)
+        changed += 1
+    if changed:
+        db.commit()
+    return changed
 
 
 def set_status(db, account, number, status, moment, position=0, reason=None):
@@ -644,6 +728,7 @@ def _back(default):
 @auth.login_required
 def todos_page():
     db, moment = get_db(), auth.now()
+    run_schedules(db, g.account, moment)
     rows = all_of(db, g.account, moment)
     view = "list" if request.args.get("view") == "list" else "board"
     args = {k: (request.args.get(k) or "").strip()[:100] for k in ("priority", "label", "project", "due", "q", "sort")}
@@ -684,7 +769,7 @@ def todo_page(number):
     items = checks(db, row["id"])
     return render_template("todo.html", t=row, checks=items, checked=sum(1 for c in items if c["done"]),
                            files=files_of(db, row["id"]), links=links_of(db, row["id"]), names=NAMES,
-                           repeats=REPEATS, error=request.args.get("error"), limits=todofiles,
+                           repeats=REPEATS, day_names=DAY_NAMES, error=request.args.get("error"), limits=todofiles,
                            used=used_bytes(db, g.account), targets=send_targets(db, g.account),
                            task_slug=project_slug(db, row["project_id"]) if row["task_number"] else None,
                            visible=projects.visible_to(db, g.account), inline=todofiles.INLINE, size_text=size_text)
@@ -695,6 +780,8 @@ def todo_page(number):
 def todo_edit(number):
     fields = {k: request.form.get(k, "") for k in ("title", "notes", "priority", "labels", "due_on", "due_time",
                                                    "project", "repeats", "tz_offset") if k in request.form}
+    if "repeats" in fields:
+        fields["repeat_days"] = request.form.getlist("days")
     try:
         update(get_db(), g.account, number, fields, auth.now())
     except TodoError as exc:

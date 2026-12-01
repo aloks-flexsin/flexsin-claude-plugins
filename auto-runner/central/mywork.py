@@ -81,6 +81,7 @@ def _todo_items():
     """The person's to-dos due today or overdue (central task T-41); none before init-db made the table."""
     from . import db as _db, todos
     try:
+        todos.run_schedules(get_db(), g.account, auth.now())
         return todos.due_items(get_db(), g.account, auth.now())
     except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
         if not _db.schema_missing(exc):

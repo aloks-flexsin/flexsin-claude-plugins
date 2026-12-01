@@ -14,6 +14,10 @@ All notable changes to this project are written here (Keep a Changelog).
   and Done, close, drop and reopen with an archive, checklists, repeating to-dos, outputs (images, PDF, Office, text,
   ZIP and links, checked by their first bytes; 4 MB per upload, 200 MB per person), "Send to a project" to make a
   central task, and due items on My work. Needs `python -m central init-db`. Unverified against the live service.
+- Central: to-dos can repeat **on chosen days, done or not** (central task T-42): every day, weekdays, weekends or
+  chosen weekdays, from the to-do page or quick add (`Standup every weekday 10am`). On each chosen day a new one is in
+  To do when you open central, even if yesterday's was done; an open one moves to today instead of piling up. Needs
+  `python -m central init-db` (adds `todo.repeat_days`).
 
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
