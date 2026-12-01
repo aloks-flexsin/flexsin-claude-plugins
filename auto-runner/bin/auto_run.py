@@ -900,9 +900,26 @@ class LiveProgress:
         return True
 
 
+def shell_command(cmd, windows=None):
+    """-> `cmd` ready for the shell. On Windows (`windows` defaults to `os.name == 'nt'`) a first token holding `/` that is
+    not already quoted (a venv path such as `.venv/Scripts/python.exe`) gets `\\` separators and double quotes, because
+    cmd.exe reads `.venv/Scripts` as `.venv` with a switch. Anything else, and every command elsewhere, is unchanged."""
+    if windows is None:
+        windows = os.name == 'nt'
+    if not windows or not cmd:
+        return cmd
+    m = re.match(r'(\s*)(\S+)(.*)\Z', cmd, re.S)
+    if not m:
+        return cmd
+    lead, first, rest = m.groups()
+    if '/' not in first or first[0] in '"\'':
+        return cmd
+    return f'{lead}"{first.replace("/", chr(92))}"{rest}'
+
+
 def run_tests(command, cwd):
-    """-> (returncode, output) of the independent suite run."""
-    r = subprocess.run(command, cwd=str(cwd), shell=True, capture_output=True, text=True, encoding='utf-8', errors='replace', env=child_env())
+    """-> (returncode, output) of the independent suite run. Runs `shell_command(command)`; logs keep `command` as is."""
+    r = subprocess.run(shell_command(command), cwd=str(cwd), shell=True, capture_output=True, text=True, encoding='utf-8', errors='replace', env=child_env())
     return r.returncode, (r.stdout or '') + (r.stderr or '')
 
 
