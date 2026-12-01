@@ -5,6 +5,7 @@ person signs in and starts it again when it fails.
     python autoservice.py status  --project DIR            # read-only: installed? running? where is the file?
     python autoservice.py install --project DIR [--apply]  # preview the file and the commands; --apply writes and starts it
     python autoservice.py remove  --project DIR [--apply]  # preview; --apply stops it and deletes the file
+    python autoservice.py run     --project DIR            # the restart loop itself (what a Windows task will start)
 
 - **Linux**: a systemd user unit `~/.config/systemd/user/<name>.service` with `Restart=on-failure` (`RestartSec=60`,
   at most 5 starts in 10 minutes). A clean stop (`.auto/STOP`, or Stop on the central page: the watcher exits 0) is not
@@ -14,7 +15,9 @@ person signs in and starts it again when it fails.
 - **macOS**: a launchd agent `~/Library/LaunchAgents/<name>.plist` with `KeepAlive` = `{SuccessfulExit: false}` (only
   a non-zero exit is restarted) and `ThrottleInterval` 60. Started with `launchctl bootstrap gui/<uid>`. launchd cannot
   skip exit 2, so a second watcher on the same checkout is retried once a minute and refuses each time (harmless).
-- **Windows** is not supported (use WSL, then the Linux unit).
+- **Windows** is not supported yet (use WSL, then the Linux unit). `run` is the restart loop a Windows scheduled task
+  will start: it runs the watcher by the systemd unit's rules (wait `RESTART_SEC` and start again after a failure, never
+  after exit 0 or exit 2, give up after 5 starts in 10 minutes) and opens no console window on Windows.
 
 The file runs this Python on this plugin's `autowatch.py` in the project folder and logs to `.auto/run/watch-service.log`.
 It carries only `PATH` (so `claude` and `git` are found) and, when set, `AUTO_RUNNER_USER`, `AUTO_RUNNER_ACCOUNT` and
@@ -32,6 +35,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -42,6 +46,8 @@ PASSED_ENV = ('AUTO_RUNNER_USER', 'AUTO_RUNNER_ACCOUNT', 'CLAUDE_CONFIG_DIR')
 MARK = 'auto-runner watch service'                      # in every file this tool writes, so it never overwrites another
 RESTART_SEC = 60
 NOT_STARTED_EXIT = 2                                    # autowatch.py: not started (lock held, broken setup)
+START_LIMIT_BURST = 5                                   # the same limits as the systemd unit
+START_LIMIT_INTERVAL = 600
 
 
 class ServiceError(Exception):
@@ -224,6 +230,54 @@ def remove(p, runner=default_runner):
     return done
 
 
+def _log(log_path, line):
+    try:
+        Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, 'a', encoding='utf-8') as f:
+            f.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} autoservice: {line}\n')
+    except OSError:
+        pass
+
+
+def default_spawn(argv, log_path):
+    """Run the watcher to its end, stdout and stderr appended to `log_path`; no console window on Windows."""
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    extra = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
+    try:
+        with open(log_path, 'ab') as log:
+            return subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                  **extra).returncode
+    except OSError as e:
+        _log(log_path, f'could not start the watcher: {e}')
+        return 127
+
+
+def keep_running(project, python=None, spawn=None, sleep=None, clock=None):
+    """Start the watcher for `project` and start it again after a failure, like the systemd unit: return on exit 0 (a
+    clean stop) or NOT_STARTED_EXIT; otherwise wait RESTART_SEC and start again, giving up after START_LIMIT_BURST
+    starts within START_LIMIT_INTERVAL seconds. `spawn(argv, log_path) -> exit code`. -> the last exit code."""
+    project = Path(project).resolve()
+    python, spawn = python or sys.executable, spawn or default_spawn
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    log_path = project / LOG_FILE
+    argv = [str(python), str(WATCH_SCRIPT), '--project', str(project)]
+    starts = []
+    while True:
+        starts.append(clock())
+        code = spawn(argv, log_path)
+        if code in (0, NOT_STARTED_EXIT):
+            return code
+        now = clock()
+        recent = [t for t in starts if now - t < START_LIMIT_INTERVAL]
+        if len(recent) >= START_LIMIT_BURST:
+            _log(log_path, f'the watcher failed {len(recent)} times within {START_LIMIT_INTERVAL} s '
+                           f'(last exit {code}); not starting it again')
+            return code
+        _log(log_path, f'the watcher exited {code}; starting it again in {RESTART_SEC} s')
+        sleep(RESTART_SEC)
+
+
 def describe(p):
     lines = [f'{p["kind"]} service {p["name"]}', f'file: {p["path"]}', '--- file ---', p['text'].rstrip(), '--- end ---']
     lines += [f'would run: {shlex.join(a)}' for a in p['start']]
@@ -232,12 +286,14 @@ def describe(p):
     return '\n'.join(lines)
 
 
-def main(argv=None, runner=default_runner, platform=None, home=None, env=None):
+def main(argv=None, runner=default_runner, platform=None, home=None, env=None, spawn=None, sleep=None, clock=None):
     ap = argparse.ArgumentParser(prog='autoservice.py', description=__doc__.strip().splitlines()[0])
-    ap.add_argument('cmd', choices=('status', 'install', 'remove'))
+    ap.add_argument('cmd', choices=('status', 'install', 'remove', 'run'))
     ap.add_argument('--project', default=os.environ.get('CLAUDE_PROJECT_DIR') or '.')
     ap.add_argument('--apply', action='store_true', help='install/remove: do it (without it, preview only)')
     a = ap.parse_args(argv)
+    if a.cmd == 'run':                                  # the restart loop itself: needs no service definition
+        return keep_running(a.project, spawn=spawn, sleep=sleep, clock=clock)
     try:
         p = plan(a.project, platform=platform, home=home, env=env)
         if a.cmd == 'status':

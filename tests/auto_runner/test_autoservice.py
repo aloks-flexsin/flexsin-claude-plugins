@@ -149,3 +149,69 @@ def test_cli_previews_without_apply_and_exit_codes(project, tmp_path, capsys):
                    'linux', home, ENV) == 0
     assert 'watch service: running' in capsys.readouterr().out
     assert sv.main(['status', '--project', str(project)], run, 'win32', home, ENV) == 2
+
+
+class Spawn:
+    """Fake watcher starts: returns the given exit codes in turn and moves the fake clock on by `step` each start."""
+    def __init__(self, codes, clock=None, step=0):
+        self.codes, self.calls, self.clock, self.step = list(codes), [], clock, step
+
+    def __call__(self, argv, log_path):
+        self.calls.append((argv, log_path))
+        if self.clock is not None:
+            self.clock.t += self.step
+        return self.codes.pop(0)
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def loop(project, codes, step=0, sleep_adds=0):
+    clock, slept = Clock(), []
+
+    def sleep(s):
+        slept.append(s)
+        clock.t += sleep_adds
+
+    spawn = Spawn(codes, clock, step)
+    code = sv.keep_running(project, python='/usr/bin/python3', spawn=spawn, sleep=sleep, clock=clock)
+    return code, spawn, slept
+
+
+def test_run_stops_after_a_clean_exit_or_a_watcher_that_could_not_start(project):
+    for exit_code in (0, 2):
+        code, spawn, slept = loop(project, [exit_code])
+        assert code == exit_code and len(spawn.calls) == 1 and slept == []
+    argv, log_path = spawn.calls[0]
+    assert argv == ['/usr/bin/python3', str(sv.WATCH_SCRIPT), '--project', str(project.resolve())]
+    assert log_path == project.resolve() / '.auto' / 'run' / 'watch-service.log'
+
+
+def test_run_restarts_after_a_failure_waiting_a_minute(project):
+    code, spawn, slept = loop(project, [1, 1, 0])
+    assert code == 0 and len(spawn.calls) == 3 and slept == [60, 60]
+    assert 'starting it again in 60 s' in (project / '.auto' / 'run' / 'watch-service.log').read_text()
+
+
+def test_run_gives_up_after_five_starts_in_ten_minutes(project):
+    code, spawn, slept = loop(project, [1, 1, 1, 1, 1, 1], sleep_adds=60)
+    assert code == 1 and len(spawn.calls) == 5 and len(slept) == 4
+    assert 'not starting it again' in (project / '.auto' / 'run' / 'watch-service.log').read_text()
+
+
+def test_run_keeps_restarting_failures_spread_over_more_than_ten_minutes(project):
+    code, spawn, slept = loop(project, [1] * 9 + [0], sleep_adds=200)
+    assert code == 0 and len(spawn.calls) == 10 and len(slept) == 9
+
+
+def test_cli_run_starts_the_loop_without_a_service_plan(project, tmp_path):
+    spawn, slept = Spawn([1, 0]), []
+    code = sv.main(['run', '--project', str(project)], Runner(), 'win32', tmp_path / 'home', ENV,
+                   spawn=spawn, sleep=slept.append, clock=Clock())
+    assert code == 0 and len(spawn.calls) == 2 and slept == [60]
+    assert spawn.calls[0][0][1:] == [str(sv.WATCH_SCRIPT), '--project', str(project.resolve())]
