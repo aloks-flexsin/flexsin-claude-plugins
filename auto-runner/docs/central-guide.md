@@ -66,6 +66,14 @@ a new task "Runner friction came back: <signature>" is drafted, linked to the ea
   merges pull requests whose checks are green and deploys. Every developer's runner does this; the service makes sure
   each plan, merge, deploy and release happens once, whoever gets there first.
 
+## Bitbucket repositories (central task T-40; unverified against Bitbucket itself)
+A project on Bitbucket Cloud works like a GitHub one once the runner's computer has Bitbucket credentials in its
+environment: `AUTO_RUNNER_BITBUCKET_USER` and `AUTO_RUNNER_BITBUCKET_PASSWORD` (an app password or API token with
+repository and pull request read/write), or `AUTO_RUNNER_BITBUCKET_TOKEN` (an access token). For the always-on service
+on Linux put them in `~/.config/auto-runner/watch.env`; on Windows set them as user environment variables. Setup adds a
+`bitbucket-pipelines.yml` that runs the tests on every pull request, because the Supervisor merges only when checks
+pass. Release and version workflows are GitHub only. Bitbucket Server / Data Center (self-hosted) is not supported.
+
 ## Teammate: the quick way
 Open Claude Code in the project folder (or any folder, to clone) and run **`/auto-runner:central`**. It checks what is
 missing and, with your yes at each step:

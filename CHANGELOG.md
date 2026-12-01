@@ -4,6 +4,12 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- Bitbucket Cloud repositories work end to end (central task T-40): the runner opens or reuses its pull request on
+  Bitbucket, the Supervisor reads its checks and approvals, merges it at the head it checked and deletes the merged
+  runner branch, and setup adds a `bitbucket-pipelines.yml` test check. Needs a Bitbucket app password, API token or
+  access token in the runner's environment. Unverified against Bitbucket itself.
+
 ## [0.29.1] - 2026-11-30
 
 ### Fixed
