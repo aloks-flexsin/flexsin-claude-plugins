@@ -57,18 +57,7 @@
   {% endif %}
 </div>
 
-{% if any_todos and load %}
-{#- Hours planned (T-43): open to-dos with an estimate, on their due day; a day over the limit is flagged. -#}
-<section class="todo-load{% if load.today.over %} over{% endif %}" aria-label="Hours planned">
-  <div class="todo-load-head">
-    <strong>Today {{ load.today.text }}</strong>{% if load.today.over %} <span class="todo-flag" role="alert">over {{ load.limit_text }}: move or split something</span>{% endif %}
-    <span class="muted">· open {{ load.total_text }}{% if load.unscheduled %} ({{ load.unscheduled_text }} without a date){% endif %}</span>
-  </div>
-  <ol class="todo-days-load">
-    {% for d in load.days %}<li class="{% if d.over %}over{% elif d.minutes %}some{% endif %}" title="{{ d.date }}"><span>{{ d.label }}</span><b>{{ d.text }}</b></li>{% endfor %}
-  </ol>
-</section>
-{% endif %}
+{% if any_todos %}<div data-todo-load>{% include "_todo_load.html" %}</div>{% endif %}
 {% if not any_todos %}
 {{ ui.empty("No to-dos yet. Type one in the box above: a meeting, a demo, some research, anything outside your projects.") }}
 {% elif view == 'board' %}
@@ -76,15 +65,7 @@
 <p class="todo-msg" data-todo-msg role="status" aria-live="polite" hidden></p>
 <div class="board-wrap">
 <div class="board todo-board" data-todo-board data-csrf-token="{{ csrf_token() }}">
-  {% for c in columns %}
-  <section class="board-col todo-col col-{{ c.key }}" aria-labelledby="col-{{ c.key }}" data-col="{{ c.key }}">
-    <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.rows | length }}</span></span></h2>
-    <div class="todo-drop" data-drop="{{ c.key }}">
-    {% for t in c.rows %}{{ td.card(t, request) }}{% endfor %}
-    </div>
-    {% if not c.rows %}<p class="muted todo-empty">{% if c.key == 'done' %}Done to-dos show here for {{ 30 }} days.{% else %}Nothing here.{% endif %}</p>{% endif %}
-  </section>
-  {% endfor %}
+  {% include "_todo_columns.html" %}
 </div>
 </div>
 {% else %}
@@ -94,7 +75,7 @@
   <div class="list-row todo-row">
     {{ td.priority(t) }}
     <div class="grow">
-      <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+      <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}" data-todo-open="{{ t.number }}">{{ t.title }}</a>
       {{ td.meta(t) }}
     </div>
     <span class="badge{% if t.status == 'done' %} ok{% elif t.status == 'waiting' %} warn{% else %} off{% endif %}">{{ names[t.status] }}</span>
@@ -105,4 +86,7 @@
 {{ ui.empty("No to-do matches these filters.") }}
 {% endif %}
 {% endif %}
+<aside class="todo-panel" data-todo-panel role="dialog" aria-modal="false" aria-label="To-do" hidden>
+  <div class="todo-panel-body" data-panel-body></div>
+</aside>
 {% endblock %}

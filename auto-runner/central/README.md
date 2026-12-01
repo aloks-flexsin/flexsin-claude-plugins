@@ -711,6 +711,18 @@ today or overdue.
   `POST /todos/<n>/move` with JSON `{status, position}` and the page's `X-CSRF-Token`. The answer is the new order of
   every column; on an error the card goes back and the message says why. Without JavaScript the ◀ ▲ ▼ ▶ buttons on
   each card post `dir` (left, up, down, right). Positions (`pos`) are renumbered 0..n-1 in one transaction.
+- **Edit on the board** (central task T-44). With the page's script, a click on a card's title (or Enter on a
+  focused card, or a title in the list view) opens a **side panel** with the to-do's content (`GET /todos/<n>/panel`,
+  owner only, `no-store`; a bottom sheet under 720 px). The page and the panel share `_todo_body.html`. The address
+  becomes `/todos?open=<n>` (Back and Esc close; Up and Down open the card above or below; focus returns to the
+  card). Fields save as you leave them ("Saved ✓"); the status menu (`POST /todos/<n>/status`) moves it at once;
+  every other form in the panel (checklist, files, links, split, send, drop, delete, with its confirm step) posts
+  with fetch. On a card: double-click the title (or F2) to rename it in place, chips for priority, estimate and due
+  date open a small picker, and ✓ marks it done. Every to-do action answers JSON when the script sends
+  `X-Todo-Panel` (`1` for an action, `fields` for a field save): `columns` (`_todo_columns.html`), `load`
+  (`_todo_load.html`), `panel` (`_todo_panel.html`), `number`, `closed` after a delete, `go` after send to a project,
+  `error` for a partly refused upload; refusals answer `{error}` with their status. Without the script every link
+  and form works as before.
 - **The to-do page** (`/todos/<n>`) edits the title, notes, priority, due date and time, repeats, labels and project,
   and has a checklist (add, tick, reorder, delete; at most 100 items) with a progress bar.
 - **Close, drop, reopen, delete.** Done sets `done_at`. Drop needs a reason. Reopen puts it back in To do. Delete
@@ -759,8 +771,8 @@ today or overdue.
 - **Tables** `todo`, `todo_check`, `todo_file` and `todo_link`, made by `python -m central init-db` (a person runs it
   after the deploy). Until then the sidebar count and My work's to-dos are left out, and `/todos` answers the "needs a
   database update" page.
-- **Tests:** `tests/central/test_todos.py`, and `test_todos_browser.py`, which drags a card in Chromium through
-  `tests/central/browser/todo_drag.js`. That one is skipped where Node, Playwright or Chromium is missing, as on CI.
+- **Tests:** `tests/central/test_todos.py`, `test_todos_panel.py`, and `test_todos_browser.py`, which drags a card
+  and edits on the board in Chromium through `tests/central/browser/todo_drag.js` and `todo_panel.js`. That one is skipped where Node, Playwright or Chromium is missing, as on CI.
   Unverified against the live service.
 
 ## Runs

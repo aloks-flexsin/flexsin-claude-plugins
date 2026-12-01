@@ -41,3 +41,22 @@ def test_drag_a_card_to_in_progress_and_it_stays_after_a_reload(server, conn):
     assert result.get('ok'), result.get('error') or run.stderr[-2000:]
     assert todos.get(conn, me, first)['status'] == 'doing'
     assert todos.get(conn, me, second)['status'] == 'doing'                 # Alt+ArrowRight from To do
+
+
+PANEL = os.path.join(os.path.dirname(__file__), 'browser', 'todo_panel.js')
+
+
+def test_edit_on_the_board_panel_chips_rename_and_done(server, conn):
+    """Central task T-44: the side panel, autosave, Esc and ?open=, rename by double-click, a chip, done on the card."""
+    if not shutil.which('node'):
+        pytest.skip('no Node')
+    me = accounts.find_by_email(conn, 'owner@example.com')
+    n = todos.create(conn, me, 'Board edit', datetime.datetime.now(datetime.timezone.utc))['number']
+    run = subprocess.run(['node', PANEL, server, 'owner@example.com', PW, str(n)], capture_output=True, text=True,
+                         timeout=120)
+    if run.returncode == 3:
+        pytest.skip(run.stdout.strip())
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    assert result.get('ok'), result.get('error') or run.stderr[-2000:]
+    t = todos.get(conn, me, n)
+    assert (t['title'], t['priority'], t['est_minutes'], t['status']) == ('Renamed on the board', 1, 180, 'done')

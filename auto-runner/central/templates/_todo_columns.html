@@ -1,0 +1,11 @@
+{#- The board's columns (T-41), also sent to the side panel's script after each change (T-44). -#}
+{% import "_todo.html" as td with context %}
+  {% for c in columns %}
+  <section class="board-col todo-col col-{{ c.key }}" aria-labelledby="col-{{ c.key }}" data-col="{{ c.key }}">
+    <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.rows | length }}</span></span></h2>
+    <div class="todo-drop" data-drop="{{ c.key }}">
+    {% for t in c.rows %}{{ td.card(t, request) }}{% endfor %}
+    </div>
+    {% if not c.rows %}<p class="muted todo-empty">{% if c.key == 'done' %}Done to-dos show here for {{ 30 }} days.{% else %}Nothing here.{% endif %}</p>{% endif %}
+  </section>
+  {% endfor %}

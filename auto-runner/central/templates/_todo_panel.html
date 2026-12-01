@@ -1,0 +1,6 @@
+{#- The board's side panel for one to-do (central task T-44): its close button, then the to-do page's content. -#}
+<div class="todo-panel-bar">
+  <a class="muted" href="{{ url_for('todos.todo_page', number=t.number) }}">Open as a page</a>
+  <button type="button" class="icon-btn todo-panel-close" data-panel-close aria-label="Close" title="Close (Esc)">✕</button>
+</div>
+{% include "_todo_body.html" %}
