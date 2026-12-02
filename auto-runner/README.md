@@ -541,7 +541,12 @@ item (never queued automatically); invalid ones go to `rejected/` with reasons. 
 An item may carry `  *Kind:* feature|fix|breaking|internal` (no line = internal; when `changelog.enabled` the line is required). With the
 changelog on, the agent writes one user-facing sentence to `.auto/changes/<ITEM>.txt`; after a green item the runner checks it (one sentence,
 10 to 200 characters, no item ids, links or generated secrets), appends it under `## [Unreleased]` (Breaking / Added / Fixed / Internal; an item
-is never added twice) and makes one small changelog commit on the auto branch. A missing or invalid sentence stops with reason `changelog`.
+is never added twice) and makes one small changelog commit on the auto branch. The prompt states these rules (`changelog_paragraph`, numbers
+from `autochange.MIN_LEN`/`MAX_LEN`). A missing or invalid sentence gets a **rewrite round** while the item's fix rounds
+(`review.max_fix_rounds`, shared with suite fix rounds) last: the item is reopened ("changelog refused"), queued with "changelog refused;
+rewrite round N of M", and its own next iteration's prompt carries `changelog_note` (the code is committed; rewrite only the sentence file to
+fix the listed errors, then tick the box again); the entry then cites the first attempt's code commit. When the rounds are used up it stops
+with reason `changelog` as before.
 `python bin/autochange.py release` proposes the SemVer bump and writes `.auto/release/<version>.md` with the notes and the commands a person
 runs; it never tags, pushes or edits the changelog, and the deny rules then include `git tag`. With `--apply` it also makes the release on the working tree (the changelog section and the version files, no git), for a pull request.
 
