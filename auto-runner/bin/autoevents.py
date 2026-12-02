@@ -8,8 +8,10 @@ Schema `event.v1` (every field present, nothing else):
     run             the run's stamp (same as the log names)
     project         the project folder name
     type            run_start | run_end | item_state | tests | blocker | browser | findings | changelog | docs | publish | friction
-    item            queue item ID, or null for run_start / run_end / publish; a friction event may have either
-    detail          a small JSON object (item_state: {"from", "to"}; tests: {"result": "pass"|"fail", "exit"}; run_end: {"exit", "reason"};
+    item            queue item ID, or null for run_start / run_end / publish and the final suite run (tests with scope
+                    "final"); a friction event may have either
+    detail          a small JSON object (item_state: {"from", "to"}; tests: {"result": "pass"|"fail", "exit", "scope":
+                    "item"|"full"|"final"}; run_end: {"exit", "reason"};
                     blocker: {"action": "raised", "id", "blocker": autoblock.content()} or {"action": "rejected", "file", "reasons"} or
                     {"action": "delivered", "id", "delivery"} or {"action": "resumed", "id"};
                     browser: {"result": "pass"|"fail"|"invalid", "evidence": "E1"|"E3"|null, "failed", "counts", "errors"};
@@ -76,6 +78,9 @@ def validate(event):
     elif event['type'] in OPTIONAL_ITEM_TYPES:
         if event['item'] is not None and (not isinstance(event['item'], str) or not event['item']):
             errors.append('item: must be null or a non-empty item ID')
+    elif event['type'] == 'tests' and isinstance(event['detail'], dict) and event['detail'].get('scope') == 'final':
+        if event['item'] is not None:
+            errors.append('item: must be null for the final suite run')
     elif not isinstance(event['item'], str) or not event['item']:
         errors.append('item: required for item events')
     if event['type'] == 'friction' and isinstance(event['detail'], dict):

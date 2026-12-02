@@ -86,3 +86,10 @@ def test_prompt_has_the_no_chaining_sentence_only_with_tests():
     assert ar.NO_CHAINING in ar.build_prompt(cfg, '.auto/queue.md', 'B7')
     assert ar.NO_CHAINING not in ar.build_prompt({**cfg, 'check_only': True}, '.auto/queue.md', 'B7')
     assert ar.NO_CHAINING not in ar.build_prompt({**cfg, 'test_command': ''}, '.auto/queue.md', 'B7')
+
+
+def test_allowed_tools_follow_the_per_item_command_in_effect():
+    cfg = {'test_command': 'python tests/run_all.py', 'check_command': '', 'item_test_command': 'off'}
+    assert ar.agent_allowed_tools(cfg) == ar.BASE_ALLOWED + ['Bash(python tests/run_all.py:*)']
+    derived = {'test_command': 'python -m pytest -q', 'check_command': '', 'item_test_command': ''}
+    assert ar.agent_allowed_tools(derived) == ar.BASE_ALLOWED + ['Bash(python -m pytest -q:*)']
