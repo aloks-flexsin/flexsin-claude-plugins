@@ -17,7 +17,9 @@ and the command that fixes it.
    With `check`: run only `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" status --project "${CLAUDE_PROJECT_DIR}"`.
 2. **This project's config.** Read `${CLAUDE_PLUGIN_ROOT}/commands/init.md` and follow it. Its preview includes the deny
    rules, `.claude/auto.json` (a new one turns the changelog on), the queue and, when the project has no CI workflow,
-   `.github/workflows/tests.yml`. With `check`: run the preview only, never `--apply`.
+   `.github/workflows/tests.yml`. With `check`: run the preview only, never `--apply`. After `--apply`, setup's files are
+   committed on its own branch (`<user>/<account>-claude-<surface>/chore/auto-runner-setup` when on the base branch):
+   push that branch and open the pull request to the base branch (or ask the person to); it is never pushed for you.
 3. **Identity.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" identity`. When there is none (neither
    `AUTO_RUNNER_USER` and `AUTO_RUNNER_ACCOUNT` nor a saved one), ask the person once for their name and the Claude
    account they use (lower case, e.g. `alok` and `bhawish`) and run `... autocentral.py identity --user <name> --account

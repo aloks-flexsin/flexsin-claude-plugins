@@ -581,6 +581,8 @@ OLD_PROMPT_B7 = (
     "whole suite, npm test, itself, and a red suite reopens the item; if you changed shared code or setup, run the whole suite "
     "once before you commit), one git commit on this branch, then tick the box in the same commit. "
     "Do not start a second item. Stay inside the limits in the rules.\n"
+    "Run each test command on its own, starting exactly with the configured command (no `cd`, `&&`, `;`, pipes or "
+    "redirects), because chained commands are refused.\n"
     "If you are blocked or the item needs a decision only the product owner can make, write the question to the project's "
     "questions file (or the item's status line), leave the box unticked, and stop.\n"
     "You may instead raise a blocker: write one JSON object per question to .auto/blockers/new/<name>.json with the fields "
@@ -1056,3 +1058,19 @@ def test_red_item_run_fix_note_names_the_item_command(project):
     assert commands[0] == 'runitem tests/test_a.py'
     note = next(a for a in calls[1] if 'own test run (' in a)
     assert 'own test run (runitem tests/test_a.py)' in note and f'({GREEN})' not in note
+
+
+# ---- X1: the dirty-tree check keeps the first porcelain line intact
+
+def test_leftovers_ignores_queue_file_on_first_status_line(tmp_path):
+    wt, _ = _repo_with_commit(tmp_path, {'QUEUE.md': QUEUE, 'src/b.py': ''})
+    (wt / 'QUEUE.md').write_text(QUEUE + '\nmore\n', encoding='utf-8')   # unstaged: " M QUEUE.md", sorts first
+    assert ar.leftovers(wt, {'queue_file': 'QUEUE.md', 'share_dirs': []}) == []
+
+
+def test_leftovers_keeps_full_path_of_first_line(tmp_path):
+    wt, _ = _repo_with_commit(tmp_path, {'QUEUE.md': QUEUE, 'a.py': '', 'src/b.py': ''})
+    (wt / 'a.py').write_text('x = 1\n', encoding='utf-8')            # " M a.py" is the first porcelain line
+    (wt / 'QUEUE.md').write_text(QUEUE + '\nmore\n', encoding='utf-8')
+    left = ar.leftovers(wt, {'queue_file': 'QUEUE.md', 'share_dirs': []})
+    assert left == [' M a.py'] and left[0][3:] == 'a.py'
