@@ -23,13 +23,14 @@ Otherwise do these in order, saying one line per step; skip a step that is alrea
    computer, so the service and new shells have it.
 3. **Keep the runner working.** Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autoservice.py" status --project "${CLAUDE_PROJECT_DIR}"`.
    - Running: say "the runner is already working on this computer" and start nothing else (never a second watcher).
-   - Not installed or out of date (Linux, macOS): show the preview
+   - Not installed or out of date (Linux, macOS, Windows): show the preview
      (`... autoservice.py install --project "${CLAUDE_PROJECT_DIR}"`) and, after one clear yes, run it again with
      `--apply`. It starts the watcher now, at sign-in and after a failure. On Linux mention once that
      `loginctl enable-linger $USER` (run by the person) keeps it going while signed out.
-   - No service possible (Windows without WSL): start the watcher in the background instead (Bash tool with
-     `run_in_background: true`): `python "${CLAUDE_PLUGIN_ROOT}/bin/autowatch.py" --project "${CLAUDE_PROJECT_DIR}"`,
-     and say it stops when this session ends and that WSL gives an always-on service.
+   - No service possible (status says "no service definition for this operating system"): start the watcher in the
+     background instead (Bash tool with `run_in_background: true`):
+     `python "${CLAUDE_PLUGIN_ROOT}/bin/autowatch.py" --project "${CLAUDE_PROJECT_DIR}"`, and say it stops when this
+     session ends.
 4. **Add the task, when one was given.** Turn the arguments into a one-line title and a short description (what, why,
    how we know it is done), write the description to `.auto/run/add-description.md`, then run
    `python "${CLAUDE_PLUGIN_ROOT}/bin/autotasks.py" add --title "<title>" --description-file .auto/run/add-description.md --project "${CLAUDE_PROJECT_DIR}"`.
