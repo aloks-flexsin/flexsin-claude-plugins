@@ -383,7 +383,9 @@ corepack pnpm install: allow it in .claude/settings.json, or put the tool on PAT
 off early, so the refusals may not be why it stopped) and nothing else explains the stop, the item goes back to queued with
 "agent exited with <code>; retried next iteration" and the next iteration runs it again; two such exits in a row still
 stop the run by the no-progress rule.
-It also stops on a browser-acceptance failure, a STOP file, uncommitted leftovers, or two iterations without progress. Cost per iteration is recorded in `.auto/runs.jsonl` only when the CLI reports it; otherwise it is `null`.
+It also stops on a browser-acceptance failure, a STOP file, uncommitted leftovers, or two iterations without progress.
+(The leftovers check reads `git status --porcelain` unstripped, so the first line keeps its status columns: an unstaged
+change to the queue file that sorts first is still ignored, and any other first-line path is reported in full.) Cost per iteration is recorded in `.auto/runs.jsonl` only when the CLI reports it; otherwise it is `null`.
 Every run also appends to `.auto/events.jsonl` (schema `event.v1`, `bin/autoevents.py`), under a run id that is unique across people
 and machines (`<YYYYMMDD-HHMM>-<6 hex>`; 0.17.0): run start (with branch, base, and who ran it: `user` and `account` from
 `AUTO_RUNNER_USER` / `AUTO_RUNNER_ACCOUNT`, which the central service's runs page shows) and end (with exit code and reason), each item state change (from, to) and each independent test result, one line per event, never rewritten. `runs.jsonl` keeps its old shape.
