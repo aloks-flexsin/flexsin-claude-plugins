@@ -208,9 +208,9 @@ Every key is optional; unknown keys and wrong types are errors that name the key
 
 | Key | Default | Meaning |
 |---|---|---|
-| `test_command` | `""` | Command that proves the suite is green. Run independently after every iteration. |
+| `test_command` | `""` | Command that proves the suite is green. Run independently after every iteration. On Windows a first word with `/` that is not quoted (a venv path such as `.venv/Scripts/python.exe tests/run_all.py`) is run as `".venv\Scripts\python.exe" tests/run_all.py` (`auto_run.shell_command`), since cmd.exe would read `/Scripts` as a switch; logs and events show the command as configured. |
 | `check_command` | `""` | Fast checks (for example `npm run lint && npm run typecheck`) the agent must run and pass before it commits; allowed in the agent's tools. Without it the agent is asked for the project's lint and type checks if it has them. |
-| `item_test_command` | `""` | Command that tests only one item's own test files, for example `python -m pytest -q {tests}`. `{tests}` is replaced by the quoted paths (they are appended when it has no `{tests}`). The paths are the existing files named on the item's `*Acceptance:*` line plus the test files its commits changed (`test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`, or under a `tests/` folder). Empty = no per-item run. Only the helpers exist so far (`auto_run.item_tests`, `auto_run.item_test_cmd`); nothing uses them yet. |
+| `item_test_command` | `""` | Command that tests only one item's own test files, for example `python -m pytest -q {tests}`. `{tests}` is replaced by the quoted paths (they are appended when it has no `{tests}`). The paths are the existing files named on the item's `*Acceptance:*` line plus the test files its commits changed (`test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`, or under a `tests/` folder). Empty = no per-item run. The agent may also run it (its part before `{tests}` is added to the shell allowlist). Only the helpers exist so far (`auto_run.item_tests`, `auto_run.item_test_cmd`); nothing uses them yet. |
 | `path_prepend` | `[]` | Project folders (relative, committed, for example `["tools/bin"]`) put first on PATH for everything the runner starts: the agent, `test_command`, `check_command` and the journey check's app. For tool shims, so a command the project's permissions allow (`pnpm`) is found instead of a fallback they do not allow (`corepack pnpm`). The preflight refuses an entry outside the project or missing. |
 | `check_only` | `false` | `true` = the project has no tests; every status and log then says "unverified: no tests". |
 | `queue_file` | `.auto/queue.md` | The one file a person reads; each item gets a status line (queued, running, done + commit, blocked + question, rejected + reasons). |
@@ -279,6 +279,13 @@ to start rather than run unsandboxed (`failIfUnavailable: true`). It may write i
 two tools) the agent keeps the shell allowlist below and the run says so in its first lines; `"sandbox": {"required":
 true}` makes preflight refuse to start instead (group `sandbox`), and `"enabled": false` turns it off. Not yet tried
 against a live sandbox (unverified): the setting names follow the Claude Code docs (sandboxing, settings reference).
+
+The shell allowlist (`auto_run.agent_allowed_tools`, passed as `--allowedTools` in addition to `.claude/settings.json`):
+`git add`, `git commit`, `Bash(<test_command>:*)`, `Bash(<check_command>:*)` and, when `item_test_command` is set and
+differs, `Bash(<item_test_command up to {tests}>:*)` (the whole command when it has no `{tests}`), each once. A prefix
+rule matches only a command that starts with it, so when a test command is set the prompt adds one sentence: run each
+test command on its own, starting exactly with the configured command (no `cd`, `&&`, `;`, pipes or redirects), because
+chained commands are refused (`auto_run.NO_CHAINING`; left out for a check-only project).
 
 The agent can never push: the runner starts every agent with `--disallowedTools Bash(git push:*) PowerShell(git push:*)`,
 whatever the project's settings say. Publishing is **on by default** (since 0.14.0): the runner itself, a plain Python step with

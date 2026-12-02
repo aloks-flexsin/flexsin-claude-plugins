@@ -581,6 +581,8 @@ OLD_PROMPT_B7 = (
     "whole suite, npm test, itself, and a red suite reopens the item; if you changed shared code or setup, run the whole suite "
     "once before you commit), one git commit on this branch, then tick the box in the same commit. "
     "Do not start a second item. Stay inside the limits in the rules.\n"
+    "Run each test command on its own, starting exactly with the configured command (no `cd`, `&&`, `;`, pipes or "
+    "redirects), because chained commands are refused.\n"
     "If you are blocked or the item needs a decision only the product owner can make, write the question to the project's "
     "questions file (or the item's status line), leave the box unticked, and stop.\n"
     "You may instead raise a blocker: write one JSON object per question to .auto/blockers/new/<name>.json with the fields "
