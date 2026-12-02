@@ -31,6 +31,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Fixed
 - Central: a project's Tasks board no longer fails with a server error after an owner turns on client links or client
   cost; Recent activity words only each row's own action and skips details it cannot read.
+- The runner no longer stops with a false leftovers error when the queue file is the first changed file in the work tree, and it reports other leftover files with their full path. _(X1 Dirty-tree check keeps the first status line intact; commit a5e18dc1c7; acceptance: `python -m pytest -q tests/auto_runner/test_runner.py` passes, including the new tests `test_leftovers_ignores_queue_file_on_first_status_line` and `test_leftovers_keeps_full_path_of_first_line`; tests: pass)_
 
 ## [0.29.1] - 2026-11-30
 

@@ -455,6 +455,11 @@ Test layout: central tests go in `tests/central/`. Runner and gate tests go in `
   *Kind:* feature
   *Acceptance:* `python -m pytest -q tests/auto_runner/test_autoforge.py tests/auto_runner/test_supervisor_pass.py tests/central/test_supervisor_e2e.py tests/auto_runner/test_runner.py tests/auto_runner/test_docs_check.py` passes, including new tests that a merged runner branch is deleted through the fake forge, a person's branch and the base never are, and the runner drops its merged local branch.
 
+- [x] **X1 Dirty-tree check keeps the first status line intact.** In `auto-runner/bin/auto_run.py`, give `git()` a keyword `strip=True` (today's behaviour by default); with `strip=False` return stdout with only trailing newlines removed. Make `leftovers()` call `git(cwd, 'status', '--porcelain', '-uall', check=False, strip=False)` so each line keeps its two status columns and `ln[3:]` is the path. Do not change any other caller of `git()`. Add a test in `tests/auto_runner/test_runner.py` that, in a temp repo, commits the queue file, modifies it (unstaged, so the porcelain line starts with a space and sorts first) and asserts `leftovers()` returns `[]`, plus one where another first-line file is still reported with its full path. Update `auto-runner/README.md` (dirty-tree check note).
+  *Slice:* 1 The queue file never blocks the runner
+  *Kind:* fix
+  *Acceptance:* `python -m pytest -q tests/auto_runner/test_runner.py` passes, including the new tests `test_leftovers_ignores_queue_file_on_first_status_line` and `test_leftovers_keeps_full_path_of_first_line`.
+
 ## Needs a person (the runner never does these)
 - Push, merge, deploy, or anything outside this repository.
 - Decisions about what the product should do.
