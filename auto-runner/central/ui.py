@@ -142,6 +142,7 @@ REASONS = {
     "stop_file": "stopped by a person", "docs": "docs check failed", "changelog": "no changelog sentence",
     "journey": "a user journey failed", "error": "the runner hit an error",
     "usage_threshold": "stopped early: plan usage threshold",
+    "suite_red": "stopped: the full suite was red before the push",
 }
 NEXT_STEP = {
     "red": "Fix the failing test, then run again.",
@@ -155,6 +156,7 @@ NEXT_STEP = {
     "changelog": "Write the item's change sentence, then run again.",
     "journey": "Open the journey's evidence, fix the step, then run again.",
     "error": "Read the run log (/auto-runner:log).",
+    "suite_red": "Read the run log and fix the failing tests.",
 }
 
 

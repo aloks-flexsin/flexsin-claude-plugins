@@ -31,8 +31,13 @@ What it does, and only this:
   * Says when AUTO_RUNNER_USER or AUTO_RUNNER_ACCOUNT (who runs it and with which Claude account; run branches are
     `<user>/<account>-claude-auto-runner/<type>/<brief>`) is not set, and how to set it; per person or machine, never in a file.
 Everything it adds is recorded in `.auto/init-manifest.json`, so --remove takes away only that. Running it again changes nothing.
+After --apply it commits exactly the files it wrote (not .auto/ files): on the base branch on a new
+`<user>/<account>-claude-<surface>/chore/auto-runner-setup` branch (--surface cli|desktop|browser), elsewhere on the
+current branch. It never pushes, and with --no-commit, a missing identity or a target file that already had uncommitted
+edits it commits nothing and prints the reason and the commands.
 """
 import argparse
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -152,9 +157,11 @@ def origin_forge(project):
 def pipelines_ci(cmd):
     """A minimal bitbucket-pipelines.yml that runs `cmd` on every pull request (the check the Supervisor's merge gate
     waits for on Bitbucket), or None for a command it has no image for."""
-    if cmd not in PIPELINES_SETUP:
+    cmd = ci_command(cmd)
+    found = PIPELINES_SETUP.get(cmd, PIPELINES_SETUP['python -m pytest -q'] if cmd.startswith('python ') else None)
+    if found is None:
         return None
-    image, setup = PIPELINES_SETUP[cmd]
+    image, setup = found
     script = ''.join(f'          - {line}\n' for line in [*setup, cmd])
     return ('# Added by /auto-runner:setup: the Supervisor merges a pull request only when its checks pass.\n'
             f'image: {image}\n\npipelines:\n  pull-requests:\n    \'**\':\n      - step:\n          name: tests\n'
@@ -266,15 +273,52 @@ def has_ci(project):
 def ci_workflow(cmd):
     """A minimal GitHub Actions workflow that runs `cmd` on every pull request (the check the Supervisor's merge gate
     waits for), or None for a command it has no setup for."""
-    if cmd not in CI_SETUP:
+    cmd = ci_command(cmd)
+    setup = CI_SETUP.get(cmd, CI_SETUP['python -m pytest -q'] if cmd.startswith('python ') else None)
+    if setup is None:
         return None
     return ('name: tests\n\n# Added by /auto-runner:init: the Supervisor merges a pull request only when its checks pass.\n'
             'on:\n  pull_request:\n\npermissions:\n  contents: read\n\njobs:\n  tests:\n    runs-on: ubuntu-latest\n'
-            '    steps:\n      - uses: actions/checkout@v4\n' + CI_SETUP[cmd] + f'      - run: {cmd}\n')
+            '    steps:\n      - uses: actions/checkout@v4\n' + setup + f'      - run: {cmd}\n')
+
+
+VENV_PYTHONS = ('.venv/Scripts/python.exe', 'venv/Scripts/python.exe', '.venv/bin/python', 'venv/bin/python')
+
+
+def project_python(project):
+    """The interpreter of the project's own venv (Windows layout first), or plain 'python' when it has none."""
+    p = Path(project)
+    return next((rel for rel in VENV_PYTHONS if (p / rel).is_file()), 'python')
+
+
+def venv_dir(cmd):
+    """'.venv' or 'venv' when `cmd` runs a venv interpreter from VENV_PYTHONS, else None."""
+    first = (cmd or '').split(' ', 1)[0]
+    return first.split('/', 1)[0] if first in VENV_PYTHONS else None
+
+
+def ci_command(cmd):
+    """`cmd` as CI runs it: a venv interpreter becomes plain `python` (the venv is not on the CI runner)."""
+    first, _, rest = (cmd or '').partition(' ')
+    return 'python' + (' ' + rest if rest else '') if first in VENV_PYTHONS else cmd
+
+
+def _pytest_reason(p):
+    if any((p / f).exists() for f in ('pytest.ini', 'conftest.py', 'tox.ini')):
+        return 'pytest files found'
+    if (p / 'pyproject.toml').exists() and 'pytest' in (p / 'pyproject.toml').read_text(encoding='utf-8', errors='replace'):
+        return 'pyproject.toml mentions pytest'
+    tests = p / 'tests'
+    if tests.is_dir() and (any(tests.glob('**/test_*.py')) or any(tests.glob('**/*_test.py'))):
+        return 'test files found under tests/'
+    if any(p.glob('test_*.py')):
+        return 'test_*.py files found in the project root'
+    return None
 
 
 def detect_test_command(project):
-    """-> (command, reason) or ('', reason). A proposal: the person confirms it by applying and may edit .claude/auto.json."""
+    """-> (command, reason) or ('', reason). A proposal: the person confirms it by applying and may edit .claude/auto.json.
+    Python commands use the project's venv interpreter when it has one (project_python)."""
     p = Path(project)
     pkg = p / 'package.json'
     if pkg.exists():
@@ -284,10 +328,14 @@ def detect_test_command(project):
             scripts = {}
         if isinstance(scripts, dict) and scripts.get('test'):
             return 'npm test', 'package.json has a "test" script'
-    if any((p / f).exists() for f in ('pytest.ini', 'conftest.py', 'tox.ini')) or (
-            (p / 'pyproject.toml').exists() and 'pytest' in (p / 'pyproject.toml').read_text(encoding='utf-8', errors='replace')) or (
-            (p / 'tests').is_dir() and any((p / 'tests').glob('test_*.py'))):
-        return 'python -m pytest -q', 'pytest files found'
+    py = project_python(p)
+    via = f' (run with {py})' if py != 'python' else ''
+    for runner in ('tests/run_all.py', 'run_tests.py'):
+        if (p / runner).is_file():
+            return f'{py} {runner}', f'{runner} found{via}'
+    why = _pytest_reason(p)
+    if why:
+        return f'{py} -m pytest -q', why + via
     if any(p.glob('*.sln')) or any(p.glob('*.csproj')) or any(p.glob('*/*.csproj')):
         return 'dotnet test', 'a .NET solution or project found'
     if (p / 'go.mod').exists():
@@ -450,6 +498,10 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
         new_cfg = {}
         if cmd:
             new_cfg['test_command'] = cmd
+            if venv_dir(cmd):                    # git does not carry the venv: link it into each run's worktree
+                new_cfg['share_dirs'] = [venv_dir(cmd)]
+                notes.append(f'share_dirs: {venv_dir(cmd)} is linked into the worktree of each run so the tests use '
+                             "the project's venv; CI runs the same command with plain python.")
         else:
             new_cfg['check_only'] = True
             notes.append(f'{why}: auto.json will say check_only (results are "{autosafe.NO_TESTS}") until you set test_command.')
@@ -579,14 +631,21 @@ def _write(path, text):
 
 
 def apply(plan, with_rules=False):
-    """Write the plan. -> list of what changed (empty when there was nothing to do)."""
+    """Write the plan. -> list of what changed (empty when there was nothing to do). The repo-relative paths it wrote or
+    changed (none under .auto/) are recorded in plan['written'], for commit_setup."""
     if plan['problems'] or plan['central_problems']:
         raise SystemExit('Not applied: ' + '; '.join(plan['problems'] + plan['central_problems']))
     project = plan['project']
     man = _read_manifest(project) or _empty_manifest()
     for k, v in _empty_manifest().items():
         man.setdefault(k, v)
-    changed = []
+    changed, written = [], []
+    plan['written'] = written
+
+    def wrote(path):
+        rel = _rel(project, path)
+        if not rel.startswith('.auto/') and rel not in written:
+            written.append(rel)
 
     if plan['rules']:
         settings, _ = autosafe.load_settings(project)
@@ -600,10 +659,12 @@ def apply(plan, with_rules=False):
                 if r not in man['settings_rules']:
                     man['settings_rules'].append(r)
         _write(project / autosafe.SETTINGS_PATH, json.dumps(settings, indent=2) + '\n')
+        wrote(autosafe.SETTINGS_PATH)
         changed.append('settings.json: ' + ', '.join(plan['rules']))
 
     def create(path, text):
         _write(path, text)
+        wrote(path)
         man['files'][path.relative_to(project).as_posix()] = _sha(text)
         changed.append(f'created {path.relative_to(project).as_posix()}')
 
@@ -621,6 +682,7 @@ def apply(plan, with_rules=False):
             added = _routing_append(text)
             path.write_bytes((text + added).encode('utf-8'))
             man['routing_rule'] = {'file': plan['routing_file'], 'added': added}
+            wrote(plan['routing_file'])
             changed.append(f'{plan["routing_file"]}: added the auto-runner routing rule')
     if cfg_data is not None:
         create(project / autocfg.CONFIG_PATH, json.dumps(cfg_data, indent=2) + '\n')
@@ -631,6 +693,7 @@ def apply(plan, with_rules=False):
             data['central'] = plan['central_add']
             _write(path, json.dumps(data, indent=2) + '\n')
             man['auto_json_central'] = plan['central_add']
+            wrote(autocfg.CONFIG_PATH)
             changed.append('.claude/auto.json: added "central"')
     if plan['queue_path']:
         create(plan['queue_path'], QUEUE_TEMPLATE)
@@ -646,10 +709,117 @@ def apply(plan, with_rules=False):
             text += '\n'
         _write(gi, text + '\n'.join(plan['gitignore_add']) + '\n')
         man['gitignore_lines'] += [x for x in plan['gitignore_add'] if x not in man['gitignore_lines']]
+        wrote('.gitignore')
         changed.append('.gitignore: ' + ', '.join(plan['gitignore_add']))
     if changed:
         _write(project / MANIFEST, json.dumps(man, indent=2) + '\n')
     return changed
+
+
+def _rel(project, path):
+    path = Path(path)
+    return (path.relative_to(project) if path.is_absolute() else path).as_posix()
+
+
+SURFACES = ('cli', 'desktop', 'browser')
+SETUP_MESSAGE = 'chore: set up auto-runner'
+
+
+def planned_paths(plan, with_rules=False):
+    """The repo-relative paths apply() may write for this plan (not .auto/ files): checked for local edits before it runs."""
+    project, out = plan['project'], []
+    if plan['rules']:
+        out.append(autosafe.SETTINGS_PATH)
+    if plan['new_cfg'] is not None or plan['central_add'] is not None:
+        out.append(autocfg.CONFIG_PATH)
+    if with_rules and plan['rules_file']:
+        out.append(plan['rules_file'])
+    if plan.get('routing_how') == 'append':
+        out.append(plan['routing_file'])
+    if plan['queue_path']:
+        out.append(plan['queue_path'])
+    if plan.get('ci_path'):
+        out.append(plan['ci_path'])
+    out += [rel for rel, _text in plan.get('release_files') or []]
+    if plan['gitignore_add']:
+        out.append('.gitignore')
+    rels = [_rel(project, p) for p in out]
+    return [r for i, r in enumerate(rels) if not r.startswith('.auto/') and r not in rels[:i]]
+
+
+def _git(project, *args):
+    return subprocess.run(['git', '-C', str(project), *args], capture_output=True, text=True)
+
+
+def dirty_paths(project, paths):
+    """-> the paths among `paths` with uncommitted changes (modified, staged or untracked); [] outside a git repo."""
+    if not paths:
+        return []
+    got = _git(project, 'status', '--porcelain', '--untracked-files=all', '--', *paths)
+    return [ln[3:].strip().strip('"') for ln in got.stdout.splitlines() if ln.strip()] if got.returncode == 0 else []
+
+
+def setup_prefix(env=None, surface='cli'):
+    """-> (branch prefix '<user>/<account>-claude-<surface>', problems). The prefix is '' when there are problems."""
+    if surface not in SURFACES:
+        return '', [f'--surface must be one of {", ".join(SURFACES)} (got "{surface}").']
+    problems = autosafe.runner_name_problems(env)
+    if problems:
+        return '', problems
+    user, account = autosafe.runner_identity(env)
+    return f'{user}/{account}-claude-{surface}', []
+
+
+def commit_commands(base, paths, prefix=''):
+    """The commands that commit setup's files by hand (printed when setup does not commit them itself)."""
+    prefix = prefix or '<user>/<account>-claude-cli'
+    quoted = ' '.join(f'"{p}"' for p in paths) or '<the files setup wrote>'
+    return [f'git switch -c {prefix}/chore/auto-runner-setup' + (f'   (when you are on {base})' if base else ''),
+            f'git add -- {quoted}',
+            f'git commit -m "{SETUP_MESSAGE}" -- {quoted}',
+            f'git push -u origin {prefix}/chore/auto-runner-setup, then open a pull request to {base or "the base branch"}']
+
+
+def commit_setup(project, base, paths, env=None, surface='cli'):
+    """Commit exactly `paths` (what setup wrote) -> (branch, sha), or (None, reason) when nothing was committed.
+    On the base branch it first creates and switches to <user>/<account>-claude-<surface>/chore/auto-runner-setup
+    (suffix -YYYYMMDD when that branch exists here or on the remote); on any other branch it commits there. The author
+    name is the identity prefix, the email comes from git config. Other uncommitted files stay uncommitted. Never pushes."""
+    project = Path(project).resolve()
+    prefix, problems = setup_prefix(env, surface)
+    if problems:
+        return None, ' '.join(problems)
+    if _git(project, 'rev-parse', '--is-inside-work-tree').stdout.strip() != 'true':
+        return None, f'{project} is not a git repository.'
+    if _git(project, 'rev-parse', '--verify', '--quiet', 'HEAD').returncode != 0:
+        return None, 'the repository has no commits yet.'
+    head = _git(project, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+    if head.returncode != 0:
+        return None, 'HEAD is detached (not on a branch).'
+    current = head.stdout.strip()
+    paths = [p for p in paths if p in set(dirty_paths(project, paths))]
+    if not paths:
+        return None, 'nothing changed.'
+    branch = current
+    if current == base:
+        auto_run = _load('autorunner_run', 'auto_run.py')
+        remote = autosafe.publish_settings(autocfg.load(project))['remote']
+        taken = auto_run.branch_taken(project, remote)
+        branch = f'{prefix}/chore/auto-runner-setup'
+        if taken(branch):
+            branch += '-' + datetime.date.today().strftime('%Y%m%d')
+        if taken(branch):
+            return None, f'the branch {branch} already exists.'
+        switched = _git(project, 'switch', '-c', branch)
+        if switched.returncode != 0:
+            return None, f'git switch -c {branch} failed: {switched.stderr.strip()}'
+    added = _git(project, 'add', '--', *paths)
+    if added.returncode != 0:
+        return None, f'git add failed on {branch}: {added.stderr.strip()}'
+    done =_git(project, '-c', f'user.name={prefix}', 'commit', '-q', '-m', SETUP_MESSAGE, '--', *paths)
+    if done.returncode != 0:
+        return None, f'git commit failed: {(done.stderr or done.stdout).strip()}'
+    return branch, _git(project, 'rev-parse', 'HEAD').stdout.strip()
 
 
 def remove_plan(project):
@@ -749,6 +919,9 @@ def main(argv=None):
     ap.add_argument('--token-env', default='', help='the variable that holds the token (default AUTO_RUNNER_TOKEN_<SLUG>)')
     ap.add_argument('--local', action='store_true', help='no central service: answer blockers on this machine')
     ap.add_argument('--allow-env-read', action='store_true', help='let the agent read .env files (no Read(./.env) rules)')
+    ap.add_argument('--no-commit', action='store_true', help='after --apply, leave the written files uncommitted')
+    ap.add_argument('--surface', choices=SURFACES, default='cli',
+                    help='where this session runs, for the setup branch <user>/<account>-claude-<surface>/... (default cli)')
     a = ap.parse_args(argv)
     project = Path(a.project).resolve()
     if a.remove:
@@ -777,11 +950,44 @@ def main(argv=None):
     if not a.apply:
         print('Preview only. Add --apply to write.')
         return 0
+    targets = planned_paths(plan, a.with_rules)
+    dirty = dirty_paths(project, targets)          # before apply: the person's own edits are never committed for them
     changed = apply(plan, a.with_rules)
     print('Done.' if changed else 'Nothing to do: already set up.')
     for c in changed:
         print(f'  {c}')
+    written = plan.get('written') or []
+    if written:
+        report_commit(project, written, dirty, a.no_commit, a.surface)
     return 0
+
+
+def report_commit(project, written, dirty, no_commit, surface, env=None):
+    """After --apply: commit setup's files (commit_setup) or say why not and print the commands to do it by hand."""
+    try:
+        base = autocfg.detect_base_branch(project)
+    except autocfg.BaseBranchUnknown as e:
+        base, reason = '', f'the base branch is unknown ({e})'
+    else:
+        reason = ''
+    prefix, _ = setup_prefix(env, surface)
+    if no_commit:
+        reason = '--no-commit was given'
+    elif dirty:
+        reason = ('these files had uncommitted changes before setup, so committing them would include your edits: '
+                  + ', '.join(dirty))
+    if not reason:
+        branch, got = commit_setup(project, base, written, env, surface)
+        if branch:
+            print(f'Committed setup\'s files on branch {branch} ({got[:7]}): ' + ', '.join(written))
+            print(f'Next: push it and open a pull request to {base}: git push -u origin {branch}')
+            return branch
+        reason = got
+    print(f'Not committed: {reason}')
+    print('To commit setup\'s files yourself:')
+    for c in commit_commands(base, written, prefix):
+        print(f'  {c}')
+    return None
 
 
 if __name__ == '__main__':
