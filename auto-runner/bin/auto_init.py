@@ -31,8 +31,13 @@ What it does, and only this:
   * Says when AUTO_RUNNER_USER or AUTO_RUNNER_ACCOUNT (who runs it and with which Claude account; run branches are
     `<user>/<account>-claude-auto-runner/<type>/<brief>`) is not set, and how to set it; per person or machine, never in a file.
 Everything it adds is recorded in `.auto/init-manifest.json`, so --remove takes away only that. Running it again changes nothing.
+After --apply it commits exactly the files it wrote (not .auto/ files): on the base branch on a new
+`<user>/<account>-claude-<surface>/chore/auto-runner-setup` branch (--surface cli|desktop|browser), elsewhere on the
+current branch. It never pushes, and with --no-commit, a missing identity or a target file that already had uncommitted
+edits it commits nothing and prints the reason and the commands.
 """
 import argparse
+import datetime
 import hashlib
 import importlib.util
 import json
@@ -626,14 +631,21 @@ def _write(path, text):
 
 
 def apply(plan, with_rules=False):
-    """Write the plan. -> list of what changed (empty when there was nothing to do)."""
+    """Write the plan. -> list of what changed (empty when there was nothing to do). The repo-relative paths it wrote or
+    changed (none under .auto/) are recorded in plan['written'], for commit_setup."""
     if plan['problems'] or plan['central_problems']:
         raise SystemExit('Not applied: ' + '; '.join(plan['problems'] + plan['central_problems']))
     project = plan['project']
     man = _read_manifest(project) or _empty_manifest()
     for k, v in _empty_manifest().items():
         man.setdefault(k, v)
-    changed = []
+    changed, written = [], []
+    plan['written'] = written
+
+    def wrote(path):
+        rel = _rel(project, path)
+        if not rel.startswith('.auto/') and rel not in written:
+            written.append(rel)
 
     if plan['rules']:
         settings, _ = autosafe.load_settings(project)
@@ -647,10 +659,12 @@ def apply(plan, with_rules=False):
                 if r not in man['settings_rules']:
                     man['settings_rules'].append(r)
         _write(project / autosafe.SETTINGS_PATH, json.dumps(settings, indent=2) + '\n')
+        wrote(autosafe.SETTINGS_PATH)
         changed.append('settings.json: ' + ', '.join(plan['rules']))
 
     def create(path, text):
         _write(path, text)
+        wrote(path)
         man['files'][path.relative_to(project).as_posix()] = _sha(text)
         changed.append(f'created {path.relative_to(project).as_posix()}')
 
@@ -668,6 +682,7 @@ def apply(plan, with_rules=False):
             added = _routing_append(text)
             path.write_bytes((text + added).encode('utf-8'))
             man['routing_rule'] = {'file': plan['routing_file'], 'added': added}
+            wrote(plan['routing_file'])
             changed.append(f'{plan["routing_file"]}: added the auto-runner routing rule')
     if cfg_data is not None:
         create(project / autocfg.CONFIG_PATH, json.dumps(cfg_data, indent=2) + '\n')
@@ -678,6 +693,7 @@ def apply(plan, with_rules=False):
             data['central'] = plan['central_add']
             _write(path, json.dumps(data, indent=2) + '\n')
             man['auto_json_central'] = plan['central_add']
+            wrote(autocfg.CONFIG_PATH)
             changed.append('.claude/auto.json: added "central"')
     if plan['queue_path']:
         create(plan['queue_path'], QUEUE_TEMPLATE)
@@ -693,10 +709,117 @@ def apply(plan, with_rules=False):
             text += '\n'
         _write(gi, text + '\n'.join(plan['gitignore_add']) + '\n')
         man['gitignore_lines'] += [x for x in plan['gitignore_add'] if x not in man['gitignore_lines']]
+        wrote('.gitignore')
         changed.append('.gitignore: ' + ', '.join(plan['gitignore_add']))
     if changed:
         _write(project / MANIFEST, json.dumps(man, indent=2) + '\n')
     return changed
+
+
+def _rel(project, path):
+    path = Path(path)
+    return (path.relative_to(project) if path.is_absolute() else path).as_posix()
+
+
+SURFACES = ('cli', 'desktop', 'browser')
+SETUP_MESSAGE = 'chore: set up auto-runner'
+
+
+def planned_paths(plan, with_rules=False):
+    """The repo-relative paths apply() may write for this plan (not .auto/ files): checked for local edits before it runs."""
+    project, out = plan['project'], []
+    if plan['rules']:
+        out.append(autosafe.SETTINGS_PATH)
+    if plan['new_cfg'] is not None or plan['central_add'] is not None:
+        out.append(autocfg.CONFIG_PATH)
+    if with_rules and plan['rules_file']:
+        out.append(plan['rules_file'])
+    if plan.get('routing_how') == 'append':
+        out.append(plan['routing_file'])
+    if plan['queue_path']:
+        out.append(plan['queue_path'])
+    if plan.get('ci_path'):
+        out.append(plan['ci_path'])
+    out += [rel for rel, _text in plan.get('release_files') or []]
+    if plan['gitignore_add']:
+        out.append('.gitignore')
+    rels = [_rel(project, p) for p in out]
+    return [r for i, r in enumerate(rels) if not r.startswith('.auto/') and r not in rels[:i]]
+
+
+def _git(project, *args):
+    return subprocess.run(['git', '-C', str(project), *args], capture_output=True, text=True)
+
+
+def dirty_paths(project, paths):
+    """-> the paths among `paths` with uncommitted changes (modified, staged or untracked); [] outside a git repo."""
+    if not paths:
+        return []
+    got = _git(project, 'status', '--porcelain', '--untracked-files=all', '--', *paths)
+    return [ln[3:].strip().strip('"') for ln in got.stdout.splitlines() if ln.strip()] if got.returncode == 0 else []
+
+
+def setup_prefix(env=None, surface='cli'):
+    """-> (branch prefix '<user>/<account>-claude-<surface>', problems). The prefix is '' when there are problems."""
+    if surface not in SURFACES:
+        return '', [f'--surface must be one of {", ".join(SURFACES)} (got "{surface}").']
+    problems = autosafe.runner_name_problems(env)
+    if problems:
+        return '', problems
+    user, account = autosafe.runner_identity(env)
+    return f'{user}/{account}-claude-{surface}', []
+
+
+def commit_commands(base, paths, prefix=''):
+    """The commands that commit setup's files by hand (printed when setup does not commit them itself)."""
+    prefix = prefix or '<user>/<account>-claude-cli'
+    quoted = ' '.join(f'"{p}"' for p in paths) or '<the files setup wrote>'
+    return [f'git switch -c {prefix}/chore/auto-runner-setup' + (f'   (when you are on {base})' if base else ''),
+            f'git add -- {quoted}',
+            f'git commit -m "{SETUP_MESSAGE}" -- {quoted}',
+            f'git push -u origin {prefix}/chore/auto-runner-setup, then open a pull request to {base or "the base branch"}']
+
+
+def commit_setup(project, base, paths, env=None, surface='cli'):
+    """Commit exactly `paths` (what setup wrote) -> (branch, sha), or (None, reason) when nothing was committed.
+    On the base branch it first creates and switches to <user>/<account>-claude-<surface>/chore/auto-runner-setup
+    (suffix -YYYYMMDD when that branch exists here or on the remote); on any other branch it commits there. The author
+    name is the identity prefix, the email comes from git config. Other uncommitted files stay uncommitted. Never pushes."""
+    project = Path(project).resolve()
+    prefix, problems = setup_prefix(env, surface)
+    if problems:
+        return None, ' '.join(problems)
+    if _git(project, 'rev-parse', '--is-inside-work-tree').stdout.strip() != 'true':
+        return None, f'{project} is not a git repository.'
+    if _git(project, 'rev-parse', '--verify', '--quiet', 'HEAD').returncode != 0:
+        return None, 'the repository has no commits yet.'
+    head = _git(project, 'symbolic-ref', '--quiet', '--short', 'HEAD')
+    if head.returncode != 0:
+        return None, 'HEAD is detached (not on a branch).'
+    current = head.stdout.strip()
+    paths = [p for p in paths if p in set(dirty_paths(project, paths))]
+    if not paths:
+        return None, 'nothing changed.'
+    branch = current
+    if current == base:
+        auto_run = _load('autorunner_run', 'auto_run.py')
+        remote = autosafe.publish_settings(autocfg.load(project))['remote']
+        taken = auto_run.branch_taken(project, remote)
+        branch = f'{prefix}/chore/auto-runner-setup'
+        if taken(branch):
+            branch += '-' + datetime.date.today().strftime('%Y%m%d')
+        if taken(branch):
+            return None, f'the branch {branch} already exists.'
+        switched = _git(project, 'switch', '-c', branch)
+        if switched.returncode != 0:
+            return None, f'git switch -c {branch} failed: {switched.stderr.strip()}'
+    added = _git(project, 'add', '--', *paths)
+    if added.returncode != 0:
+        return None, f'git add failed on {branch}: {added.stderr.strip()}'
+    done =_git(project, '-c', f'user.name={prefix}', 'commit', '-q', '-m', SETUP_MESSAGE, '--', *paths)
+    if done.returncode != 0:
+        return None, f'git commit failed: {(done.stderr or done.stdout).strip()}'
+    return branch, _git(project, 'rev-parse', 'HEAD').stdout.strip()
 
 
 def remove_plan(project):
@@ -796,6 +919,9 @@ def main(argv=None):
     ap.add_argument('--token-env', default='', help='the variable that holds the token (default AUTO_RUNNER_TOKEN_<SLUG>)')
     ap.add_argument('--local', action='store_true', help='no central service: answer blockers on this machine')
     ap.add_argument('--allow-env-read', action='store_true', help='let the agent read .env files (no Read(./.env) rules)')
+    ap.add_argument('--no-commit', action='store_true', help='after --apply, leave the written files uncommitted')
+    ap.add_argument('--surface', choices=SURFACES, default='cli',
+                    help='where this session runs, for the setup branch <user>/<account>-claude-<surface>/... (default cli)')
     a = ap.parse_args(argv)
     project = Path(a.project).resolve()
     if a.remove:
@@ -824,11 +950,44 @@ def main(argv=None):
     if not a.apply:
         print('Preview only. Add --apply to write.')
         return 0
+    targets = planned_paths(plan, a.with_rules)
+    dirty = dirty_paths(project, targets)          # before apply: the person's own edits are never committed for them
     changed = apply(plan, a.with_rules)
     print('Done.' if changed else 'Nothing to do: already set up.')
     for c in changed:
         print(f'  {c}')
+    written = plan.get('written') or []
+    if written:
+        report_commit(project, written, dirty, a.no_commit, a.surface)
     return 0
+
+
+def report_commit(project, written, dirty, no_commit, surface, env=None):
+    """After --apply: commit setup's files (commit_setup) or say why not and print the commands to do it by hand."""
+    try:
+        base = autocfg.detect_base_branch(project)
+    except autocfg.BaseBranchUnknown as e:
+        base, reason = '', f'the base branch is unknown ({e})'
+    else:
+        reason = ''
+    prefix, _ = setup_prefix(env, surface)
+    if no_commit:
+        reason = '--no-commit was given'
+    elif dirty:
+        reason = ('these files had uncommitted changes before setup, so committing them would include your edits: '
+                  + ', '.join(dirty))
+    if not reason:
+        branch, got = commit_setup(project, base, written, env, surface)
+        if branch:
+            print(f'Committed setup\'s files on branch {branch} ({got[:7]}): ' + ', '.join(written))
+            print(f'Next: push it and open a pull request to {base}: git push -u origin {branch}')
+            return branch
+        reason = got
+    print(f'Not committed: {reason}')
+    print('To commit setup\'s files yourself:')
+    for c in commit_commands(base, written, prefix):
+        print(f'  {c}')
+    return None
 
 
 if __name__ == '__main__':

@@ -44,6 +44,16 @@ steps the others use. The capability steps that were `/auto-runner:setup` live i
 ## Use
 1. `/auto-runner:init` shows a preview of what the project needs and asks before writing anything (it runs `bin/auto_init.py`; `--apply` writes).
    It connects the project to the central service unless you choose `--local` (see "Central-first setup").
+   **Setup leaves a clean tree:** after `--apply` it commits exactly the files it wrote or changed (settings.json,
+   auto.json, created files, the routing file, `.gitignore`; never `.auto/` files, never other uncommitted files) with
+   `commit_setup(project, base, paths, env, surface)`. On the base branch it first creates
+   `<user>/<account>-claude-<surface>/chore/auto-runner-setup` (`-YYYYMMDD` added when that branch exists here or on the
+   remote); on another branch it commits there. The author name is that identity prefix (`--surface cli|desktop|browser`,
+   default `cli`), the email comes from git config, the message is `chore: set up auto-runner`. It never pushes: it
+   prints the branch and "push it and open a pull request to <base>". It does not commit, and prints the reason and the
+   commands to do it by hand, with `--no-commit`, when `AUTO_RUNNER_USER`/`AUTO_RUNNER_ACCOUNT` is missing or invalid,
+   when a file it writes already had uncommitted changes before it ran, when the base branch is unknown, outside a git
+   repository, on a detached HEAD, in a repository without commits, or when nothing changed.
    `/auto-runner:join <slug>` clones a project registered on the central service and then runs init there.
 2. `/auto-runner:auto <task>` plans first. Before it shows you the plan, a separate read-only reviewer (`bin/autospec.py check`,
    only Read/Grep/Glob, model `models.plan_reviewer` or `review.model`, cap `review.max_budget_usd`, default $1) checks the queue
@@ -379,7 +389,9 @@ corepack pnpm install: allow it in .claude/settings.json, or put the tool on PAT
 off early, so the refusals may not be why it stopped) and nothing else explains the stop, the item goes back to queued with
 "agent exited with <code>; retried next iteration" and the next iteration runs it again; two such exits in a row still
 stop the run by the no-progress rule.
-It also stops on a browser-acceptance failure, a STOP file, uncommitted leftovers, or two iterations without progress. Cost per iteration is recorded in `.auto/runs.jsonl` only when the CLI reports it; otherwise it is `null`.
+It also stops on a browser-acceptance failure, a STOP file, uncommitted leftovers, or two iterations without progress.
+(The leftovers check reads `git status --porcelain` unstripped, so the first line keeps its status columns: an unstaged
+change to the queue file that sorts first is still ignored, and any other first-line path is reported in full.) Cost per iteration is recorded in `.auto/runs.jsonl` only when the CLI reports it; otherwise it is `null`.
 Every run also appends to `.auto/events.jsonl` (schema `event.v1`, `bin/autoevents.py`), under a run id that is unique across people
 and machines (`<YYYYMMDD-HHMM>-<6 hex>`; 0.17.0): run start (with branch, base, and who ran it: `user` and `account` from
 `AUTO_RUNNER_USER` / `AUTO_RUNNER_ACCOUNT`, which the central service's runs page shows) and end (with exit code and reason), each item state change (from, to) and each independent test result, one line per event, never rewritten. `runs.jsonl` keeps its old shape.
