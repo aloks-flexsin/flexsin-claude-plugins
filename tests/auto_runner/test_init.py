@@ -105,6 +105,15 @@ def test_apply_creates_config_queue_gitignore_and_detects_tests(tmp_path):
 
 @pytest.mark.parametrize('files,expected', [
     ({'tests/test_a.py': ''}, 'python -m pytest -q'),
+    ({'tests/unit/test_a.py': ''}, 'python -m pytest -q'),
+    ({'tests/a_test.py': ''}, 'python -m pytest -q'),
+    ({'test_a.py': ''}, 'python -m pytest -q'),
+    ({'tests/run_all.py': '', 'tests/test_a.py': ''}, 'python tests/run_all.py'),
+    ({'run_tests.py': ''}, 'python run_tests.py'),
+    ({'.venv/Scripts/python.exe': '', 'tests/test_a.py': ''}, '.venv/Scripts/python.exe -m pytest -q'),
+    ({'venv/bin/python': '', 'tests/test_a.py': ''}, 'venv/bin/python -m pytest -q'),
+    ({'.venv/bin/python': '', 'tests/run_all.py': ''}, '.venv/bin/python tests/run_all.py'),
+    ({'package.json': '{"scripts": {"test": "jest"}}', 'tests/test_a.py': ''}, 'npm test'),
     ({'app.sln': ''}, 'dotnet test'),
     ({'go.mod': 'module x'}, 'go test ./...'),
     ({'Cargo.toml': '[package]'}, 'cargo test'),
@@ -412,3 +421,34 @@ def test_commit_setup_refuses_without_a_branch_to_commit_on(tmp_path, state):
 def test_commit_setup_with_nothing_changed(tmp_path):
     p = make_repo(tmp_path)
     assert ai.commit_setup(p, 'main', ['README.md']) == (None, 'nothing changed.')
+
+
+@pytest.mark.parametrize('cmd,run', [('.venv/bin/python -m pytest -q', 'python -m pytest -q'),
+                                     ('.venv/Scripts/python.exe tests/run_all.py', 'python tests/run_all.py'),
+                                     ('python run_tests.py', 'python run_tests.py')])
+def test_ci_workflow_runs_venv_commands_with_plain_python(cmd, run):
+    text = ai.ci_workflow(cmd)
+    assert text.endswith(f'- run: {run}\n') and 'setup-python' in text and '.venv' not in text
+    assert ai.pipelines_ci(cmd).endswith(f'- {run}\n')
+
+
+def test_detection_reason_names_what_was_found(tmp_path):
+    p = make_repo(tmp_path)
+    (p / '.venv' / 'bin').mkdir(parents=True)
+    (p / '.venv' / 'bin' / 'python').write_text('', encoding='utf-8')
+    (p / 'run_tests.py').write_text('', encoding='utf-8')
+    cmd, why = ai.detect_test_command(p)
+    assert cmd == '.venv/bin/python run_tests.py' and 'run_tests.py' in why and '.venv/bin/python' in why
+
+
+def test_apply_with_a_venv_shares_it_into_the_worktree(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    (p / '.venv' / 'bin').mkdir(parents=True)
+    (p / '.venv' / 'bin' / 'python').write_text('', encoding='utf-8')
+    (p / 'tests').mkdir()
+    (p / 'tests' / 'test_a.py').write_text('', encoding='utf-8')
+    ai.main(['--project', str(p), '--local', '--apply'])
+    cfg = json.loads((p / '.claude' / 'auto.json').read_text(encoding='utf-8'))
+    assert cfg['share_dirs'] == ['.venv'] and cfg['test_command'] == '.venv/bin/python -m pytest -q'
+    assert 'share_dirs: .venv' in capsys.readouterr().out
+    assert (p / '.github' / 'workflows' / 'tests.yml').read_text(encoding='utf-8').endswith('- run: python -m pytest -q\n')
