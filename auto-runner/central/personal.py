@@ -282,8 +282,11 @@ def device_decide():
 @bp.get("/account/tokens")
 @auth.login_required
 def tokens_page():
-    rows = [dict(r) for r in tokens_of(get_db(), g.account["id"])]
-    return render_template("my_tokens.html", tokens=rows, idle_days=MAX_IDLE.days)
+    from . import mcp
+    db = get_db()
+    rows = [dict(r) for r in tokens_of(db, g.account["id"])]
+    return render_template("my_tokens.html", tokens=rows, idle_days=MAX_IDLE.days, mcp_error=request.args.get("mcp_error"),
+                           **(mcp.page_context(db, g.account, auth.now()) or {"mcp_tokens": None}))
 
 
 @bp.post("/account/tokens/<token_id>/revoke")

@@ -54,7 +54,7 @@ def _schema_guard(app):
             db.get_db().rollback()
         except Exception:                               # the connection may be gone; the page still answers
             pass
-        if request.path.startswith("/api/"):
+        if request.path.startswith("/api/") or request.path == "/mcp":
             response = jsonify(error="the service's database needs an update: an administrator runs "
                                      "python -m central init-db")
             response.status_code = 503
@@ -79,7 +79,7 @@ def create_app(config=None):
 
     app.teardown_appcontext(db.close_db)
 
-    from . import (access, admin, attachments, auth, blockers, deliveries, frictions, ingest, invites, mywork,
+    from . import (access, admin, attachments, auth, blockers, deliveries, frictions, ingest, invites, mcp, mywork,
                    notifications, personal, push, reports, runners, runs, shell, supervisor, tasks, todos, ui)
     attachments.init_app(app)                           # MAX_CONTENT_LENGTH and the 413 page
     auth.init_app(app)
@@ -103,6 +103,7 @@ def create_app(config=None):
     app.register_blueprint(push.bp)
     app.register_blueprint(frictions.bp)
     app.register_blueprint(todos.bp)
+    app.register_blueprint(mcp.bp)
 
     _schema_guard(app)
 

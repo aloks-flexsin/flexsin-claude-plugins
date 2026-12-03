@@ -77,7 +77,7 @@ def _load_session():
 
 
 def _check_csrf():
-    if request.method != "POST" or request.url_rule is None or request.path.startswith("/api/"):
+    if request.method != "POST" or request.url_rule is None or request.path.startswith("/api/") or request.path == "/mcp":
         return None
     # Forms send the `csrf_token` field; the page's script sends the same token in X-CSRF-Token with JSON.
     sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")

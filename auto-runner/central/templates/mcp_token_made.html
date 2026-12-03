@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Your Claude token{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="{{ url_for('personal.tokens_page') }}#mcp">My tokens</a> / New Claude token</p>
+<h1>Connect your Claude</h1>
+<div class="form-card">
+  <p><strong>Copy this now: it is shown only once.</strong> Anyone with it can use central as you, with
+    "{{ access_words[token.access] }}", until it expires ({{ token.expires_at | when_abs }} UTC) or you revoke it.</p>
+  <h2>Claude Code</h2>
+  <p>Run this once in a terminal:</p>
+  {{ ui.copy_area("Command to run", command, "mcp-command", 3) }}
+  <h2>Or any MCP client</h2>
+  <p>Add this to its MCP settings (in Claude Code, a project's <code>.mcp.json</code>):</p>
+  {{ ui.copy_area("MCP settings", config, "mcp-config", 11) }}
+  <h2>Just the token</h2>
+  {{ ui.copy_field("Token", raw, "mcp-token") }}
+  <p class="muted">Then ask Claude, for example: "what is on my plate today?", "add a to-do: demo to the CEO friday 3pm
+    ~2h", or "approve the plan of task 12 in cbpp". Keep the token secret: put it in your own settings, never in a
+    repository.</p>
+  <p><a class="btn" href="{{ url_for('personal.tokens_page') }}#mcp">Back to My tokens</a></p>
+</div>
+{% endblock %}
