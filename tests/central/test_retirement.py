@@ -28,7 +28,8 @@ def work(conn, a, days_ago, action='mcp.claim_next'):
     conn.commit()
 
 
-def beat(conn, project, a, days_ago, label='laptop'):
+def beat(conn, project, a, days_ago, label=None):
+    label = label or 'laptop of ' + a['email']
     conn.execute("INSERT INTO runner (id, project_id, account_id, label, state, beat_at, created_at)"
                  " VALUES (?, ?, ?, ?, ?, ?, ?)", (str(uuid.uuid4()), project['id'], a['id'], label, 'watching',
                                                     at(days_ago), at(days_ago)))
