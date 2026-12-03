@@ -34,6 +34,7 @@ and an owner, manager or admin answers it there.
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
+| `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
@@ -824,6 +825,39 @@ exactly the rights they have there, and no more.
   Claude") and an `mcp.<tool>` row with the token's prefix. The token page lists the 20 latest changes.
 - **Tests:** `tests/central/test_mcp.py`, `test_mcp_work.py` and `test_mcp_admin.py`. Unverified against the live
   service and against a real MCP client.
+
+### Work over MCP (MCP pivot, phase 1; `mcp_runner.py`, `plangate.py`, `work-rules.md`)
+
+The person's own Claude session does what the runner did, in its own checkout, with no runner and no watcher. In
+Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work` (one task per call; `/loop
+/mcp__flexsin-central__work` keeps going). Its text is `work-rules.md`, also served as the resource
+`central://rules/work`.
+
+- **`claim_next`** (`repo_url` from `git remote get-url origin`, or `project`; `session`, a short label): runs
+  `tasks.take_next` for the person (own tasks first, then the pool, the same order and rules as a runner) with the
+  runner label `claude: <session>`, and returns the task, its claim id, `action` plan or build and the project's mode.
+  Developers and above. Audit `task.claim` with `via: mcp`.
+- **The claim id is the lease.** Every later call names it; a call with a claim that was released, reassigned or
+  expired (no renewal for 2 hours) is refused, so two sessions never work on one task. **`renew_claim`** keeps it alive
+  and shows the live step (`phase`, `step`, `item`) on the task page.
+- **`post_plan`** stores the plan (audit `task.plan.post`). In auto mode (the project's autonomy, the task not marked
+  manual, and the repository's `.claude/auto.json` autonomy the session sends not `manual`) the server runs the plan
+  gate at once (`plangate.plan_gate`, a copy of the plugin's `autogates.plan_gate` that a test keeps equal) on the
+  `.claude/supervisor-policy.json` text the session sends: approve (the task goes straight to building on the same
+  claim), changes (the session fixes and posts again; after 2 rounds the latest plan is approved, as the Supervisor
+  does) or escalate (no policy sent, or not in plan review: a person decides). Audit `supervisor.plan.<decision>` with
+  `as: plan gate`, `via: mcp`, the policy's SHA-256 and the reasons. In manual mode a person decides on the page.
+- **`raise_blocker`** stores a blocker as the runner's `blocker` event does (question, why needed, options with
+  trade-offs, recommendation); it shows on the Blockers page and notifies the managers. The answer is read with
+  `get_blocker`.
+- **`finish_task`**: `done` needs the pull request's https URL and the tests the session ran (`{command, passed,
+  summary}`, passed true); they are kept in the task's facts (`tests_run`, and `suite` for the Developer view).
+  `stopped` puts the task back to approved with its branch kept. Audit `task.report` with `via: mcp`.
+- **`release_claim`** gives the task back with a reason (audit `task.release`); **`record_merge`** records the merge
+  the session made after green checks (auto mode): `merged_at` is set, the task is done, audit `task.done` with the
+  pull request and merge SHA. Central cannot see the forge, so the merge is the session's word, as the rules say.
+- **Tests:** `tests/central/test_mcp_runner.py` and `test_plangate.py`. Unverified against the live service and a real
+  Claude session; the phase-1 gate (three benchmark tasks within 1.3x a plain session) is still to be measured.
 
 ## Runs
 

@@ -1,0 +1,384 @@
+"""MCP tools for working on tasks from the person's own Claude session (MCP pivot, phase 1: "work over MCP").
+
+The person's Claude does what the runner did, in its own checkout, through these tools: no runner, no watcher. It
+claims a task (`claim_next`, by the repository's origin URL), keeps the claim alive (`renew_claim`), posts a plan
+(`post_plan`, decided on the server by the plan gate in auto mode), raises a blocker (`raise_blocker`), reports the
+result with its evidence (`finish_task`), gives the task back (`release_claim`) and records the merge it made
+(`record_merge`). The claim id the tools return is the lease: every later call names it, and a call with a claim that
+was released, reassigned or expired is refused, so two sessions never work on one task.
+
+Each call writes the same audit rows as the runner's API (`task.claim`, `task.plan.post`, `task.report`,
+`task.release`, `task.done`, `supervisor.plan.<decision>`), marked `via: mcp`, so the board, the summaries and the
+report read them as before, plus the token's `mcp.<tool>` row.
+
+The `work` prompt (the slash command `/mcp__flexsin-central__work` in Claude Code) and the `central://rules/work`
+resource carry the working rules (`work-rules.md`).
+"""
+import hashlib
+import os
+import re
+import secrets
+
+from . import audit, ingest, plangate, projects, sessions, supervisor, tasks
+from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
+
+RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work-rules.md")
+MAX_SESSION = 120
+MAX_BLOCKER_TEXT = 2000
+MAX_OPTIONS = 6
+PR_URL = re.compile(r"^https://[^\s/]+/[^\s]+/(pull|pulls|merge_requests|pull-requests)/\d+/?$")
+
+
+def _rules():
+    with open(RULES_PATH, encoding="utf-8") as fh:
+        return fh.read()
+
+
+RULES = _rules()
+WORK_PROMPT = (
+    "Work on the next central task for this repository, following these rules exactly.\n\n" + RULES +
+    "\nStart now: run `git remote get-url origin`, then call `claim_next` with that URL.")
+
+PROMPTS["work"] = {"name": "work", "title": "Work on the next task",
+                   "description": "Claim this repository's next central task, then plan or build it, test, open the pull "
+                                  "request and report (one task per call; use with /loop to keep going)",
+                   "text": WORK_PROMPT}
+RESOURCES["central://rules/work"] = {
+    "uri": "central://rules/work", "name": "work-rules", "title": "Rules for working on central tasks",
+    "description": "How the person's Claude claims, plans, builds, tests and reports a central task", "mimeType": "text/markdown",
+    "text": RULES}
+
+
+# ---------- shared ----------
+
+def _at(ctx):
+    return sessions.iso(ctx.moment)
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except tasks.TaskError as exc:
+        raise ToolError(str(exc))
+
+
+def _text(value, limit, what):
+    value = "".join(ch for ch in str(value or "") if ch.isprintable() or ch in "\n\t").strip()
+    if len(value) > limit:
+        raise ToolError("%s is at most %d characters" % (what, limit))
+    return value
+
+
+def _project_for(ctx, args):
+    """The project named by `project` (a slug) or `repo_url` (the checkout's origin URL), with the person's role."""
+    if args.get("project"):
+        return _visible_project(ctx, args["project"])
+    key = projects.repo_key(args.get("repo_url") or "")
+    if key is None:
+        raise ToolError("give project (a slug) or repo_url (the output of `git remote get-url origin`)")
+    project = projects.get_by_repo_key(ctx.db, key)
+    role = projects.effective_role(ctx.db, project, ctx.account) if project else None
+    if project is None or role is None:
+        raise ToolError("no central project for %s that you are a member of (list_projects shows yours)" % key)
+    return project, role
+
+
+def _held(ctx, project, number, claim):
+    return _call(tasks._held, ctx.db, project, number, claim, ctx.moment)
+
+
+def _mode(project, row, autonomy=None):
+    return "auto" if tasks.auto_mode(project, row) and autonomy != "manual" else "manual"
+
+
+def _task_view(row, moment):
+    t = tasks.public(row, moment, full=True)
+    return _compact({"number": t["number"], "title": t["title"], "status": t["status"],
+                     "meaning": tasks.DESCRIBE.get(t["status"], t["status"]), "description": t["description"],
+                     "plan": t["plan"], "items": t["items"], "comment": t["comment"], "branch": t["branch"],
+                     "pr_url": t["pr_url"], "priority": t["priority"], "depends_on": t["depends_on"]})
+
+
+PROJECT_ARGS = {"project": {"type": "string", "description": "the project's slug"},
+                "number": {"type": "integer", "minimum": 1},
+                "claim": {"type": "string", "description": "the claim id claim_next returned"}}
+
+
+# ---------- claim ----------
+
+@tool("claim_next", "Claim the next task to work on in this repository's central project, for this session: your own "
+      "tasks first (approved ones to build, then plans to write), then the project's pool. Returns the task, the claim "
+      "id every later call needs, the action (plan or build) and the project's mode. Nothing to do -> task null.",
+      {"repo_url": {"type": "string", "description": "the output of `git remote get-url origin`"},
+       "project": {"type": "string", "description": "the project's slug, instead of repo_url"},
+       "session": {"type": "string", "description": "a short label for this session, for example 'laptop erp-suite'"},
+       "plans_only": {"type": "boolean", "description": "only take tasks that need a plan"}},
+      ["session"], level="write")
+def t_claim_next(ctx, args):
+    project, _ = _project_for(ctx, args)
+    if not tasks._can_run(ctx.db, project, ctx.account):
+        raise ToolError("only developers and above work on tasks in this project")
+    session = _text(args["session"], MAX_SESSION, "session")
+    if not session:
+        raise ToolError("give the session a short label")
+    runner = "claude: " + session
+    row, claim = tasks.take_next(ctx.db, project, ctx.account, runner, ctx.moment, plans_only=args.get("plans_only") is True)
+    if row is None:
+        return {"project": project["slug"], "task": None, "next": "nothing to work on in %s right now" % project["slug"]}
+    audit.record(ctx.db, "task.claim", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"number": row["number"], "runner": runner, "via": "mcp"})
+    ctx.db.commit()
+    _audit(ctx, "claim_next", project=project, number=row["number"])
+    action = "build" if row["status"] == "building" else "plan"
+    nxt = ("build the approved plan's items on a new branch, test, open a pull request, then call finish_task"
+           if action == "build" else "write a plan with queue items and call post_plan")
+    return {"project": project["slug"], "task": _task_view(row, ctx.moment), "claim": claim, "action": action,
+            "mode": _mode(project, row), "claim_expires_after_minutes": int(tasks.CLAIM_TTL.total_seconds() // 60),
+            "next": nxt + "; call renew_claim at each phase and at least every 30 minutes"}
+
+
+@tool("renew_claim", "Keep your claim on a task alive and show your progress on its page. Call it at each phase and at "
+      "least every 30 minutes; a claim with no renewal for 2 hours expires and the task goes back to the pool.",
+      dict(PROJECT_ARGS, phase={"type": "string", "enum": list(tasks.PHASES)},
+           step={"type": "string", "description": "what you are doing now, in a few words"},
+           item={"type": "string", "description": "the queue item id, for example A2"}),
+      ["project", "number", "claim"], level="write")
+def t_renew_claim(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    progress = None
+    if args.get("phase"):
+        progress = {"phase": args["phase"], "step": args.get("step") or "", "item": args.get("item") or "",
+                    "step_at": _at(ctx)}
+    row = _call(tasks.beat, ctx.db, project, args["number"], args["claim"], ctx.moment, None, None, progress)
+    return {"project": project["slug"], "number": row["number"], "status": row["status"], "renewed_at": _at(ctx)}
+
+
+@tool("release_claim", "Give a task back: you cannot go on with it. Work in progress goes back a step (planning -> "
+      "open, building -> approved); the branch and pull request are kept, and someone else can take it.",
+      dict(PROJECT_ARGS, reason={"type": "string", "description": "why you stop, for the next person"}),
+      ["project", "number", "claim", "reason"], level="write")
+def t_release_claim(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    row = _held(ctx, project, args["number"], args["claim"])
+    reason = _text(args["reason"], 500, "reason")
+    updated = tasks.release(ctx.db, project, row, None, ctx.moment)
+    audit.record(ctx.db, "task.release", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"number": row["number"], "runner": row["claim_runner"], "reason": reason, "via": "mcp"})
+    ctx.db.commit()
+    _audit(ctx, "release_claim", project=project, number=row["number"])
+    return {"project": project["slug"], "number": row["number"], "status": updated["status"]}
+
+
+# ---------- plan ----------
+
+def _gate(ctx, project, row, args):
+    """Decide a freshly posted plan as the Supervisor would (supervisor.plan_decision's rules), on the server.
+    -> (decision: approve | changes | escalate, reasons, converted)."""
+    policy_text = args.get("policy")
+    if policy_text:
+        policy, error = plangate.parse_policy(policy_text)
+    else:
+        policy, error = None, "no %s was sent" % plangate.POLICY_PATH
+    verdict = plangate.plan_gate(tasks.public(row, ctx.moment, full=True), policy, "auto")
+    reasons = ([error] if error else []) + verdict["reasons"]
+    decision = {"approve": "approve", "changes": "changes", "person": "escalate"}[verdict["verdict"]]
+    rounds = supervisor.plan_marks(ctx.db, project["id"]).get(row["number"], {"rounds": 0})["rounds"]
+    converted = decision == "changes" and rounds >= supervisor.PLAN_ROUND_CAP
+    if converted:
+        decision = "approve"
+        reasons.append("the plan was already sent back %d times: the latest plan is approved (auto mode)" % rounds)
+    sha = hashlib.sha256(policy_text.encode("utf-8")).hexdigest() if policy_text else None
+    return decision, reasons, converted, rounds, sha
+
+
+@tool("post_plan", "Post your plan for the claimed task. In auto mode the server's plan gate decides at once (the same "
+      "checks as the Supervisor: queue items, an Acceptance line each, 'Needs a person' is 'None.', no restricted "
+      "paths): approve (build now), changes (fix and post again) or a person decides. In manual mode a person decides.",
+      dict(PROJECT_ARGS,
+           plan={"type": "string", "description": "the plan in markdown, with a '## Needs a person' section"},
+           items={"type": "string", "description": "the queue items: '- [ ] **A1 Title.** ...' each with an "
+                                                    "'*Acceptance:*' line"},
+           policy={"type": "string", "description": "the text of .claude/supervisor-policy.json, when the repository has it"},
+           autonomy={"type": "string", "enum": ["auto", "manual"],
+                     "description": "the autonomy in .claude/auto.json, when the repository has it"}),
+      ["project", "number", "claim", "plan", "items"], level="write")
+def t_post_plan(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    number = args["number"]
+    row = _call(tasks.post_plan, ctx.db, project, number, args["claim"], args["plan"], args["items"], ctx.moment)
+    audit.record(ctx.db, "task.plan.post", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"number": number, "via": "mcp"})
+    ctx.db.commit()
+    _audit(ctx, "post_plan", project=project, number=number)
+    out = {"project": project["slug"], "number": number}
+    if _mode(project, row, args.get("autonomy")) != "auto":
+        return dict(out, status=row["status"], decision="person",
+                    next="the project is in manual mode: a person approves the plan on the task page; stop here and "
+                         "call claim_next later (an approved plan comes back to you to build)")
+    decision, reasons, converted, rounds, sha = _gate(ctx, project, row, args)
+    comment = "; ".join(reasons) or "the plan passed the plan gate"
+    if decision != "escalate":
+        row = _call(tasks.decide, ctx.db, project, row, ctx.account, decision, comment, ctx.moment, as_stage=True)
+    audit.record(ctx.db, "supervisor.plan." + decision, _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"as": "plan gate", "via": "mcp", "number": number, "policy_sha": sha, "reasons": reasons,
+                         "converted": converted, "round": rounds + (1 if decision == "changes" else 0)})
+    if decision == "approve":
+        # the session that planned it builds it now: approved -> building on the same claim (as take_next would)
+        ctx.db.execute("UPDATE project_task SET status = 'building', heartbeat_at = ?, note = NULL, updated_at = ?"
+                       " WHERE id = ? AND claim_id = ? AND status = 'approved'",
+                       (_at(ctx), _at(ctx), row["id"], args["claim"]))
+        audit.record(ctx.db, "task.claim", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                     detail={"number": number, "runner": row["claim_runner"], "via": "mcp"})
+    ctx.db.commit()
+    row = tasks.get(ctx.db, project["id"], number)
+    nxt = {"approve": "approved: build it now on a new branch (action build), keep the same claim",
+           "changes": "sent back: fix what the reasons say and call post_plan again with the same claim",
+           "escalate": "a person decides this plan: stop here and call claim_next later"}[decision]
+    return dict(out, status=row["status"], decision=decision, reasons=reasons, action="build" if decision == "approve" else None,
+                next=nxt)
+
+
+# ---------- blockers ----------
+
+@tool("raise_blocker", "Ask a person a question you cannot answer yourself (a product decision, a missing secret, a "
+      "contradiction). It shows on the project's Blockers page and notifies its managers. Carry on with work that does "
+      "not depend on it; read the answer later with get_blocker.",
+      dict(PROJECT_ARGS,
+           question={"type": "string"}, why_needed={"type": "string"},
+           options={"type": "array", "description": "[{label, tradeoffs}], 2 to 6 choices"},
+           recommendation={"type": "string", "description": "the option you would pick, and why"},
+           prevents={"type": "string", "description": "what cannot go on until it is answered"},
+           impact_if_wrong={"type": "string"},
+           item={"type": "string", "description": "the queue item id it blocks, for example A2"}),
+      ["project", "number", "claim", "question", "why_needed"], level="write")
+def t_raise_blocker(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    row = _held(ctx, project, args["number"], args["claim"])
+    question = _text(args["question"], MAX_BLOCKER_TEXT, "question")
+    if not question:
+        raise ToolError("ask a question")
+    options = []
+    for o in (args.get("options") or [])[:MAX_OPTIONS]:
+        if isinstance(o, dict) and isinstance(o.get("label"), str) and o["label"].strip():
+            options.append({"label": _text(o["label"], 200, "an option's label"),
+                            "tradeoffs": _text(o.get("tradeoffs") if isinstance(o.get("tradeoffs"), str) else "", 1000,
+                                               "an option's trade-offs")})
+        else:
+            raise ToolError("each option is {label, tradeoffs}")
+    item = (args.get("item") or "").strip()
+    if item and not re.match(r"^[A-Z]{1,3}\d+$", item):
+        raise ToolError("item is a queue item id, for example A2")
+    blocker_id = "T%d-%s" % (row["number"], secrets.token_hex(4))
+    content = {"question": question, "why_needed": _text(args["why_needed"], MAX_BLOCKER_TEXT, "why_needed"),
+               "options": options}
+    for key in ("recommendation", "prevents", "impact_if_wrong"):
+        if args.get(key):
+            content[key] = _text(args[key], MAX_BLOCKER_TEXT, key)
+    event = {"schema": ingest.SCHEMA, "id": "mcp-" + secrets.token_hex(12), "time": _at(ctx), "run": "mcp-" + args["claim"][:40],
+             "project": project["slug"], "type": "blocker", "item": "T%d%s" % (row["number"], ("-" + item) if item else ""),
+             "detail": {"id": blocker_id, "action": "raised", "blocker": content, "task": row["number"], "via": "mcp"},
+             "evidence_class": "agent_reported"}
+    errors = ingest.validate(event)
+    if errors:
+        raise ToolError("; ".join(errors))
+    ingest.store(ctx.db, project, [event], _at(ctx))
+    _call(tasks.beat, ctx.db, project, row["number"], args["claim"], ctx.moment)
+    _audit(ctx, "raise_blocker", project=project, number=row["number"], blocker=blocker_id)
+    return {"project": project["slug"], "number": row["number"], "blocker_id": blocker_id, "status": "OPEN",
+            "next": "carry on with work that does not depend on it; read the answer with get_blocker"}
+
+
+# ---------- finish ----------
+
+TESTS = {"type": "object", "description": "{command, passed (true/false), summary}: the tests you ran and their result line"}
+
+
+def _tests(value):
+    if value is None:
+        return None
+    command = value.get("command")
+    passed = value.get("passed")
+    summary = value.get("summary") or ""
+    if not isinstance(command, str) or not command.strip() or not isinstance(passed, bool) or not isinstance(summary, str):
+        raise ToolError("tests is {command: the command you ran, passed: true or false, summary: its result line}")
+    return {"command": _text(command, 300, "tests.command"), "passed": passed, "summary": _text(summary, 500, "tests.summary")}
+
+
+@tool("finish_task", "Report the claimed task: result done (the pull request is open and the tests you ran passed: give "
+      "its URL and the test evidence) or stopped (with a note saying what is left; the task goes back to approved for "
+      "the next session). Done is refused without a pull request URL and passing tests.",
+      dict(PROJECT_ARGS, result={"type": "string", "enum": ["done", "stopped"]},
+           branch={"type": "string"}, pr_url={"type": "string", "description": "the pull request's https URL"},
+           tests=TESTS, note={"type": "string"}),
+      ["project", "number", "claim", "result"], level="write")
+def t_finish_task(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    number, result = args["number"], args["result"]
+    tests = _tests(args.get("tests"))
+    pr_url = (args.get("pr_url") or "").strip()
+    if result == "done":
+        missing = []
+        if not PR_URL.match(pr_url):
+            missing.append("the pull request's https URL (pr_url)")
+        if tests is None:
+            missing.append("the tests you ran (tests)")
+        elif not tests["passed"]:
+            missing.append("passing tests (fix them, or report stopped)")
+        if missing:
+            raise ToolError("done needs " + " and ".join(missing))
+    facts = {"via": "mcp"}
+    if tests:
+        facts.update(tests_run=tests, suite="%s: %s" % (tests["command"], tests["summary"] or ("passed" if tests["passed"] else "failed")))
+    row = _call(tasks.report, ctx.db, project, number, args["claim"], result, args.get("branch"), pr_url or None,
+                args.get("note"), ctx.moment, facts)
+    audit.record(ctx.db, "task.report", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"number": number, "result": "done" if row["status"] == "done" else "stopped", "via": "mcp"})
+    ctx.db.commit()
+    _audit(ctx, "finish_task", project=project, number=number, result=result)
+    mode = _mode(project, row)
+    if result == "stopped":
+        nxt = "the task is back to approved with its branch kept; the next claim_next picks it up"
+    elif mode == "auto":
+        nxt = ("auto mode: when the pull request's checks are green, merge it as the repository's rules say and call "
+               "record_merge; never merge with red or missing checks")
+    else:
+        nxt = "manual mode: a person reviews and merges the pull request"
+    return {"project": project["slug"], "number": number, "status": row["status"], "mode": mode, "next": nxt}
+
+
+@tool("record_merge", "Record that you merged the task's pull request (after its checks were green). The task is marked "
+      "merged and done; the project's deploy step follows.",
+      {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1},
+       "pr_url": {"type": "string", "description": "the merged pull request's URL"},
+       "merge_sha": {"type": "string", "description": "the merge commit's SHA"}},
+      ["project", "number", "pr_url"], level="write")
+def t_record_merge(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    if not tasks._can_run(ctx.db, project, ctx.account):
+        raise ToolError("only developers and above record merges in this project")
+    row = tasks.get(ctx.db, project["id"], args["number"])
+    if row is None:
+        raise ToolError("no task T-%d in %s" % (args["number"], project["slug"]))
+    pr_url = args["pr_url"].strip()
+    if not PR_URL.match(pr_url):
+        raise ToolError("pr_url is the pull request's https URL")
+    if row["pr_url"] and row["pr_url"].rstrip("/") != pr_url.rstrip("/"):
+        raise ToolError("task T-%d's pull request is %s, not %s" % (row["number"], row["pr_url"], pr_url))
+    if row["status"] in ("closed", "rejected", "done_elsewhere"):
+        raise ToolError("task T-%d is %s" % (row["number"], row["status"]))
+    if row["merged_at"]:
+        return {"project": project["slug"], "number": row["number"], "status": row["status"], "already": True}
+    sha = (args.get("merge_sha") or "").strip()
+    if sha and not re.match(r"^[0-9a-f]{7,64}$", sha):
+        raise ToolError("merge_sha is a commit SHA")
+    ctx.db.execute("UPDATE project_task SET merged_at = ?, pr_url = COALESCE(pr_url, ?) WHERE id = ?",
+                   (_at(ctx), pr_url, row["id"]))
+    tasks.mark_done(ctx.db, project, row, ctx.account["id"], ctx.moment)
+    audit.record(ctx.db, "task.done", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
+                 detail={"number": row["number"], "via": "mcp", "from": row["status"], "pr_url": pr_url,
+                         "merge_sha": sha or None})
+    ctx.db.commit()
+    _audit(ctx, "record_merge", project=project, number=row["number"])
+    return {"project": project["slug"], "number": row["number"], "status": tasks.get(ctx.db, project["id"], row["number"])["status"],
+            "already": False}
+

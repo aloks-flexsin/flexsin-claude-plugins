@@ -1,0 +1,163 @@
+"""The plan gate on central (MCP pivot, phase 1): the same deterministic check the Supervisor runs on a waiting plan,
+so a plan posted by a person's own Claude through MCP is decided on the server in auto mode, with no Supervisor pass
+to wait for.
+
+A copy of the plugin's `bin/autogates.py` (`parse_policy`, `is_restricted`, `named_paths`, `plan_gate` and its
+helpers), because central is deployed on its own and cannot import the plugin; `tests/central/test_plangate.py` keeps
+the two equal. Pure: text in, verdict out.
+"""
+import json
+import re
+from fnmatch import fnmatchcase
+
+POLICY_PATH = ".claude/supervisor-policy.json"
+KEYS = ("base", "restricted_paths", "merge")
+MERGE_KEYS = ("review", "method", "allow_self_merge")
+MERGE_REVIEW = ("required", "none")
+MERGE_METHODS = ("squash", "merge", "rebase")
+ACCEPTANCE = re.compile(r"^\s*\*Acceptance:\*\s*\S", re.M)
+NEEDS = re.compile(r"^(#{1,6})\s+\**needs a person\**:?\s*$", re.I)
+PATH_TOKEN = re.compile(r"[A-Za-z0-9_.\-/*]+")
+ITEM = re.compile(r"^- \[( |x)\] \*\*([A-Z]{1,3}\d+)\b")
+HEADING = re.compile(r"^#{1,6} ")
+MAX_POLICY = 20000
+
+
+def parse_policy(text):
+    """-> (policy dict, None) or (None, error)."""
+    if isinstance(text, str) and len(text) > MAX_POLICY:
+        return None, "the policy file is over %d characters" % MAX_POLICY
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None, "the policy file is not valid JSON"
+    if not isinstance(data, dict):
+        return None, "the policy must be a JSON object"
+    extra = sorted(set(data) - set(KEYS))
+    if extra:
+        return None, "unknown policy key(s): " + ", ".join(map(str, extra))
+    base = data.get("base")
+    if not isinstance(base, str) or not base.strip():
+        return None, "`base` must be a non-empty string"
+    paths = data.get("restricted_paths")
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+        return None, "`restricted_paths` must be a list of non-empty strings"
+    out = {"base": base.strip(), "restricted_paths": [p.strip() for p in paths]}
+    if "merge" in data:
+        merge = data["merge"]
+        if not isinstance(merge, dict):
+            return None, "`merge` must be an object"
+        extra = sorted(set(merge) - set(MERGE_KEYS))
+        if extra:
+            return None, "unknown merge key(s): " + ", ".join(map(str, extra))
+        if "review" in merge and merge["review"] not in MERGE_REVIEW:
+            return None, "`merge.review` must be one of: " + ", ".join(MERGE_REVIEW)
+        if "method" in merge and merge["method"] not in MERGE_METHODS:
+            return None, "`merge.method` must be one of: " + ", ".join(MERGE_METHODS)
+        if "allow_self_merge" in merge and not isinstance(merge["allow_self_merge"], bool):
+            return None, "`merge.allow_self_merge` must be true or false"
+        out["merge"] = dict(merge)
+    return out, None
+
+
+def _norm(path):
+    path = path.strip()
+    return path[2:] if path.startswith("./") else path
+
+
+def is_restricted(path, patterns):
+    path = _norm(path)
+    for pat in patterns:
+        pat = _norm(pat)
+        if pat.endswith("/**"):
+            pat = pat[:-2]
+        if pat.endswith("/"):
+            if path.startswith(pat) or path + "/" == pat:
+                return True
+        elif fnmatchcase(path, pat):
+            return True
+    return False
+
+
+def named_paths(text):
+    out = set()
+    for tok in PATH_TOKEN.findall(text or ""):
+        tok = tok.rstrip(".,;:")
+        if tok and ("/" in tok or "." in tok):
+            out.add(tok)
+    return out
+
+
+def _section(plan):
+    """The lines of the plan's "Needs a person" section, or None when it has none."""
+    lines = (plan or "").splitlines()
+    for n, line in enumerate(lines):
+        m = NEEDS.match(line.strip())
+        if m:
+            body = []
+            for rest in lines[n + 1:]:
+                h = re.match(r"^(#{1,6})\s", rest)
+                if h and len(h.group(1)) <= len(m.group(1)):
+                    break
+                body.append(rest)
+            return body
+    return None
+
+
+def needs_clear(plan):
+    body = _section(plan)
+    return body is not None and "\n".join(body).strip().lower() in ("none.", "**none.**")
+
+
+def needs_lines(plan):
+    """The non-empty lines of the plan's "Needs a person" section (none when it says `None.` or has no such section)."""
+    return [r.strip().lstrip("-* ").strip() for r in _section(plan) or []
+            if r.strip() and r.strip().lower() not in ("none.", "**none.**")]
+
+
+def parse_items(text):
+    """-> [(id, checked, block text)], as the plugin's queue.parse_items. A block runs until the next item or heading."""
+    items, cur = [], None
+    for line in (text or "").splitlines():
+        m = ITEM.match(line)
+        if m:
+            cur = [m.group(2), m.group(1) == "x", [line]]
+            items.append(cur)
+        elif cur is not None and not HEADING.match(line):
+            cur[2].append(line)
+        elif HEADING.match(line):
+            cur = None
+    return [(i, c, "\n".join(b).rstrip()) for i, c, b in items]
+
+
+def plan_gate(task, policy, autonomy="manual"):
+    """-> {"verdict": "approve" | "changes" | "person", "reasons": [...]} for a task dict with status, plan and items."""
+    if not policy:
+        return {"verdict": "person", "reasons": ["no valid supervisor policy: the plan is left for a person"]}
+    reasons, person, changes = [], False, False
+    if task.get("status") != "plan_review":
+        person = True
+        reasons.append("the task is not awaiting plan review (status %r)" % (task.get("status"),))
+    plan, items = task.get("plan") or "", task.get("items") or ""
+    parsed = parse_items(items)
+    if not parsed:
+        changes = True
+        reasons.append("the plan has no queue items")
+    if not needs_clear(plan):
+        if autonomy == "auto":
+            open_points = needs_lines(plan)
+            reasons.append("decided by the supervisor in auto mode: " + ("; ".join(open_points) if open_points
+                                                                        else 'no "Needs a person" section'))
+        else:
+            person = True
+            reasons.append('"Needs a person" is not "None."')
+    for item_id, _checked, block in parsed:
+        if not ACCEPTANCE.search(block):
+            changes = True
+            reasons.append("item %s has no Acceptance line" % item_id)
+    hits = sorted(p for p in named_paths(plan + "\n" + items) if is_restricted(p, policy["restricted_paths"]))
+    if hits:
+        changes = True
+        reasons.append("the plan names restricted path(s): " + ", ".join(hits))
+    return {"verdict": "person" if person else "changes" if changes else "approve", "reasons": reasons}
+
