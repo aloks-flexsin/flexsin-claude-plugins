@@ -428,3 +428,17 @@ CREATE TABLE IF NOT EXISTS mcp_token (
     last_used_at VARCHAR(32),
     revoked_at VARCHAR(32)
 );
+
+-- A destructive MCP call waits for its second, confirmed call (MCP pivot, phase 2): one row per first call, holding only
+-- the SHA-256 of the code and of the call's arguments; used once, expires after mcp.CONFIRM_MINUTES.
+CREATE TABLE IF NOT EXISTS mcp_confirm (
+    id VARCHAR(64) PRIMARY KEY,
+    token_id VARCHAR(64) NOT NULL REFERENCES mcp_token (id) ON DELETE CASCADE,
+    tool VARCHAR(64) NOT NULL,
+    code_hash VARCHAR(64) NOT NULL UNIQUE,
+    args_hash VARCHAR(64) NOT NULL,
+    summary VARCHAR(500) NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    expires_at VARCHAR(32) NOT NULL,
+    used_at VARCHAR(32)
+);

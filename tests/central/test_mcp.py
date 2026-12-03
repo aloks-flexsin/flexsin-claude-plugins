@@ -52,6 +52,13 @@ def ok(app, raw, tool_name, **arguments):
     return out
 
 
+def confirmed(app, raw, tool_name, **arguments):
+    """A destructive call (MCP pivot, phase 2): the first call only asks; the second, with its code, acts."""
+    first = ok(app, raw, tool_name, **arguments)
+    assert first['needs_confirmation'] is True and first['confirm'].startswith('cf_'), first
+    return ok(app, raw, tool_name, confirm=first['confirm'], **arguments)
+
+
 def refused(app, raw, tool_name, **arguments):
     error, out = call(app, raw, tool_name, **arguments)
     assert error, out

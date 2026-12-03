@@ -9,7 +9,7 @@ Read (any member): `my_work`, `list_blockers`, `get_blocker`, `list_runners`, `l
 `mark_notifications_read`.
 """
 from . import accounts, audit, blockers, deliveries, mywork, notifications, projects, runners, runs, sessions, summary, tasks
-from .mcp import ToolError, _audit, _compact, _visible_project, tool
+from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 
 # ---------- shared ----------
 
@@ -349,3 +349,25 @@ def t_mark_notifications_read(ctx, args):
         count = notifications.mark_all_read(ctx.db, ctx.account["id"], ctx.moment)
     ctx.db.commit()
     return {"marked_read": count}
+
+
+# ---------- checks before a confirmation is asked for (MCP pivot, phase 2) ----------
+
+def _pre_decide(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    row = _task(ctx, project, args["number"])
+    if row["status"] != "plan_review":
+        raise ToolError("task %d has no plan waiting for approval" % row["number"])
+    if not tasks.can_decide(ctx.db, project, row, ctx.account):
+        raise ToolError("only the assignee or a manager, owner or admin decides on a plan")
+
+
+def _pre_close(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    row = _task(ctx, project, args["number"])
+    if not tasks.can_decide(ctx.db, project, row, ctx.account):
+        raise ToolError("only the assignee or a manager, owner or admin closes a task")
+    _task_call(tasks._check_close, row, args.get("reason"), args["as"], args.get("pr_url"))
+
+
+PRECHECKS.update(decide_plan=_pre_decide, close_task=_pre_close)

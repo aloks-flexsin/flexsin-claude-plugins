@@ -11,6 +11,12 @@ All notable changes to this project are written here (Keep a Changelog).
   pull request and test evidence, and records the merge. New tools `claim_next`, `renew_claim`, `post_plan`,
   `raise_blocker`, `finish_task`, `release_claim` and `record_merge`, the `work` prompt and the rules resource.
   Unverified against the live service.
+- Central: **MCP safety and scale** (MCP pivot, phase 2). Rejecting a plan, closing a task, removing a member,
+  disabling an account and revoking an account's tokens through Claude need a second, confirmed call (kept in the
+  database, used once, 10 minutes). A connection can ask for some toolsets only (`/mcp?toolsets=work`) and reach the
+  rest with `search_tools` and `run_tool`. A merge is recorded only with green checks, after GitHub's auto-merge; test
+  time is recorded per task. A gate test keeps every page action matched by a tool or listed as web-only. Needs
+  `python -m central init-db` (adds `mcp_confirm`). Unverified against the live service.
 
 ## [0.30.0] - 2026-12-03
 

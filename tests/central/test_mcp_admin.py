@@ -2,7 +2,7 @@
 admins), site accounts and frictions (site admins), and the person's own name. Each asks for the role the page asks for."""
 from central import accounts, audit, mcp, projects
 
-from .test_mcp import acct, ok, refused, rpc, token
+from .test_mcp import acct, confirmed, ok, refused, rpc, token
 from .test_repo_url import PW, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
@@ -51,7 +51,7 @@ def test_add_invite_change_and_remove_a_member(team, conn, app):
     assert member_roles(conn, team)['solo@example.com'] == 'developer'
     assert 'role' in refused(app, owner, 'set_member_role', project='alpha', email='solo@example.com', role='king')
     assert 'not a member' in refused(app, owner, 'set_member_role', project='alpha', email='nobody@example.com', role='viewer')
-    ok(app, owner, 'remove_member', project='alpha', email='solo@example.com')
+    confirmed(app, owner, 'remove_member', project='alpha', email='solo@example.com')
     assert 'solo@example.com' not in member_roles(conn, team)
     assert audit.rows(conn, 'member.remove')[-1]['detail']['via'] == 'mcp'
 
@@ -122,9 +122,9 @@ def test_admin_account_tools(team, conn, app):
 def test_disabling_an_account_and_revoking_tokens_stops_its_claude(team, conn, app):
     admin, viewer, manager = token(conn, 'admin'), token(conn, 'viewer'), token(conn, 'manager')
     assert rpc(app, viewer, 'ping').status_code == 200
-    ok(app, admin, 'set_account_disabled', email='viewer@example.com', disabled=True)
+    confirmed(app, admin, 'set_account_disabled', email='viewer@example.com', disabled=True)
     assert rpc(app, viewer, 'ping').status_code == 401
-    out = ok(app, admin, 'revoke_account_tokens', email='manager@example.com')
+    out = confirmed(app, admin, 'revoke_account_tokens', email='manager@example.com')
     assert out['revoked'] >= 1 and rpc(app, manager, 'ping').status_code == 401
     assert audit.rows(conn, 'personal_token.revoke_all')[-1]['detail']['via'] == 'mcp'
 

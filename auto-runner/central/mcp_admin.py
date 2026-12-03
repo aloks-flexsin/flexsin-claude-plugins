@@ -13,7 +13,7 @@ An invite or reset link (a person's way to set a password) comes back once, exac
 project machine tokens, client links and uploads stay on the web.
 """
 from . import accounts, audit, frictions, invites, mcp, personal, projects, sessions
-from .mcp import ToolError, _audit, _compact, _visible_project, tool
+from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 from .mcp_work import _need_role
 
 
@@ -361,3 +361,19 @@ def t_set_my_name(ctx, args):
     _rec(ctx, None, "account.name", name=name)
     _audit(ctx, "set_my_name")
     return {"name": name}
+
+
+# ---------- checks before a confirmation is asked for (MCP pivot, phase 2) ----------
+
+def _pre_remove(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    _need_role(role, "owner", "manage members")
+    _member(ctx, project, args["email"])
+
+
+def _pre_account(ctx, args):
+    _need_admin(ctx)
+    _account(ctx, args["email"])
+
+
+PRECHECKS.update(remove_member=_pre_remove, set_account_disabled=_pre_account, revoke_account_tokens=_pre_account)

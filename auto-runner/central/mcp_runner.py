@@ -290,7 +290,9 @@ def t_raise_blocker(ctx, args):
 
 # ---------- finish ----------
 
-TESTS = {"type": "object", "description": "{command, passed (true/false), summary}: the tests you ran and their result line"}
+TESTS = {"type": "object", "description": "{command, passed (true/false), summary, seconds}: the tests you ran, their "
+                                          "result line and how long they took"}
+MAX_TEST_SECONDS = 24 * 3600
 
 
 def _tests(value):
@@ -301,7 +303,17 @@ def _tests(value):
     summary = value.get("summary") or ""
     if not isinstance(command, str) or not command.strip() or not isinstance(passed, bool) or not isinstance(summary, str):
         raise ToolError("tests is {command: the command you ran, passed: true or false, summary: its result line}")
-    return {"command": _text(command, 300, "tests.command"), "passed": passed, "summary": _text(summary, 500, "tests.summary")}
+    seconds = value.get("seconds")
+    if seconds is not None and (not isinstance(seconds, (int, float)) or isinstance(seconds, bool)
+                                or not 0 <= seconds <= MAX_TEST_SECONDS):
+        raise ToolError("tests.seconds is how long the tests took, 0 to %d seconds" % MAX_TEST_SECONDS)
+    extra = set(value) - {"command", "passed", "summary", "seconds"}
+    if extra:
+        raise ToolError("tests has only command, passed, summary and seconds (not %s)" % ", ".join(sorted(extra)))
+    out = {"command": _text(command, 300, "tests.command"), "passed": passed, "summary": _text(summary, 500, "tests.summary")}
+    if seconds is not None:
+        out["seconds"] = round(seconds, 1)
+    return out
 
 
 @tool("finish_task", "Report the claimed task: result done (the pull request is open and the tests you ran passed: give "
@@ -329,6 +341,8 @@ def t_finish_task(ctx, args):
     facts = {"via": "mcp"}
     if tests:
         facts.update(tests_run=tests, suite="%s: %s" % (tests["command"], tests["summary"] or ("passed" if tests["passed"] else "failed")))
+        if "seconds" in tests:
+            facts["test_seconds"] = tests["seconds"]          # adds up across reports (tasks.SUMMED): test time recorded
     row = _call(tasks.report, ctx.db, project, number, args["claim"], result, args.get("branch"), pr_url or None,
                 args.get("note"), ctx.moment, facts)
     audit.record(ctx.db, "task.report", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
@@ -339,19 +353,58 @@ def t_finish_task(ctx, args):
     if result == "stopped":
         nxt = "the task is back to approved with its branch kept; the next claim_next picks it up"
     elif mode == "auto":
-        nxt = ("auto mode: when the pull request's checks are green, merge it as the repository's rules say and call "
-               "record_merge; never merge with red or missing checks")
+        nxt = ("auto mode: turn on the pull request's auto-merge (for example `gh pr merge --auto --squash`), so GitHub "
+               "merges it when its required checks are green; then call record_merge with the head SHA and the checks "
+               "once it is merged (pending_merges lists what waits). Never merge with red or missing checks")
     else:
         nxt = "manual mode: a person reviews and merges the pull request"
     return {"project": project["slug"], "number": number, "status": row["status"], "mode": mode, "next": nxt}
 
 
-@tool("record_merge", "Record that you merged the task's pull request (after its checks were green). The task is marked "
-      "merged and done; the project's deploy step follows.",
+CHECKS = {"type": "array", "description": "the pull request's checks at its head: [{name, conclusion}], every one success"}
+GREEN = ("success", "neutral", "skipped")
+
+
+def _checks(value):
+    """The merge's check evidence -> [{name, conclusion}], or ToolError unless there is at least one and none failed."""
+    if not isinstance(value, list) or not value:
+        raise ToolError("checks lists the pull request's checks at its head ([{name, conclusion}]): a merge needs green "
+                        "checks, and none were given")
+    out = []
+    for c in value[:100]:
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str) or not isinstance(c.get("conclusion"), str):
+            raise ToolError("each check is {name, conclusion}")
+        out.append({"name": _text(c["name"], 200, "a check's name"), "conclusion": c["conclusion"].strip().lower()})
+    red = [c["name"] for c in out if c["conclusion"] not in GREEN]
+    if red:
+        raise ToolError("checks not green: %s; a pull request is merged only on green checks" % ", ".join(red))
+    if all(c["conclusion"] != "success" for c in out):
+        raise ToolError("no check succeeded: a merge needs at least one successful check")
+    return out
+
+
+@tool("pending_merges", "Your tasks whose pull request is open and not recorded as merged, in this repository's "
+      "project: check each with the forge (for example `gh pr view <url> --json state,mergeCommit`) and call "
+      "record_merge for the merged ones.",
+      {"repo_url": {"type": "string", "description": "the output of `git remote get-url origin`"},
+       "project": {"type": "string", "description": "the project's slug, instead of repo_url"}})
+def t_pending_merges(ctx, args):
+    project, _ = _project_for(ctx, args)
+    rows = ctx.db.query("SELECT number, title, pr_url, branch, status FROM project_task WHERE project_id = ? AND"
+                        " assignee_id = ? AND pr_url IS NOT NULL AND merged_at IS NULL AND status = 'done'"
+                        " ORDER BY number", (project["id"], ctx.account["id"]))
+    return {"project": project["slug"], "tasks": [dict(r) for r in rows]}
+
+
+@tool("record_merge", "Record that the task's pull request was merged on green checks (by its auto-merge, by you or by a "
+      "person). Give the head SHA that was merged and its checks; it is refused unless they are green. The task is "
+      "marked merged and done; the project's deploy step follows.",
       {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1},
        "pr_url": {"type": "string", "description": "the merged pull request's URL"},
+       "head_sha": {"type": "string", "description": "the pull request's head commit that was merged"},
+       "checks": CHECKS,
        "merge_sha": {"type": "string", "description": "the merge commit's SHA"}},
-      ["project", "number", "pr_url"], level="write")
+      ["project", "number", "pr_url", "head_sha", "checks"], level="write")
 def t_record_merge(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     if not tasks._can_run(ctx.db, project, ctx.account):
@@ -371,12 +424,16 @@ def t_record_merge(ctx, args):
     sha = (args.get("merge_sha") or "").strip()
     if sha and not re.match(r"^[0-9a-f]{7,64}$", sha):
         raise ToolError("merge_sha is a commit SHA")
+    head = args["head_sha"].strip()
+    if not re.match(r"^[0-9a-f]{7,64}$", head):
+        raise ToolError("head_sha is a commit SHA")
+    checks = _checks(args["checks"])
     ctx.db.execute("UPDATE project_task SET merged_at = ?, pr_url = COALESCE(pr_url, ?) WHERE id = ?",
                    (_at(ctx), pr_url, row["id"]))
     tasks.mark_done(ctx.db, project, row, ctx.account["id"], ctx.moment)
     audit.record(ctx.db, "task.done", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
                  detail={"number": row["number"], "via": "mcp", "from": row["status"], "pr_url": pr_url,
-                         "merge_sha": sha or None})
+                         "merge_sha": sha or None, "head_sha": head, "checks": checks})
     ctx.db.commit()
     _audit(ctx, "record_merge", project=project, number=row["number"])
     return {"project": project["slug"], "number": row["number"], "status": tasks.get(ctx.db, project["id"], row["number"])["status"],

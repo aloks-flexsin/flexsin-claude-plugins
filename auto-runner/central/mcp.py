@@ -191,8 +191,10 @@ def page_context(db, account, moment):
 # ---------- tools ----------
 
 class Ctx:
-    def __init__(self, db, account, token, moment):
+    def __init__(self, db, account, token, moment, toolsets=None):
         self.db, self.account, self.token, self.moment = db, account, token, moment
+        self.toolsets = toolsets            # the toolsets this connection asked for (None: all)
+        self.confirmed = None               # the mcp_confirm id of a confirmed destructive call
 
     @property
     def offset(self):
@@ -296,7 +298,8 @@ def _full_todo(ctx, number):
 def _audit(ctx, name, project=None, **detail):
     audit.record(ctx.db, "mcp." + name, sessions.iso(ctx.moment), account_id=ctx.account["id"],
                  project_id=project["id"] if project else None,
-                 detail=dict({"token": ctx.token["prefix"], "token_id": ctx.token["id"]}, **detail))
+                 detail=dict({"token": ctx.token["prefix"], "token_id": ctx.token["id"]},
+                             **({"confirmed": ctx.confirmed} if ctx.confirmed else {}), **detail))
     ctx.db.commit()
 
 
@@ -555,16 +558,192 @@ def _rpc_error(mid, code, message):
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
 
 
+def _shown(ctx, spec):
+    """Does tools/list show this tool on this connection? The token's access allows it; it is in a chosen toolset (or
+    no toolsets were chosen; core is always in); and a site-admin-only tool is shown to site admins only."""
+    if not allows(ctx.token, spec):
+        return False
+    sets = toolsets_of(spec["name"])
+    if sets == {"site_admin"} and ctx.account["role"] != projects.ADMIN:
+        return False
+    return ctx.toolsets is None or bool(sets & (set(ctx.toolsets) | {"core"}))
+
+
+def _listed(spec, token=None):
+    out = {k: spec[k] for k in ("name", "description", "inputSchema", "annotations")}
+    if spec["name"] == "run_tool" and token is not None and token["access"] == "full":
+        out["annotations"] = dict(out["annotations"], readOnlyHint=False)      # it may run a write tool
+    if spec["name"] in DESTRUCTIVE:
+        schema = dict(out["inputSchema"], properties=dict(out["inputSchema"]["properties"], confirm=CONFIRM_ARG))
+        out.update(inputSchema=schema, annotations=dict(out["annotations"], destructiveHint=True),
+                   description=out["description"] + " " + CONFIRM_NOTE)
+    return out
+
+
 def _tool_list(ctx):
-    return [{k: t[k] for k in ("name", "description", "inputSchema", "annotations")}
-            for t in TOOLS.values() if allows(ctx.token, t)]
+    return [_listed(t, ctx.token) for t in TOOLS.values() if _shown(ctx, t)]
+
+
+# ---------- two-step confirmation (MCP pivot, phase 2) ----------
+
+CONFIRM_MINUTES = 10
+CONFIRM_ARG = {"type": "string", "description": "the code the first call returned, once the person agreed"}
+CONFIRM_NOTE = ("It needs the person's confirmation: the first call returns a summary and a code; show the summary, "
+                "ask the person, and only if they agree call again with the same arguments plus confirm.")
+# tool -> when a call is destructive (it cannot be undone): it then needs a second, confirmed call. A gate test keeps
+# every tool that rejects, closes, removes, disables or revokes on this list.
+DESTRUCTIVE = {
+    "decide_plan": lambda a: a.get("decision") == "reject",
+    "close_task": lambda a: True,
+    "remove_member": lambda a: True,
+    "set_account_disabled": lambda a: a.get("disabled") is True,
+    "revoke_account_tokens": lambda a: True,
+}
+
+
+PRECHECKS = {}      # tool -> fn(ctx, args) raising ToolError, run before a code is given (filled by the tool modules)
+
+
+def _args_hash(name, args):
+    return _hash(name + "\n" + json.dumps(args, sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+
+
+def _summary(name, args):
+    words = ", ".join("%s=%s" % (k, json.dumps(v, ensure_ascii=False)) for k, v in sorted(args.items()))
+    return ("%s(%s)" % (name, words))[:500]
+
+
+def ask_confirmation(ctx, name, args):
+    """Store a pending confirmation for this exact call and commit -> the result the model gets (not an error)."""
+    code = "cf_" + secrets.token_urlsafe(18)
+    summary = _summary(name, args)
+    ctx.db.execute("INSERT INTO mcp_confirm (id, token_id, tool, code_hash, args_hash, summary, created_at, expires_at)"
+                   " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (secrets.token_hex(16), ctx.token["id"], name, _hash(code), _args_hash(name, args), summary,
+                    sessions.iso(ctx.moment), sessions.iso(ctx.moment + datetime.timedelta(minutes=CONFIRM_MINUTES))))
+    ctx.db.commit()
+    return {"needs_confirmation": True, "summary": summary, "confirm": code, "expires_in_minutes": CONFIRM_MINUTES,
+            "next": "nothing was changed yet: show the person this summary and ask; only if they agree, call %s again "
+                    "with the same arguments and confirm=%s" % (name, code)}
+
+
+def use_confirmation(ctx, name, args, code):
+    """Spend a confirmation code on this exact call (same token, tool and arguments, unexpired, unused) -> its id, or
+    ToolError. Not committed here: a call that is then refused rolls back and the code can be used again."""
+    row = ctx.db.query_one("SELECT * FROM mcp_confirm WHERE code_hash = ?", (_hash(str(code)),))
+    if (row is None or row["token_id"] != ctx.token["id"] or row["tool"] != name or row["used_at"]
+            or sessions.parse_iso(row["expires_at"]) <= ctx.moment):
+        raise ToolError("that confirmation is not valid (wrong, used or expired): call %s again without confirm to get "
+                        "a new one, and ask the person" % name)
+    if row["args_hash"] != _args_hash(name, args):
+        raise ToolError("the arguments differ from the ones the person confirmed: call %s again without confirm" % name)
+    if ctx.db.execute("UPDATE mcp_confirm SET used_at = ? WHERE id = ? AND used_at IS NULL",
+                      (sessions.iso(ctx.moment), row["id"])).rowcount != 1:
+        raise ToolError("that confirmation was just used")
+    return row["id"]
+
+
+# ---------- toolsets and tool search (MCP pivot, phase 2) ----------
+
+TOOLSETS = {
+    "core": ("whoami", "list_projects", "my_work", "search_tools", "run_tool", "set_my_name"),
+    "todos": ("list_todos", "get_todo", "todo_hours", "add_todo", "update_todo", "set_todo_status", "add_todo_step",
+              "tick_todo_step", "add_todo_link", "split_todo"),
+    "tasks": ("list_tasks", "get_task", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
+              "set_task_manual", "take_task"),
+    "work": ("claim_next", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
+             "pending_merges", "get_task", "get_blocker"),
+    "blockers": ("list_blockers", "get_blocker", "answer_blocker"),
+    "runners": ("list_runners", "list_runs", "control_runner", "hand_over_runner"),
+    "notifications": ("list_notifications", "mark_notifications_read"),
+    "reports": ("project_report", "client_summary"),
+    "project_admin": ("list_members", "add_member", "reinvite_member", "cancel_invite", "set_member_role", "remove_member",
+                      "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options"),
+    "site_admin": ("create_project", "list_accounts", "create_account", "set_account_role", "set_account_disabled",
+                   "set_account_name", "account_link", "revoke_account_tokens", "list_frictions", "mute_friction",
+                   "unmute_friction"),
+}
+
+
+def toolsets_of(name):
+    return {s for s, names in TOOLSETS.items() if name in names}
+
+
+def parse_toolsets(value):
+    """`?toolsets=work,todos` -> a tuple of known toolset names, None when not given; McpError for an unknown one."""
+    if value is None or not value.strip():
+        return None
+    names = tuple(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+    unknown = [n for n in names if n not in TOOLSETS]
+    if unknown:
+        raise McpError("unknown toolset%s: %s (known: %s)" % ("s" if len(unknown) > 1 else "", ", ".join(unknown),
+                                                              ", ".join(TOOLSETS)))
+    return names
+
+
+@tool("search_tools", "Find a central tool by what it does, also among the tools this connection does not list (it may "
+      "have asked for some toolsets only). Run one it finds with run_tool. Without a query: the toolsets and their tools.",
+      {"query": {"type": "string", "description": "words, for example 'close task' or 'blocker answer'"}})
+def t_search_tools(ctx, args):
+    usable = [t for t in TOOLS.values() if allows(ctx.token, t)]
+    query = (args.get("query") or "").lower().split()
+    if not query:
+        return {"toolsets": {s: [n for n in names if n in TOOLS and allows(ctx.token, TOOLS[n])]
+                             for s, names in TOOLSETS.items()}}
+    scored = []
+    for t in usable:
+        text = (t["name"].replace("_", " ") + " " + t["description"]).lower()
+        hits = sum(1 for w in query if w in text)
+        if hits:
+            scored.append((-hits, t["name"], t))
+    return {"tools": [_compact({"name": t["name"], "description": t["description"], "toolsets": sorted(toolsets_of(t["name"])),
+                                "changes_something": t["level"] == "write",
+                                "needs_confirmation": t["name"] in DESTRUCTIVE or None,
+                                "arguments": t["inputSchema"]["properties"],
+                                "required": t["inputSchema"]["required"]})
+                      for _, _, t in sorted(scored)[:20]]}
+
+
+@tool("run_tool", "Run any central tool by name with its arguments (find it with search_tools). The same rights, checks "
+      "and confirmations apply as calling it directly.",
+      {"name": {"type": "string"}, "arguments": {"type": "object"}}, ["name"])
+def t_run_tool(ctx, args):
+    if args["name"] in ("run_tool", "search_tools"):
+        raise ToolError("run %s directly" % args["name"])
+    try:
+        return invoke(ctx, args["name"], args.get("arguments") or {})
+    except McpError as exc:
+        raise ToolError(str(exc))
+
+
+# ---------- calls ----------
+
+def invoke(ctx, name, args):
+    """Run one tool for the token -> its result; raises ToolError (refused, shown to the model) or McpError (malformed)."""
+    spec = TOOLS.get(name) if isinstance(name, str) else None
+    if spec is None:
+        raise McpError("unknown tool %r" % (name,))
+    if not isinstance(args, dict):
+        raise McpError("arguments must be an object")
+    if not allows(ctx.token, spec):
+        raise ToolError("this token is read only, so it cannot run %s; make a token with full access on Settings > "
+                        "My tokens" % name)
+    args = dict(args)
+    code = args.pop("confirm", None) if name in DESTRUCTIVE else None
+    check_arguments(spec, args)
+    if name in DESTRUCTIVE and DESTRUCTIVE[name](args):
+        if not code:
+            if name in PRECHECKS:
+                PRECHECKS[name](ctx, args)          # refuse now what would be refused anyway: no code for it
+            return ask_confirmation(ctx, name, args)
+        ctx.confirmed = use_confirmation(ctx, name, args, code)
+    return spec["fn"](ctx, args)
 
 
 def call_tool(ctx, params):
     """tools/call -> a result dict (an `isError` one for a refused call), or raises McpError for a malformed call."""
     name = params.get("name")
-    spec = TOOLS.get(name) if isinstance(name, str) else None
-    if spec is None:
+    if not isinstance(name, str) or name not in TOOLS:
         raise McpError("unknown tool %r" % (name,))
     args = params.get("arguments", {})
     if args is None:
@@ -572,11 +751,7 @@ def call_tool(ctx, params):
     if not isinstance(args, dict):
         raise McpError("arguments must be an object")
     try:
-        if not allows(ctx.token, spec):
-            raise ToolError("this token is read only, so it cannot run %s; make a token with full access on Settings > "
-                            "My tokens" % name)
-        check_arguments(spec, args)
-        result = spec["fn"](ctx, args)
+        result = invoke(ctx, name, args)
         return {"content": [{"type": "text",
                              "text": json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)}],
                 "isError": False}
@@ -689,8 +864,12 @@ def mcp_endpoint():
         body = json.loads(request.get_data(as_text=True) or "")
     except ValueError:
         return _json(_rpc_error(None, -32700, "parse error"), 400)
+    try:
+        toolsets = parse_toolsets(request.args.get("toolsets"))
+    except McpError as exc:
+        return _json({"error": str(exc)}, 400)
     touch(db, row, moment)
-    ctx = Ctx(db, account, row, moment)
+    ctx = Ctx(db, account, row, moment, toolsets)
     if isinstance(body, list):
         if not body:
             return _json(_rpc_error(None, -32600, "an empty batch"), 400)

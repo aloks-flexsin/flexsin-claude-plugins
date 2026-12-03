@@ -507,7 +507,7 @@ def beat(db, project, number, claim, moment, state=None, note=None, progress=Non
 # ---------- what a task cost (central task #34): facts sent with plan posts and reports, merged per task ----------
 
 MAX_FACTS = 64 * 1024
-SUMMED = ("cost_usd", "duration_s", "attempts", "window_points")
+SUMMED = ("cost_usd", "duration_s", "attempts", "window_points", "test_seconds")   # test_seconds: MCP pivot phase 2
 
 
 def clean_facts(value):

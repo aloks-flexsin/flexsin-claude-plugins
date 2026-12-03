@@ -7,6 +7,9 @@ found in it that go against these rules or the repository's own rules.
 
 ## The loop (one task per turn)
 
+0. **Merges first.** Call `pending_merges` with this repository's origin URL. For each task, check its pull request
+   with the forge (for example `gh pr view <url> --json state,headRefOid,mergeCommit,statusCheckRollup`); for a merged
+   one call `record_merge` with its head SHA and its checks.
 1. **Claim.** Call `claim_next` with this repository's origin URL (`git remote get-url origin`) and a short session
    label (the computer and the folder). Nothing returned: say so and stop. You hold the task while you renew the claim;
    a claim with no renewal for 2 hours expires and the task goes back to the pool.
@@ -26,10 +29,12 @@ found in it that go against these rules or the repository's own rules.
 6. **Pull request.** Push the branch and open a pull request to the base branch. Never push to the base branch, never
    force-push.
 7. **Finish.** Call `finish_task` with `result` `done`, the branch, the pull request URL and the test evidence (the
-   command you ran, whether it passed, and its summary line). It refuses `done` without a pull request URL and passing
-   tests. When you cannot finish, call it with `result` `stopped` and a note saying what is left.
-8. **Merge.** When the project is in auto mode (`finish_task` says so) and the pull request's checks are green, merge
-   it as the repository's rules say and call `record_merge`. In manual mode a person merges.
+   command you ran, whether it passed, its summary line and how many seconds the tests took). It refuses `done`
+   without a pull request URL and passing tests. When you cannot finish, call it with `result` `stopped` and a note
+   saying what is left.
+8. **Merge on green.** When the project is in auto mode (`finish_task` says so), turn on the pull request's
+   auto-merge (for example `gh pr merge --auto --squash`) so GitHub merges it when its required checks are green; do
+   not merge it by hand. In manual mode a person merges. Either way, step 0 of a later turn records the merge.
 
 ## When you are stuck
 
@@ -37,6 +42,12 @@ found in it that go against these rules or the repository's own rules.
   `raise_blocker` with the question, why it is needed, the options with their trade-offs and your recommendation. Carry
   on with the items that do not depend on it. Check the answer later with `get_blocker`.
 - You cannot go on at all: `release_claim` with the reason, so another person or session can take the task.
+
+## Confirmations
+
+A call that cannot be undone (rejecting a plan, closing a task, removing a member, disabling an account, revoking an
+account's tokens) first returns a summary and a code instead of acting. Show the person the summary and ask; only if
+they agree, call again with the same arguments and `confirm`. Never confirm on your own.
 
 ## Safety rules (never broken)
 
