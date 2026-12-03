@@ -282,10 +282,11 @@ def device_decide():
 @bp.get("/account/tokens")
 @auth.login_required
 def tokens_page():
-    from . import mcp
+    from . import mcp, retirement
     db = get_db()
     rows = [dict(r) for r in tokens_of(db, g.account["id"])]
     return render_template("my_tokens.html", tokens=rows, idle_days=MAX_IDLE.days, mcp_error=request.args.get("mcp_error"),
+                           loop_line=retirement.LOOP_LINE,
                            **(mcp.page_context(db, g.account, auth.now()) or {"mcp_tokens": None}))
 
 

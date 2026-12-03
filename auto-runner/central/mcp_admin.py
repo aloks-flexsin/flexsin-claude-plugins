@@ -5,14 +5,14 @@ change also writes the page's own audit row, marked `via: mcp`.
 
 Read (any member): `list_members`. Project owners and admins: `add_member`, `reinvite_member`, `cancel_invite`,
 `set_member_role`, `remove_member`, `set_project_repo`, `set_project_autonomy`, `set_share_frictions`,
-`set_client_options`. Site admins: `create_project`, `list_accounts`, `create_account`, `set_account_role`,
-`set_account_disabled`, `set_account_name`, `account_link`, `revoke_account_tokens`, `list_frictions`,
+`set_client_options`. Site admins: `create_project`, `list_accounts`, `watcher_retirement`, `create_account`,
+`set_account_role`, `set_account_disabled`, `set_account_name`, `account_link`, `revoke_account_tokens`, `list_frictions`,
 `mute_friction`, `unmute_friction`. Everyone: `set_my_name`.
 
 An invite or reset link (a person's way to set a password) comes back once, exactly as the page shows it. Passwords,
 project machine tokens, client links and uploads stay on the web.
 """
-from . import accounts, audit, frictions, invites, mcp, personal, projects, sessions
+from . import accounts, audit, frictions, invites, mcp, personal, projects, retirement, sessions
 from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 from .mcp_work import _need_role
 
@@ -241,6 +241,13 @@ def t_list_accounts(ctx, args):
     return {"total": len(rows), "accounts": [
         _compact({"email": a["email"], "name": a["name"], "role": a["role"], "disabled": bool(a["disabled"]),
                   "invite_pending": not invites.has_password(a), "last_active": seen.get(a["id"])}) for a in rows[:200]]}
+
+
+@tool("watcher_retirement", "Whether the watcher can be removed (site admins): every active developer, when they first and "
+      "last worked through MCP, their last watcher beat, and what keeps each one from being ready.", {})
+def t_watcher_retirement(ctx, args):
+    _need_admin(ctx)
+    return retirement.readiness(ctx.db, ctx.moment)
 
 
 @tool("create_account", "Create an account (site admins) with a role (user or admin); its one-time set-password link comes "

@@ -545,6 +545,7 @@ def main(argv=None):
         if not found:
             print('  none yet: an owner or admin invites you to a project on the central page.')
         return 0
+    _load('autorunner_safe', 'autosafe.py').retiring('computer sign-in (autocentral.py login)')
     try:
         lines = login_start(a.project, a.central_url) if a.step == 'start' else login_wait(a.project)
     except (LoginError, autodeliver.TransportUnavailable) as e:

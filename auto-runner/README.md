@@ -36,6 +36,14 @@ With autonomy the default, most steps run by themselves. The commands a person u
 | `/auto-runner:tick` | One idempotent step for `/loop`: `autowatch.py --once` (take or continue a task, plan it or build its next items), then one supervisor pass when the supervisor is configured. |
 | `/auto-runner:update` | Unchanged. |
 
+**Being retired (MCP pivot, phase 3).** The watcher (`autowatch.py`, and with it `start`, `stop` and `tick`), its
+service installers (`autoservice.py`) and computer sign-in (`autocentral.py login`, `arp_` tokens) work for one more
+release, then go. Their command descriptions start with "(Being retired: ...)", and the scripts print a note on stderr
+(`autosafe.retiring`; set `AUTO_RUNNER_QUIET_RETIREMENT=1` to hide it). Instead, create a Claude token on central's My
+tokens page, connect it once, and run `/loop /mcp__flexsin-central__work` in the project: your own Claude claims, plans,
+builds and finishes the tasks. Central's Admin › Watcher retirement page shows when everyone has moved. Tested with
+`tests/auto_runner/test_watcher_retirement.py`.
+
 The old names `init`, `central`, `join`, `doctor`, `log` and `allow-edits` keep working for one release; their
 descriptions name the new command. `/auto-runner:setup` reads their instructions, so they stay the single source.
 `/auto-runner:auto <task>` still plans and builds a task in the session, and `spec`, `resume` and `supervisor` are the

@@ -634,6 +634,7 @@ def main(argv=None):
     ap.add_argument('--once', action='store_true', help='one step (take or continue a task, plan or build it) and return; '
                                                          'for /auto-runner:tick under /loop')
     a = ap.parse_args(argv)
+    _load('autorunner_safe', 'autosafe.py').retiring('the watcher (and /auto-runner:start, tick and stop)')
     try:
         return watch(a.project, max_steps=1 if a.once else None)
     except (autocfg.ConfigError, OSError) as e:

@@ -13,6 +13,10 @@
   <h2>Or any MCP client</h2>
   <p>Add this to its MCP settings (in Claude Code, a project's <code>.mcp.json</code>):</p>
   {{ ui.copy_area("MCP settings", config, "mcp-config", 11) }}
+  <h2>Work on tasks</h2>
+  <p>In a project, run this in Claude Code to take, plan, build and finish the project's tasks one by one (it replaces
+    the watcher):</p>
+  {{ ui.copy_field("Work loop", "/loop /mcp__flexsin-central__work", "mcp-loop") }}
   <h2>Just the token</h2>
   {{ ui.copy_field("Token", raw, "mcp-token") }}
   <p class="muted">Then ask Claude, for example: "what is on my plate today?", "add a to-do: demo to the CEO friday 3pm

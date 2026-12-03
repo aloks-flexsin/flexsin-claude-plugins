@@ -372,6 +372,7 @@ def main(argv=None, runner=default_runner, platform=None, home=None, env=None, s
     ap.add_argument('--project', default=os.environ.get('CLAUDE_PROJECT_DIR') or '.')
     ap.add_argument('--apply', action='store_true', help='install/remove: do it (without it, preview only)')
     a = ap.parse_args(argv)
+    _load('autorunner_safe', 'autosafe.py').retiring('the watcher service (autoservice.py)', env=env)
     if a.cmd == 'run':                                  # the restart loop itself: needs no service definition
         return keep_running(a.project, spawn=spawn, sleep=sleep, clock=clock)
     try:

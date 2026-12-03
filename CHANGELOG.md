@@ -4,6 +4,9 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Deprecated
+- The watcher, its service installers and computer sign-in are being retired (MCP pivot, phase 3): `/auto-runner:start`, `stop` and `tick` say so first, the scripts print a note (hide it with `AUTO_RUNNER_QUIET_RETIREMENT=1`), My tokens gives the `/loop /mcp__flexsin-central__work` line to use instead, and site admins see on Admin › Watcher retirement (or the `watcher_retirement` tool) when every active developer works through MCP; they are removed in a later release.
+
 ## [0.31.0] - 2026-12-03
 
 ### Added

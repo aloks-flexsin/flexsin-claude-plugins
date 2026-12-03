@@ -66,6 +66,24 @@ RUNNER_SURFACE = 'claude-auto-runner'
 PUSH_DENIED = ('Bash(git push:*)', 'PowerShell(git push:*)')     # passed as --disallowedTools to every agent the runner starts
 
 
+RETIRING_QUIET_ENV = 'AUTO_RUNNER_QUIET_RETIREMENT'
+LOOP_LINE = '/loop /mcp__flexsin-central__work'
+
+
+def retiring(what, env=None, stream=None):
+    """Print, on stderr, that `what` (the watcher, the service installers, computer sign-in) is being retired and what
+    replaces it (MCP pivot, phase 3: deprecated for one release, then removed). `AUTO_RUNNER_QUIET_RETIREMENT=1`
+    silences it. Returns the text printed ('' when silenced)."""
+    env = os.environ if env is None else env
+    if (env.get(RETIRING_QUIET_ENV) or '').strip() in ('1', 'true', 'yes'):
+        return ''
+    text = (f'Note: {what} is being retired and goes away in a coming release. Work from your own Claude instead: '
+            f'create a Claude token on central (My tokens), connect it once, then run `{LOOP_LINE}` in the project. '
+            f'Set {RETIRING_QUIET_ENV}=1 to hide this note.')
+    print(text, file=stream if stream is not None else sys.stderr)
+    return text
+
+
 def utf8_console(streams=None):
     """Make the console streams (default stdout and stderr) write UTF-8, replacing what cannot be encoded, so printing
     a task title or plan with '→' never crashes on a cp1252 console. A stream without `reconfigure` is left alone;
