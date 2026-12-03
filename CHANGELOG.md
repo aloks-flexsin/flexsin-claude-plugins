@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-03
+
 ### Added
 - Central: **work over MCP** (MCP pivot, phase 1). A person's own Claude session works on central tasks with no runner
   or watcher: `/mcp__flexsin-central__work` claims the repository's next task, plans it (decided at once on the server
