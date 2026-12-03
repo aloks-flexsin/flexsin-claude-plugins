@@ -101,7 +101,7 @@ def test_a_claim_lapses_without_renewal(team, conn, app, clock):
 def test_a_good_plan_is_approved_by_the_gate_and_built_at_once(team, conn, app):
     raw, n, claim = planned(app, conn, team)
     r = row(conn, team, n)
-    assert r['status'] == 'building' and r['claim_id'] == claim and r['plan'] == PLAN
+    assert r['status'] == 'building' and r['claim_id'] == claim and r['plan'] == PLAN.strip()
     decided = audit.rows(conn, 'supervisor.plan.approve')[-1]['detail']
     assert decided['via'] == 'mcp' and decided['number'] == n and decided['policy_sha']
     assert audit.rows(conn, 'task.plan.post')[-1]['detail'] == {'number': n, 'via': 'mcp'}
