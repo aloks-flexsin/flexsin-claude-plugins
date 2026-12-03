@@ -232,7 +232,9 @@ def test_signed_in_posts_need_the_session_token(client, conn, ada, clock):
 
 
 def test_every_post_route_checks_csrf(app, client):
-    posts = [r.rule for r in app.url_map.iter_rules() if 'POST' in r.methods and not r.rule.startswith('/api/')]
+    # /api/ and /mcp take a bearer token, not a cookie, so they have no form token (the MCP tests cover /mcp).
+    posts = [r.rule for r in app.url_map.iter_rules()
+             if 'POST' in r.methods and not r.rule.startswith('/api/') and r.rule != '/mcp']
     assert posts
     for rule in posts:
         path = re.sub(r'<int:[^>]+>', '1', rule)            # a number parameter needs a number to reach the view

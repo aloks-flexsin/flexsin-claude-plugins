@@ -3,6 +3,7 @@ per project, shown once, revocable, expiring), the `POST /mcp` endpoint (JSON-RP
 to-do and project tools."""
 import datetime
 import hashlib
+import html
 import json
 import re
 
@@ -66,7 +67,7 @@ def make(conn, who='owner', title='Thing', **kw):
 def test_a_token_is_shown_once_and_only_its_hash_is_kept(team, conn):
     c = team['clients']['owner']
     resp = post(c, '/account/mcp-tokens', name='Claude on my laptop', access='full', days='90')
-    page = resp.get_data(as_text=True)
+    page = html.unescape(resp.get_data(as_text=True))                  # the snippet's quotes are escaped in the page
     raw = re.search(r'arm_[A-Za-z0-9_\-]{43}', page).group(0)
     assert resp.status_code == 200 and 'claude mcp add --transport http' in page and '"mcpServers"' in page
     assert resp.headers['Cache-Control'] == 'no-store'
