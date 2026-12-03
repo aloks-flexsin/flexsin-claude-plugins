@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_tabs.html" import settings_tabs, admin_tabs %}
+{% block title %}Watcher retirement{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="lead">Accounts of everyone who can sign in, the log of every notification sent, and where runners got stuck.</p>
+{{ admin_tabs('retirement') }}
+<div class="page-head">
+  <div><h2>Watcher retirement</h2><p class="lead">The watcher, the service installers, computer sign-in and runner
+    tokens are removed once every active developer has worked through MCP (<code>{{ r.loop }}</code>) for
+    {{ r.rule.mcp_days }} days.</p></div>
+</div>
+{% if r.ready %}
+<p class="alert ok" role="status"><strong>Ready to remove.</strong> All {{ r.counts.active_developers }} active
+  developers work through MCP.</p>
+{% elif r.counts.active_developers %}
+<p class="alert" role="status"><strong>Not yet:</strong> {{ r.counts.ready }} of {{ r.counts.active_developers }}
+  active developers are ready.</p>
+{% endif %}
+<p class="muted">Active developer: a developer, manager or owner in a project, active in the last {{ r.rule.active_days }}
+  days. Ready: first MCP work at least {{ r.rule.mcp_days }} days ago, MCP work in the last {{ r.rule.recent_days }}
+  days, and no watcher beat in the last {{ r.rule.quiet_days }} days.</p>
+{% if r.people %}
+<div class="list">
+  {% for p in r.people %}
+  <div class="list-row">
+    <div class="grow"><strong>{{ p.name or p.email }}</strong>{% if p.name %} <span class="muted">{{ p.email }}</span>{% endif %}
+      <div class="row-sub muted">first MCP work {% if p.first_mcp %}{{ ui.when(p.first_mcp) }}{% else %}never{% endif %}
+        · last {% if p.last_mcp %}{{ ui.when(p.last_mcp) }}{% else %}never{% endif %}
+        · last watcher beat {% if p.last_watcher_beat %}{{ ui.when(p.last_watcher_beat) }}{% else %}none{% endif %}
+        {% if p.missing %}· {{ p.missing | join("; ") }}{% endif %}</div></div>
+    <span class="badge {{ 'ok' if p.ready else 'off' }}">{{ "Ready" if p.ready else "Not yet" }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("No active developers in the last " ~ r.rule.active_days ~ " days.") }}
+{% endif %}
+{% endblock %}

@@ -1,7 +1,9 @@
 ---
-description: The one command once you are set up - make sure this computer's runner is working (setting up first if needed), and add a task if you give one
+description: (Being retired: use /loop /mcp__flexsin-central__work) The one command once you are set up - make sure this computer's runner is working (setting up first if needed), and add a task if you give one
 argument-hint: ["what you want built, in plain words"]
 ---
+
+> **Being retired.** The watcher this command drives goes away in a coming release (MCP pivot, phase 3). Work from your own Claude instead: create a Claude token on central (My tokens), connect it once, then run `/loop /mcp__flexsin-central__work` in the project. Tell the person this once, then carry on below.
 
 One command for anyone already set up on this project, or bringing an ongoing project in (central task T-39). After it,
 this computer runs one always-on watcher that plans and builds tasks and also supervises (approves plans in auto mode,

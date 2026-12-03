@@ -7,7 +7,8 @@
 """
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, identities, invites, notifications, passwords, personal, push, sessions, ui
+from . import (accounts, audit, auth, identities, invites, notifications, passwords, personal, push, retirement,
+               sessions, ui)
 from .db import get_db
 
 bp = Blueprint("admin", __name__)
@@ -163,6 +164,14 @@ def notifications_log():
             for r in notifications.recent(db, account_id=account_id, kind=kind or None)]
     return render_template("admin_notifications.html", rows=rows, people=everyone, kinds=notifications.KINDS,
                            account_id=account_id, kind=kind)
+
+
+@bp.get("/admin/retirement")
+def retirement_page():
+    """Admins only: whether every active developer has worked through MCP for two weeks (the gate for removing the
+    watcher, the service installers, computer sign-in and runner tokens; MCP pivot, phase 3)."""
+    _require_admin()
+    return render_template("admin_retirement.html", r=retirement.readiness(get_db(), auth.now()))
 
 
 def _account_page(error=None, status=200, name_error=None, saved=None):

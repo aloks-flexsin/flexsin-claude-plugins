@@ -1,6 +1,8 @@
 ---
-description: One step of the hands-free lifecycle (for /loop 15m /auto-runner:tick): take or continue a task, then supervise
+description: (Being retired: use /loop /mcp__flexsin-central__work) One step of the hands-free lifecycle (for /loop 15m /auto-runner:tick): take or continue a task, then supervise
 ---
+
+> **Being retired.** The watcher this command drives goes away in a coming release (MCP pivot, phase 3). Work from your own Claude instead: create a Claude token on central (My tokens), connect it once, then run `/loop /mcp__flexsin-central__work` in the project. Tell the person this once, then carry on below.
 
 One idempotent step, then return (decision record 0012). Run it under Claude Code's loop to keep work moving:
 `/loop 15m /auto-runner:tick`.

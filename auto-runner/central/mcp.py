@@ -659,8 +659,8 @@ TOOLSETS = {
     "reports": ("project_report", "client_summary"),
     "project_admin": ("list_members", "add_member", "reinvite_member", "cancel_invite", "set_member_role", "remove_member",
                       "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options"),
-    "site_admin": ("create_project", "list_accounts", "create_account", "set_account_role", "set_account_disabled",
-                   "set_account_name", "account_link", "revoke_account_tokens", "list_frictions", "mute_friction",
+    "site_admin": ("create_project", "list_accounts", "watcher_retirement", "create_account", "set_account_role",
+                   "set_account_disabled", "set_account_name", "account_link", "revoke_account_tokens", "list_frictions", "mute_friction",
                    "unmute_friction"),
 }
 

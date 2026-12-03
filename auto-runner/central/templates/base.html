@@ -66,6 +66,7 @@
     <a class="side-item" href="{{ url_for('admin.accounts_page') }}"{% if ep == "admin.accounts_page" %} aria-current="page"{% endif %}>Accounts</a>
     <a class="side-item" href="{{ url_for('admin.notifications_log') }}"{% if ep == "admin.notifications_log" %} aria-current="page"{% endif %}>Notification log</a>
     <a class="side-item" href="{{ url_for('frictions.frictions_page') }}"{% if ep == "frictions.frictions_page" %} aria-current="page"{% endif %}>Runner frictions</a>
+    <a class="side-item" href="{{ url_for('admin.retirement_page') }}"{% if ep == "admin.retirement_page" %} aria-current="page"{% endif %}>Watcher retirement</a>
   </div>
   {% endif %}
   <div class="side-foot">

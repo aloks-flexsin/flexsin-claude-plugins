@@ -36,6 +36,7 @@ and an owner, manager or admin answers it there.
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
+| `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
@@ -889,6 +890,20 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
   added up across reports, and shown in the Project view.
 - **Tests:** `tests/central/test_mcp_safety.py`, `test_mcp_parity.py` and the merge and test-time cases in
   `test_mcp_runner.py`. Unverified against the live service and a real Claude session.
+
+### Retiring the watcher (MCP pivot, phase 3; `retirement.py`)
+The watcher, its service installers, computer sign-in (device codes, `arp_` personal tokens) and runner tokens are
+deprecated for one release, then removed. This release only warns and measures; nothing stops working.
+- **My tokens** says computer sign-in is being retired and gives the one line to copy: `/loop /mcp__flexsin-central__work`.
+  A new Claude token's page shows the same line under "Work on tasks".
+- **Admin › Watcher retirement** (`GET /admin/retirement`, site admins; 404 for anyone else) and the read tool
+  `watcher_retirement` (site_admin toolset) measure the gate "every active developer has worked through MCP for two
+  weeks" from rows central already keeps. An active developer is an enabled developer, manager or owner of a project
+  with any activity in the last 30 days (a session, a personal token or an audit row). They are ready when their first
+  MCP work (`mcp.claim_next`, `mcp.post_plan`, `mcp.finish_task`, ... audit rows) is at least 14 days old, they did MCP
+  work in the last 7 days, and no watcher of theirs (a runner row whose label does not start with `claude: `) beat in
+  the last 14 days. The gate is met when there is at least one active developer and all are ready.
+- **Tests:** `tests/central/test_retirement.py`. Unverified against the live service.
 
 ## Runs
 
