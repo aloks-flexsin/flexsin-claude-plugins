@@ -214,19 +214,45 @@ def test_release_gives_the_task_back(team, conn, app):
     assert 'no longer holds' in refused(app, raw, 'renew_claim', project='alpha', number=n, claim=out['claim'])
 
 
-def test_record_the_merge(team, conn, app):
+HEAD = 'abcdef1234567'
+GREEN = [{'name': 'tests', 'conclusion': 'success'}, {'name': 'docs', 'conclusion': 'skipped'}]
+
+
+def test_record_the_merge_on_green_checks(team, conn, app):
     raw, n, claim = planned(app, conn, team)
     ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS)
-    assert "pull request is" in refused(app, raw, 'record_merge', project='alpha', number=n,
-                                        pr_url='https://github.com/example/alpha/pull/8')
-    assert 'commit SHA' in refused(app, raw, 'record_merge', project='alpha', number=n, pr_url=PR, merge_sha='nope!')
-    assert 'developers and above' in refused(app, token(conn, 'viewer'), 'record_merge', project='alpha', number=n, pr_url=PR)
-    got = ok(app, raw, 'record_merge', project='alpha', number=n, pr_url=PR, merge_sha='abc1234')
+    assert [t['number'] for t in ok(app, raw, 'pending_merges', repo_url=REPO)['tasks']] == [n]
+    merge = dict(project='alpha', number=n, pr_url=PR, head_sha=HEAD)
+    assert "pull request is" in refused(app, raw, 'record_merge', checks=GREEN,
+                                        **dict(merge, pr_url='https://github.com/example/alpha/pull/8'))
+    assert 'commit SHA' in refused(app, raw, 'record_merge', checks=GREEN, merge_sha='nope!', **merge)
+    assert 'commit SHA' in refused(app, raw, 'record_merge', checks=GREEN, **dict(merge, head_sha='main'))
+    assert 'none were given' in refused(app, raw, 'record_merge', checks=[], **merge)
+    assert 'not green: tests' in refused(app, raw, 'record_merge', checks=[{'name': 'tests', 'conclusion': 'failure'}], **merge)
+    assert 'no check succeeded' in refused(app, raw, 'record_merge', checks=[{'name': 'x', 'conclusion': 'skipped'}], **merge)
+    assert 'developers and above' in refused(app, token(conn, 'viewer'), 'record_merge', checks=GREEN, **merge)
+    assert row(conn, team, n)['merged_at'] is None
+    got = ok(app, raw, 'record_merge', checks=GREEN, merge_sha='abc1234', **merge)
     assert got == {'project': 'alpha', 'number': n, 'status': 'done', 'already': False}
     assert row(conn, team, n)['merged_at']
     done = audit.rows(conn, 'task.done')[-1]['detail']
-    assert done['via'] == 'mcp' and done['pr_url'] == PR and done['merge_sha'] == 'abc1234'
-    assert ok(app, raw, 'record_merge', project='alpha', number=n, pr_url=PR)['already'] is True
+    assert (done['via'], done['pr_url'], done['merge_sha'], done['head_sha']) == ('mcp', PR, 'abc1234', HEAD)
+    assert [c['name'] for c in done['checks']] == ['tests', 'docs']
+    assert ok(app, raw, 'record_merge', checks=GREEN, **merge)['already'] is True
+    assert ok(app, raw, 'pending_merges', repo_url=REPO)['tasks'] == []
+
+
+def test_test_time_is_recorded_and_adds_up(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', tests=dict(TESTS, seconds=40))
+    again = ok(app, raw, 'claim_next', repo_url=REPO, session='next')
+    ok(app, raw, 'finish_task', project='alpha', number=n, claim=again['claim'], result='done', pr_url=PR,
+       tests=dict(TESTS, seconds=25.5))
+    assert tasks.facts_of(row(conn, team, n))['test_seconds'] == 65.5
+    assert 'tests.seconds' in refused(app, raw, 'finish_task', project='alpha', number=n, claim='x', result='done',
+                                      pr_url=PR, tests=dict(TESTS, seconds=-1))
+    assert 'only command' in refused(app, raw, 'finish_task', project='alpha', number=n, claim='x', result='done',
+                                     pr_url=PR, tests=dict(TESTS, extra=1))
 
 
 # ---------- the prompt and the rules ----------

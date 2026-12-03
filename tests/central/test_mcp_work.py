@@ -5,7 +5,7 @@ import json
 from central import accounts, audit, mcp, notifications, runners, tasks
 
 from .test_blockers import START as B_START, blocker_row, w  # noqa: F401  (fixtures)
-from .test_mcp import acct, ok, refused, token
+from .test_mcp import acct, confirmed, ok, refused, token
 from .test_repo_url import conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
@@ -74,11 +74,11 @@ def test_close_a_task(team, conn, app):
     manager = token(conn, 'manager')
     assert 'say why' in refused(app, manager, 'close_task', project='alpha', number=n, **{'as': 'closed'})
     assert 'https' in refused(app, manager, 'close_task', project='alpha', number=n, **{'as': 'done_elsewhere'})
-    assert ok(app, manager, 'close_task', project='alpha', number=n, **{'as': 'closed', 'reason': 'Not needed'})['status'] == 'closed'
+    assert confirmed(app, manager, 'close_task', project='alpha', number=n, **{'as': 'closed', 'reason': 'Not needed'})['status'] == 'closed'
     assert status(conn, team, n) == 'closed'
     assert audit.rows(conn, 'task.close')[-1]['detail']['via'] == 'mcp'
     m = task(conn, team, title='Done already')
-    assert ok(app, manager, 'close_task', project='alpha', number=m, **{'as': 'done_elsewhere',
+    assert confirmed(app, manager, 'close_task', project='alpha', number=m, **{'as': 'done_elsewhere',
                                                                         'pr_url': 'https://github.com/o/r/pull/1'})['status'] == 'done_elsewhere'
 
 

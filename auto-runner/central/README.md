@@ -34,6 +34,7 @@ and an owner, manager or admin answers it there.
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
+| `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -858,6 +859,36 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
   pull request and merge SHA. Central cannot see the forge, so the merge is the session's word, as the rules say.
 - **Tests:** `tests/central/test_mcp_runner.py` and `test_plangate.py`. Unverified against the live service and a real
   Claude session; the phase-1 gate (three benchmark tasks within 1.3x a plain session) is still to be measured.
+
+### Safety and scale (MCP pivot, phase 2; `mcp.py`, `mcp_parity.py`)
+
+- **Two-step confirmation, stored in the database.** A call that cannot be undone (`decide_plan` with reject,
+  `close_task`, `remove_member`, `set_account_disabled` with disabled true, `revoke_account_tokens`; `mcp.DESTRUCTIVE`)
+  first changes nothing and returns a summary and a `cf_` code. The same token calling the same tool with the same
+  arguments plus `confirm=<code>` within 10 minutes acts; a code is used once. Table `mcp_confirm` keeps only the
+  SHA-256 of the code and of the arguments (needs `init-db`). A call that would be refused anyway (no right, a missing
+  reason) is refused before any code is given (`mcp.PRECHECKS`). The tool's `mcp.<tool>` audit row carries the
+  confirmation's id. These tools are marked `destructiveHint` and their schema has `confirm`.
+- **Toolsets.** `POST /mcp?toolsets=work,todos` lists only those toolsets (`core`, `todos`, `tasks`, `work`,
+  `blockers`, `runners`, `notifications`, `reports`, `project_admin`, `site_admin`; `core` always), to keep a
+  session's context small; without the parameter every tool is listed, as before. An unknown toolset answers 400.
+  Site-admin tools are listed to site admins only (they stay refused for others either way). Example:
+  `claude mcp add --transport http flexsin-central "<url>/mcp?toolsets=work" --header "Authorization: Bearer arm_..."`.
+- **Tool search.** `search_tools` finds any tool the token may run by words (or lists the toolsets); `run_tool` runs
+  it by name, with the same rights, argument checks and confirmations as a direct call.
+- **Gate test.** `mcp_parity.TOOL_FOR` maps every page POST action to its tool, `mcp_parity.WEB_ONLY` lists the rest
+  with the reason (sign-in, passwords, uploads, deletes, machine tokens, client links, push); `test_mcp_parity.py`
+  fails the build for an action in neither list, and for a rejecting, closing, removing, disabling or revoking tool that
+  is not in `mcp.DESTRUCTIVE`.
+- **Merge on green.** `record_merge` needs the merged head SHA and the pull request's checks (`[{name, conclusion}]`,
+  at least one success and none failed) and keeps them in the `task.done` audit row. `finish_task` in auto mode tells
+  the session to turn on the pull request's auto-merge, so GitHub merges it on green required checks;
+  `pending_merges` lists the person's reported tasks whose merge is not recorded yet, and the `work` rules check them
+  first on every turn. Branch protection (required checks) is set on the forge, not here.
+- **Test time recorded.** `finish_task`'s `tests` takes `seconds`; it is kept in the task's facts as `test_seconds`,
+  added up across reports, and shown in the Project view.
+- **Tests:** `tests/central/test_mcp_safety.py`, `test_mcp_parity.py` and the merge and test-time cases in
+  `test_mcp_runner.py`. Unverified against the live service and a real Claude session.
 
 ## Runs
 

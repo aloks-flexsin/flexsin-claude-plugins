@@ -33,7 +33,7 @@
     <tr><th>Total</th><th>{{ span(p.time.total) }}</th></tr></tbody></table>{% else %}<p class="muted">not recorded</p>{% endif %}
   <ul>
     <li>Attempts: {{ nr(p.attempts) }} · retries: {{ p.retries }} · plan rounds: {{ p.plan_rounds }}</li>
-    <li>Cost: {% if p.cost_usd is number %}${{ "%.2f" | format(p.cost_usd) }}{% else %}{{ nr(None) }}{% endif %} · runner time: {% if p.duration_s is number %}{{ span(p.duration_s) }}{% else %}{{ nr(None) }}{% endif %} · 5-hour window: {% if p.window_points is number %}{{ p.window_points }} points{% else %}{{ nr(None) }}{% endif %}{% if p.size %} · size {{ p.size }}{% endif %}</li>
+    <li>Cost: {% if p.cost_usd is number %}${{ "%.2f" | format(p.cost_usd) }}{% else %}{{ nr(None) }}{% endif %} · runner time: {% if p.duration_s is number %}{{ span(p.duration_s) }}{% else %}{{ nr(None) }}{% endif %} · 5-hour window: {% if p.window_points is number %}{{ p.window_points }} points{% else %}{{ nr(None) }}{% endif %}{% if p.size %} · size {{ p.size }}{% endif %}{% if p.test_seconds is number %} · tests: {{ span(p.test_seconds) }}{% endif %}</li>
     <li>Approved by {{ nr(p.approved_by) }} · merged by {{ nr(p.merged_by) }}</li>
   </ul>
 

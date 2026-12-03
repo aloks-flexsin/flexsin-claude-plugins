@@ -187,6 +187,7 @@ def views(db, project, row, moment, audit=None, client_shows_cost=None):
         "time": time, "attempts": facts.get("attempts"), "retries": retries, "plan_rounds": plan_rounds,
         "cost_usd": facts.get("cost_usd"), "duration_s": facts.get("duration_s"),
         "window_points": facts.get("window_points"), "size": facts.get("size"),
+        "test_seconds": facts.get("test_seconds"),
         "approved_by": approvers[-1] if approvers else None, "merged_by": mergers[-1] if mergers else None,
     }
     status = client_status(facts, time)
