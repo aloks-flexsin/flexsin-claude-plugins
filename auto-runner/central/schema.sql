@@ -413,3 +413,18 @@ CREATE TABLE IF NOT EXISTS todo_link (
     title VARCHAR(200),
     created_at VARCHAR(32) NOT NULL
 );
+
+-- MCP tokens (central task T-53): one account's access for its own Claude through POST /mcp. Only the SHA-256 is
+-- kept. `access` is read, todos (read and change the person's own to-dos) or tasks (also add project tasks).
+CREATE TABLE IF NOT EXISTS mcp_token (
+    id VARCHAR(64) PRIMARY KEY,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    prefix VARCHAR(16) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    access VARCHAR(8) NOT NULL,
+    expires_at VARCHAR(32) NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    last_used_at VARCHAR(32),
+    revoked_at VARCHAR(32)
+);

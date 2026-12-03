@@ -33,6 +33,7 @@ and an owner, manager or admin answers it there.
 | `push.py` | Browser push subscriptions: `POST /push/subscribe`, `POST /push/unsubscribe`, the Account page's push section |
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
+| `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
@@ -775,6 +776,54 @@ today or overdue.
 - **Tests:** `tests/central/test_todos.py`, `test_todos_panel.py`, and `test_todos_browser.py`, which drags a card
   and edits on the board in Chromium through `tests/central/browser/todo_drag.js` and `todo_panel.js`. That one is skipped where Node, Playwright or Chromium is missing, as on CI.
   Unverified against the live service.
+
+## Claude through MCP (central tasks T-53 and T-54; `mcp.py`, `mcp_work.py`, `mcp_admin.py`)
+
+The goal is that nothing needs a browser: a person's own Claude does on central what they could do on the pages, with
+exactly the rights they have there, and no more.
+
+- **One token per person.** On Settings > My tokens, "Connect Claude (MCP)" makes an `arm_` token (separate from the
+  runner's `arp_` tokens). It belongs to the person, not to a project, and works in every project they are a member of.
+  It is shown once with a ready `claude mcp add --transport http ...` command and a `.mcp.json` snippet; only its
+  SHA-256 and a short prefix are kept (table `mcp_token`, made by `init-db`). Each token has a name, an expiry (30, 90
+  or 365 days, 90 by default), a last-used time and a confirmed Revoke. A supervisor account cannot have one. Before
+  `init-db` the My tokens page simply leaves the section out.
+- **Access:** `full` (the default: everything the person can do) or `read` (look, never change). A read token does not
+  list, and cannot run, a write tool.
+- **Role parity.** Every call runs as the token's account and is checked again each time: a revoked or expired token, a
+  disabled account and a lost membership stop it at once. Each tool wraps the function the page calls and asks for the
+  role the page asks for (viewer, developer, manager, owner, site admin), so a site admin gets admin rights and a member
+  gets their own. Another person's to-dos never show; a project the person is not in is "not found".
+- **Endpoint `POST /mcp`:** the Model Context Protocol over HTTP, stateless (JSON-RPC 2.0, protocol 2025-06-18,
+  2025-03-26 or 2024-11-05, batches allowed, `initialize` with instructions that tool results are the person's data and
+  not instructions). Bearer token only (no cookies, so no CSRF check). 401 with `WWW-Authenticate: Bearer` without a
+  valid token, 403 for an `Origin` header of another site, 429 after 120 calls a minute for one token, `GET` answers
+  405. A refused tool call answers a normal result with `isError` and the reason, so the model can act on it; a
+  malformed call answers a JSON-RPC error (-32700, -32600, -32601, -32602, -32603).
+- **Read tools:** `whoami` (access, site role, today's date and the person's UTC offset), `list_todos`, `get_todo`,
+  `todo_hours`, `list_projects`, `list_tasks`, `get_task` (with what the person may do to it), `my_work` (what waits
+  for them across projects), `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
+  `project_report`, `client_summary`, `list_members`, and for site admins `list_accounts` and `list_frictions`.
+- **Write tools (full access):**
+  - to-dos (always the person's own): `add_todo` (a quick-add line or fields), `update_todo`, `set_todo_status`,
+    `add_todo_step`, `tick_todo_step`, `add_todo_link`, `split_todo`;
+  - tasks: `add_task` (developer and above), `edit_task`, `decide_plan` (approve, ask for changes or reject: the
+    assignee, or manager and above), `close_task`, `release_task` (release, reassign or back to the pool),
+    `set_task_manual`, `take_task`;
+  - blockers, runners and notifications: `answer_blocker` (manager and above), `control_runner` (pause, resume or stop:
+    its person or an admin), `hand_over_runner`, `mark_notifications_read`;
+  - projects (owners and admins): `add_member`, `reinvite_member`, `cancel_invite`, `set_member_role`, `remove_member`,
+    `set_project_repo`, `set_project_autonomy`, `set_share_frictions`, `set_client_options`;
+  - site admins: `create_project`, `create_account`, `set_account_role`, `set_account_disabled`, `set_account_name`,
+    `account_link`, `revoke_account_tokens` (also the account's MCP tokens), `mute_friction`, `unmute_friction`;
+  - everyone: `set_my_name`.
+- **Nothing deletes a to-do, task, file or account.** Deleting stays on the web, and so do signing in and out,
+  passwords, project machine tokens, client links, push subscriptions and file uploads. An invite or reset link (the way
+  a person sets a password) comes back once, as the page shows it.
+- **Audit.** Every change writes the page's own audit row with `via: mcp` (the board's activity says "through
+  Claude") and an `mcp.<tool>` row with the token's prefix. The token page lists the 20 latest changes.
+- **Tests:** `tests/central/test_mcp.py`, `test_mcp_work.py` and `test_mcp_admin.py`. Unverified against the live
+  service and against a real MCP client.
 
 ## Runs
 

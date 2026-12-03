@@ -25,4 +25,50 @@
 {% else %}
 {{ ui.empty("No tokens yet. Run /auto-runner:central in Claude to sign a computer in.") }}
 {% endif %}
+
+{% if mcp_tokens is not none %}
+<h2 id="mcp">Connect Claude (MCP)</h2>
+<p class="lead">One token for your whole Claude, not for one project. It works in every project you are a member of, with
+  exactly the rights you have in each (a site admin has an admin's), so Claude can do on central what you can do in the
+  browser: your to-dos, tasks, plans, blockers, runners and, if you are an owner or admin, members and settings. You
+  can make it read-only. Revoke it here at any time; it also stops when it expires.</p>
+{% if mcp_error %}<p class="alert" role="alert">{{ mcp_error }}</p>{% endif %}
+{% if mcp_can_make %}
+<form method="post" action="{{ url_for('mcp.mcp_token_create') }}" class="stack-form form-card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="mcp-name">Name (the computer or app it is for)</label>
+  <input id="mcp-name" name="name" type="text" maxlength="100" required placeholder="Claude on my laptop">
+  <label for="mcp-access">What it may do</label>
+  <select id="mcp-access" name="access">{% for k, v in mcp_access.items() %}<option value="{{ k }}"{% if k == 'full' %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <label for="mcp-days">Lasts</label>
+  <select id="mcp-days" name="days">{% for d in mcp_expiry %}<option value="{{ d }}"{% if d == mcp_default_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
+  <div class="row-actions"><button type="submit" class="btn primary">Create token</button></div>
+</form>
+{% endif %}
+{% if mcp_tokens %}
+<div class="list">
+  {% for t in mcp_tokens %}
+  <div class="list-row">
+    <div class="grow"><strong>{{ t.name }}</strong> <code>{{ t.prefix }}…</code>
+      <div class="row-sub muted">{{ mcp_access[t.access] }} · made {{ ui.when(t.created_at) }} · {% if t.state == 'revoked' %}revoked{% else %}expires {{ t.expires_at | when_abs }} UTC{% endif %} · {% if t.last_used_at %}last used {{ ui.when(t.last_used_at) }}{% else %}never used{% endif %}</div></div>
+    <span class="badge {{ 'ok' if t.state == 'active' else 'off' }}">{{ t.state | capitalize }}</span>
+    {% if t.state == 'active' %}
+    {{ ui.danger_form(url_for('mcp.mcp_token_revoke', token_id=t.id), "Revoke", "Revoke the token " ~ t.name ~ "?", "Claude stops being able to use central with it at once.") }}
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("No Claude tokens yet. Create one above, then follow the steps it shows.") }}
+{% endif %}
+{% if mcp_activity %}
+<h3>What Claude changed for you lately</h3>
+<div class="list">
+  {% for a in mcp_activity %}
+  <div class="list-row"><div class="grow">{{ a.tool | replace("_", " ") }}{% if a.number %} <span class="muted">#{{ a.number }}</span>{% endif %}
+    <div class="row-sub muted">{{ ui.when(a.at) }} · token <code>{{ a.token }}…</code></div></div></div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
 {% endblock %}

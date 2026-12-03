@@ -109,6 +109,8 @@ def _sentence(row, project_slug):
     text = make() if make else None
     if text and d.get("via") == "api":
         text += " (through the API)"
+    elif text and d.get("via") == "mcp":
+        text += " (through Claude)"
     link = None
     if n and row["action"].startswith("task."):
         link = ("tasks.task_page", {"slug": project_slug, "number": n})
