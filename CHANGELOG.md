@@ -4,6 +4,14 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- Central: **work over MCP** (MCP pivot, phase 1). A person's own Claude session works on central tasks with no runner
+  or watcher: `/mcp__flexsin-central__work` claims the repository's next task, plans it (decided at once on the server
+  by the same plan gate as the Supervisor in auto mode), builds it in the session's own checkout, reports it with its
+  pull request and test evidence, and records the merge. New tools `claim_next`, `renew_claim`, `post_plan`,
+  `raise_blocker`, `finish_task`, `release_claim` and `record_merge`, the `work` prompt and the rules resource.
+  Unverified against the live service.
+
 ## [0.30.0] - 2026-12-03
 
 ### Added
