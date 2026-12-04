@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Cannot connect{% endblock %}
+{% block content %}
+<h1>This app cannot connect</h1>
+<div class="form-card">
+  <p class="alert" role="alert">{{ message }}</p>
+  <p>Nothing was shared. Remove the connector in the app and add it again with central's address.</p>
+</div>
+{% endblock %}

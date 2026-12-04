@@ -853,7 +853,8 @@ def mcp_endpoint():
     row, account = lookup(db, _bearer() or "", moment)
     if row is None:
         response = _json({"error": "a valid MCP token is required: make one on Settings > My tokens"}, 401)
-        response.headers["WWW-Authenticate"] = 'Bearer realm="central"'
+        from .oauth import challenge_header
+        response.headers["WWW-Authenticate"] = challenge_header()
         return response
     allowed, wait = _limiter().allow(row["id"], moment)
     if not allowed:

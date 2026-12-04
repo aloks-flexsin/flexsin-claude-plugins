@@ -36,6 +36,7 @@ and an owner, manager or admin answers it there.
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
+| `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -890,6 +891,26 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
   added up across reports, and shown in the Project view.
 - **Tests:** `tests/central/test_mcp_safety.py`, `test_mcp_parity.py` and the merge and test-time cases in
   `test_mcp_runner.py`. Unverified against the live service and a real Claude session.
+
+### Connect claude.ai and Claude Desktop (MCP pivot, phase 4; `oauth.py`)
+Hosted MCP clients connect with OAuth 2.1 as the MCP authorization spec describes; nobody pastes a token. In claude.ai or
+Claude Desktop, add a custom connector with central's `/mcp` address (My tokens shows it).
+- **Discovery.** `POST /mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`
+  (RFC 9728); `/.well-known/oauth-authorization-server` (RFC 8414) lists the endpoints. Both answer CORS.
+- **Registration** (`POST /oauth/clients`, RFC 7591): public clients only (no secret; PKCE is the proof). Redirect URIs
+  are https, or http to localhost, 127.0.0.1 or ::1; no fragment, no user name; at most 5. 10 per address per minute.
+- **Consent** (`GET /oauth/authorize`): a signed-out person signs in and comes back (`/signin?next=`, same-site paths
+  only). The page names the app (its own, unverified, name) and the host it sends the person back to, offers full or
+  read-only access (read only when the app asked for `mcp:read`), and Allow or Deny (a form with the CSRF token). PKCE
+  S256 is required and `resource`, when sent, must be this `/mcp`. An unknown client or a redirect URI that is not
+  registered gets an error page, never a redirect.
+- **Tokens** (`POST /oauth/token`): the code (10 minutes, once, same redirect URI, PKCE verifier) gives an ordinary `arm_`
+  MCP token named "<app> (connected app)" for 30 days and an `amr_` refresh token for 90. A refresh retires the old pair
+  and makes a new one; a refresh token used twice revokes every token of that sign-in. Revoking the token on My tokens,
+  or disabling the account, stops its refresh. Codes and refresh tokens are kept only as SHA-256 (`oauth_client`,
+  `oauth_code`, `oauth_refresh`; run `python -m central init-db`). Audit rows: `oauth.client.register`,
+  `oauth.authorize` (allow or deny), `oauth.token`, `oauth.refresh_reuse`.
+- **Tests:** `tests/central/test_oauth.py`. Unverified against claude.ai and Claude Desktop until someone connects one.
 
 ### Retiring the watcher (MCP pivot, phase 3; `retirement.py`)
 The watcher, its service installers, computer sign-in (device codes, `arp_` personal tokens) and runner tokens are

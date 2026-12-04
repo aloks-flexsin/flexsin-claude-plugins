@@ -36,6 +36,9 @@
   exactly the rights you have in each (a site admin has an admin's), so Claude can do on central what you can do in the
   browser: your to-dos, tasks, plans, blockers, runners and, if you are an owner or admin, members and settings. You
   can make it read-only. Revoke it here at any time; it also stops when it expires.</p>
+<p><strong>claude.ai or Claude Desktop:</strong> add a custom connector with the address below. You sign in here and
+  allow it, and its token appears in this list as a "connected app"; nothing to copy or paste.</p>
+{{ ui.copy_field("Connector address", mcp_url, "mcp-connector-url") }}
 {% if mcp_error %}<p class="alert" role="alert">{{ mcp_error }}</p>{% endif %}
 {% if mcp_can_make %}
 <form method="post" action="{{ url_for('mcp.mcp_token_create') }}" class="stack-form form-card">

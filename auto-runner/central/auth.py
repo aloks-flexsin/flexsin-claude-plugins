@@ -77,7 +77,8 @@ def _load_session():
 
 
 def _check_csrf():
-    if request.method != "POST" or request.url_rule is None or request.path.startswith("/api/") or request.path == "/mcp":
+    if (request.method != "POST" or request.url_rule is None or request.path.startswith("/api/")
+            or request.path in ("/mcp", "/oauth/clients", "/oauth/token")):
         return None
     # Forms send the `csrf_token` field; the page's script sends the same token in X-CSRF-Token with JSON.
     sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
@@ -157,11 +158,18 @@ def authenticate(db, email, password, moment):
     return account, None
 
 
+def safe_next(value):
+    """A same-site path to go to after signing in (an OAuth authorization, for one), else None."""
+    from . import ui
+    return ui.safe_next(value)
+
+
 @bp.get("/signin")
 def signin():
+    nxt = safe_next(request.args.get("next"))
     if g.account is not None:
-        return redirect(url_for("auth.home"))
-    return render_template("signin.html", error=None, email="")
+        return redirect(nxt or url_for("auth.home"))
+    return render_template("signin.html", error=None, email="", next=nxt)
 
 
 @bp.post("/signin")
@@ -178,7 +186,8 @@ def signin_post():
                      detail={"email": shown_email, "reason": reason})
         db.commit()
         log.info("sign-in failed for %s (%s)", shown_email, reason)
-        return render_template("signin.html", error=FAILED_MESSAGE, email=shown_email), 401
+        return render_template("signin.html", error=FAILED_MESSAGE, email=shown_email,
+                               next=safe_next(request.form.get("next"))), 401
     # A new id at every sign-in: the old session (if any) ends here.
     sessions.delete(db, request.cookies.get(SESSION_COOKIE))
     raw_id, _csrf = sessions.create(db, account["id"], moment)
@@ -186,7 +195,7 @@ def signin_post():
     db.commit()
     log.info("sign-in succeeded for %s", account["email"])
     g.new_session_id = raw_id
-    return redirect(url_for("auth.home"))
+    return redirect(safe_next(request.form.get("next")) or url_for("auth.home"))
 
 
 @bp.post("/signout")

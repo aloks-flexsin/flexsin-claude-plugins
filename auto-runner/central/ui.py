@@ -333,7 +333,7 @@ def safe_next(value):
     `//host`, no backslash tricks."""
     if not isinstance(value, str) or not value.startswith("/") or value.startswith("//") or "\\" in value:
         return None
-    if any(c in value for c in "\r\n") or len(value) > 500:
+    if any(c in value for c in "\r\n") or len(value) > 2000:     # an OAuth authorization address can be long
         return None
     return value
 
