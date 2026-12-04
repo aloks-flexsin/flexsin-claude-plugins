@@ -145,6 +145,9 @@ Three internal levels of control, plus a designation that is all most people see
   `list_members` gives designations, and roles only to admins; `add_member` takes `role` from admins only (anyone
   else's member joins as a developer); `set_member_role` is a site-admin tool. The REST API (`/api/v1/whoami`) still
   answers the role: the plugin's Supervisor reads it to know a supervisor token.
+- **Assigning tasks.** Admins, a project's Project Managers and its department's Delivery Managers add a task for
+  any member who can run runners (`tasks.can_assign`, role `owner` and above); others add for themselves or the pool.
+  The New task "For" list shows each person's designation (and their role to admins).
 - **MCP tools:** `create_project` (admins; Delivery Managers with `department`), `set_project_department` (admins, and
   the project's Delivery Managers within theirs), and for admins `list_org`, `save_department`,
   `set_department_managers`, `save_designation`, `set_account_designation`.
@@ -544,7 +547,7 @@ notification with its key is marked resolved. Each new notification is also push
 |------|------|-----|---------------|---------------|
 | `plan` | a plan is posted (`tasks.post_plan`) or proposed for page approval (`POST /api/v1/tasks` with `"approval": "page"`) | the assignee, managers and owners | "Plan waiting: T-N title" → the task page | any decision on the plan; a reassignment |
 | `changes` | a plan is sent back with changes | the assignee | "Changes asked on T-N title" → the task page | the next plan is posted; a reassignment |
-| `assigned` | an admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: T-N title" → the task page | not resolved |
+| `assigned` | a Project Manager, Delivery Manager or admin adds a task for someone else, or gives a task to a new person (release with an assignee) | the new assignee | "Assigned to you: T-N title" → the task page | not resolved |
 | `blocker` | a new raised blocker arrives through ingest | managers and owners | "Blocker waiting: question" → `/projects/<slug>/blockers/<id>` | the blocker is answered (`deliveries.record_decision`) |
 | `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on T-N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
 | `runner_silent` | a runner sent no beat for `runners.SILENT_AFTER` (2 h), its last state is not `stopped` and nobody asked it to stop | the runner's person | "Runner silent: <runner> has sent nothing since <time>" → `/projects/<slug>/runs#runners` | the runner beats again |

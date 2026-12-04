@@ -151,7 +151,7 @@ def test_a_manager_gives_a_task_to_an_agent_but_a_developer_cannot(team, conn):
     a = agent(conn)
     alpha = team['alpha']
     assert tasks.create(conn, alpha, acct(conn, 'manager'), a, 'Given', 'x', START)['assignee_id'] == a['id']
-    with pytest.raises(tasks.TaskError, match='only an admin'):
+    with pytest.raises(tasks.TaskError, match='only a Project Manager, Delivery Manager or admin'):
         tasks.create(conn, alpha, acct(conn, 'dev'), a, 'Not mine to give', 'x', START)
-    with pytest.raises(tasks.TaskError, match='only an admin'):
+    with pytest.raises(tasks.TaskError, match='only a Project Manager, Delivery Manager or admin'):
         tasks.create(conn, alpha, acct(conn, 'manager'), acct(conn, 'dev'), 'For a person', 'x', START)

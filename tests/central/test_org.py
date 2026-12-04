@@ -1,6 +1,6 @@
 """Central service: the organisation (org.py): departments with Delivery Managers, designations, the Project Manager
 label, and roles kept internal (only admins see them; people see designations)."""
-from central import accounts, audit, db, org, projects
+from central import accounts, audit, db, org, projects, tasks
 
 from .test_access import post, signed_in
 from .test_mcp import acct, ok, refused, token
@@ -240,3 +240,20 @@ def test_pages_keep_working_before_init_db_adds_the_organisation(team, conn):
     assert org.managed_departments(conn, acct(conn, 'owner')) == set() and org.designations(conn) == []
     assert page(team['clients']['dev'], '/projects/alpha/settings/members')[0] == 200
     assert page(team['clients']['admin'], '/admin/accounts')[0] == 200
+
+
+def test_project_and_delivery_managers_and_admins_add_tasks_for_members(team, conn, app):
+    org_world(team, conn, app)
+    dev = acct(conn, 'dev')
+    for who in ('owner', 'dm', 'admin'):
+        form = page(team['clients'][who], '/projects/alpha/tasks/new')[1]
+        assert '<option value="%s"' % dev['id'] in form, who
+        assert ('SDE' in form) and (('Developer' in form) == (who == 'admin')), who   # designation; roles for admins
+        resp = post(team['clients'][who], '/projects/alpha/tasks', title='For dev by ' + who, assignee=dev['id'])
+        assert resp.status_code == 302, who
+    assert sum(1 for t in tasks.for_project(conn, team['alpha']['id']) if t['assignee_id'] == dev['id']) == 3
+    # a manager (or a developer) still adds tasks only for themselves or the pool
+    for who in ('manager', 'dev'):
+        assert '<option value="%s"' % acct(conn, 'viewer')['id'] not in page(team['clients'][who], '/projects/alpha/tasks/new')[1]
+    resp = post(team['clients']['manager'], '/projects/alpha/tasks', title='Not mine to give', assignee=dev['id'])
+    assert resp.status_code == 403 and 'only a Project Manager' in resp.get_data(as_text=True)

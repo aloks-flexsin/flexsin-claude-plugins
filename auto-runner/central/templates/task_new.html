@@ -27,7 +27,7 @@
     <select id="t-who" name="assignee">
       <option value="{{ g.account.id }}">Me ({{ g.account.email }})</option>
       <option value="pool"{% if form.assignee == "pool" %} selected{% endif %}>The pool: the next free runner takes it</option>
-      {% if is_admin %}{% for m in assignees %}{% if m.account_id != g.account.id %}<option value="{{ m.account_id }}"{% if form.assignee == m.account_id %} selected{% endif %}>{{ m.email | display_name }} ({{ m.email }}, {{ m.role | role_label }})</option>{% endif %}{% endfor %}{% endif %}
+      {% for m in assignees %}{% if m.account_id != g.account.id %}<option value="{{ m.account_id }}"{% if form.assignee == m.account_id %} selected{% endif %}>{{ m.email | display_name }} ({{ m.email }}{% if m.designation %}, {{ m.designation }}{% endif %}{% if is_admin %}, {{ m.role | role_label }}{% endif %})</option>{% endif %}{% endfor %}
     </select>
     {% if can_upload %}
     <label for="t-shots">Screenshots <span class="optional">optional</span></label>

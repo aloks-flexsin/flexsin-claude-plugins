@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- Central: Project Managers and a department's Delivery Managers can now add a task for any member who runs runners, as admins already could (the "For" list on New task shows each person's designation; admins also see the role).
 
 ## [0.36.1] - 2026-12-04
 ### Fixed

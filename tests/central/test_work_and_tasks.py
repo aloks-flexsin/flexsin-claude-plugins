@@ -122,7 +122,7 @@ def test_new_task_page_and_done_when(team, conn):
     assert 'href="/projects/alpha/tasks/new">New task' in c.get('/projects/alpha/tasks').get_data(as_text=True)
     page = c.get('/projects/alpha/tasks/new').get_data(as_text=True)
     assert 'How we know it' in page and 'value="pool"' in page                       # me or the pool
-    assert team['accounts']['viewer']['id'] not in page                              # only admins choose someone else
+    assert team['accounts']['viewer']['id'] not in page                              # only PMs, DMs and admins choose someone else
     assert 'name="assignee"' in team['clients']['admin'].get('/projects/alpha/tasks/new').get_data(as_text=True)
     assert team['clients']['viewer'].get('/projects/alpha/tasks/new').status_code == 403
     resp = post(c, '/projects/alpha/tasks', title='CSV', description='Users ask.', done_when='A test downloads it.')

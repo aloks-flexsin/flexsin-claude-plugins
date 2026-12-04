@@ -48,6 +48,8 @@ FINISHED = ("done", "done_elsewhere", "closed", "rejected")    # nothing more ha
 RUNNER_SIDE = ("planning", "changes_requested", "approved", "building")   # a silent claim on these expires
 TAKE_ORDER = ("approved", "building", "changes_requested", "planning", "open")
 APPROVER_ROLE = "manager"            # besides the assignee: managers, owners and admins approve plans
+ASSIGNER_ROLE = "owner"              # Project Managers (and a department's Delivery Managers, org.py) and admins add
+                                     # tasks for other members
 MAX_TITLE, MAX_TEXT, MAX_PLAN = 200, 20000, 200000
 DESCRIBE = {"open": "open", "planning": "planning", "plan_review": "plan waiting for approval",
             "changes_requested": "changes requested", "approved": "approved, waiting to be built", "queued": "queued: waits for its run to start",
@@ -266,9 +268,16 @@ def depends_of(row):
     return [n for n in value if isinstance(n, int)] if isinstance(value, list) else []
 
 
+def can_assign(db, project, account):
+    """May `account` add a task for another member of `project`? Admins, its Project Managers and the Delivery Managers
+    of its department (who act as its Project Manager)."""
+    return account["role"] == projects.ADMIN or projects.allows(projects.effective_role(db, project, account), ASSIGNER_ROLE)
+
+
 def create(db, project, by, assignee, title, description, moment, status="open", plan="", items="", runner=None,
            priority=None, depends_on=None, source=None, as_stage=False, follow_up_of=None, duplicate_of=None):
-    """Add a task and commit -> its row. People add tasks for themselves; an admin for any member who can run runners.
+    """Add a task and commit -> its row. People add tasks for themselves; Project Managers, the project's Delivery
+    Managers and admins (ASSIGNER_ROLE) also for any member who can run runners.
     `priority` (an integer, lower is more urgent) and `depends_on` (task numbers of this project) are optional.
     A supervisor (decision record 0010, 6a) adds tasks for a member who can run runners, and only with `source`: what
     the task traces to (a review, a plan's "Needs a person", a failing check, a person's request). It never invents scope.
@@ -284,10 +293,11 @@ def create(db, project, by, assignee, title, description, moment, status="open",
     elif assignee is None:
         if not (_can_run(db, project, by) or by["role"] == projects.ADMIN):
             raise TaskError("only a developer or above adds a task to the pool", 403)
-    elif assignee["id"] != by["id"] and by["role"] != projects.ADMIN:
-        # A manager or above gives work to an agent directly (MCP pivot, phase 4); for people, only an admin does.
+    elif assignee["id"] != by["id"] and not can_assign(db, project, by):
+        # A manager or above gives work to an agent directly (MCP pivot, phase 4).
         if not (accounts.is_agent(assignee) and projects.allows(projects.effective_role(db, project, by), APPROVER_ROLE)):
-            raise TaskError("only an admin adds tasks for someone else (a manager or above may for an agent)", 403)
+            raise TaskError("only a Project Manager, Delivery Manager or admin adds tasks for someone else "
+                            "(a manager or above may for an agent)", 403)
     if assignee is not None and not _can_run(db, project, assignee):
         raise TaskError("%s is not a developer or above in this project, so no runner of theirs can take it" % assignee["email"])
     if assignee is None and runner:
@@ -1170,7 +1180,8 @@ def api_decide(number):
 # ---------- pages ----------
 
 def _runners(db, project):
-    """Members who can run runners (developer and above), for the admin's assignee choice."""
+    """Members who can run runners (developer and above), for the assignee choice (Project Managers, Delivery Managers,
+    admins) and the reassign form."""
     titles = org.names_by_account(db)
     return [dict(m, designation=titles.get(m["account_id"])) for m in projects.members(db, project["id"])
             if projects.allows(m["role"], "developer") and not m["disabled"]]
@@ -1266,9 +1277,10 @@ def _new_page(error=None, status=200, form=None):
     if error is None and not _can_add(db):
         abort(403)
     is_admin = g.account["role"] == projects.ADMIN
+    assigns = can_assign(db, g.project, g.account)
     from . import attachments as _att
     return render_template("task_new.html", project=g.project, error=error, form=form or {}, is_admin=is_admin,
-                           assignees=_runners(db, g.project) if is_admin else [],
+                           assignees=_runners(db, g.project) if assigns else [],
                            can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE),
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE}), status
 
