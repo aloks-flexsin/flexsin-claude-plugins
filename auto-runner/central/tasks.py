@@ -285,7 +285,9 @@ def create(db, project, by, assignee, title, description, moment, status="open",
         if not (_can_run(db, project, by) or by["role"] == projects.ADMIN):
             raise TaskError("only a developer or above adds a task to the pool", 403)
     elif assignee["id"] != by["id"] and by["role"] != projects.ADMIN:
-        raise TaskError("only an admin adds tasks for someone else", 403)
+        # A manager or above gives work to an agent directly (MCP pivot, phase 4); for people, only an admin does.
+        if not (accounts.is_agent(assignee) and projects.allows(projects.effective_role(db, project, by), APPROVER_ROLE)):
+            raise TaskError("only an admin adds tasks for someone else (a manager or above may for an agent)", 403)
     if assignee is not None and not _can_run(db, project, assignee):
         raise TaskError("%s is not a developer or above in this project, so no runner of theirs can take it" % assignee["email"])
     if assignee is None and runner:
@@ -335,6 +337,8 @@ def pool_reason(db, project, row, account, moment):
         return None
     if row["assignee_id"] is None:
         return "unassigned"
+    if accounts.is_agent(accounts.get(db, row["assignee_id"])):   # a task given to an agent waits for that agent
+        return None
     if not runners.watcher_active(db, project["id"], row["assignee_id"], moment):
         return "no active runner"
     if row["claim_id"] and not claim_live(row, moment):
@@ -359,7 +363,7 @@ def candidates(db, project, account, runner, moment, plans_only=False):
                     % ", ".join("?" * len(wanted)), (project["id"],) + wanted)
     own = _order([r for r in rows if r["assignee_id"] == account["id"]])
     pool = []
-    if _can_run(db, project, account):
+    if _can_run(db, project, account) and not accounts.is_agent(account):     # agents work only on tasks given to them
         for r in _order([r for r in rows if r["assignee_id"] != account["id"]]):
             reason = pool_reason(db, project, r, account, moment)
             if reason:
@@ -701,6 +705,8 @@ def can_decide(db, project, row, account, as_stage=False):
     member acting as the Supervise stage (`as_stage`, decision record 0012 Phase 8)."""
     if (account["role"] == accounts.SUPERVISOR or as_stage) and auto_mode(project, row):
         return True
+    if accounts.is_agent(account):                         # an agent never approves a plan, not even its own
+        return False
     return row["assignee_id"] == account["id"] or projects.allows(projects.effective_role(db, project, account), APPROVER_ROLE)
 
 

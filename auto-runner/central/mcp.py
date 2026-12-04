@@ -659,9 +659,9 @@ TOOLSETS = {
     "reports": ("project_report", "client_summary"),
     "project_admin": ("list_members", "add_member", "reinvite_member", "cancel_invite", "set_member_role", "remove_member",
                       "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options"),
-    "site_admin": ("create_project", "list_accounts", "watcher_retirement", "create_account", "set_account_role",
-                   "set_account_disabled", "set_account_name", "account_link", "revoke_account_tokens", "list_frictions", "mute_friction",
-                   "unmute_friction"),
+    "site_admin": ("create_project", "list_accounts", "list_agents", "create_agent", "watcher_retirement",
+                   "create_account", "set_account_role", "set_account_disabled", "set_account_name", "account_link",
+                   "revoke_account_tokens", "list_frictions", "mute_friction", "unmute_friction"),
 }
 
 
@@ -899,12 +899,18 @@ def mcp_token_create():
                                 auth.now())
     except McpError as exc:
         return _back(str(exc))
+    return token_made_page(row, raw)
+
+
+def token_made_page(row, raw, agent=None):
+    """The page that shows a new token once, with the command and settings to connect a Claude with it. `agent`: the
+    agent account an admin made it for (the page then links back to Admin › Agents)."""
     url = endpoint_url()
     command = 'claude mcp add --transport http flexsin-central %s --header "Authorization: Bearer %s"' % (url, raw)
     config = json.dumps({"mcpServers": {"flexsin-central": {"type": "http", "url": url,
                                                            "headers": {"Authorization": "Bearer " + raw}}}}, indent=2)
     response = current_app.make_response(render_template("mcp_token_made.html", token=row, raw=raw, command=command,
-                                                         config=config, access_words=ACCESS_WORDS))
+                                                         config=config, access_words=ACCESS_WORDS, agent=agent))
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response

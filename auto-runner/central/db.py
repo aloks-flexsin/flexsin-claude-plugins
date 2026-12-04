@@ -23,6 +23,7 @@ COLUMNS_ADDED = (
     ("project", "repo_key", "VARCHAR(500)"),
     ("event", "account_id", "VARCHAR(64)"),
     ("account", "name", "VARCHAR(100)"),
+    ("account", "owner_id", "VARCHAR(64)"),
     ("device_login", "runner_user", "VARCHAR(64)"),
     ("device_login", "claude_account", "VARCHAR(64)"),
     ("personal_token", "runner_user", "VARCHAR(64)"),

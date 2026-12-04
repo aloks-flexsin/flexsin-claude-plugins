@@ -912,6 +912,25 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   `oauth.authorize` (allow or deny), `oauth.token`, `oauth.refresh_reuse`.
 - **Tests:** `tests/central/test_oauth.py`. Unverified against claude.ai and Claude Desktop until someone connects one.
 
+### Agent accounts (MCP pivot, phase 4; `accounts.py`, `admin.py`, `mcp_admin.py`)
+An agent is an account for a Claude that works on its own (a hosted session, a spare computer). It is a person-free
+account with a responsible owner:
+- **Made by a site admin** on Admin › Agents (or the `create_agent` tool): a handle gives the email
+  `<handle>@agents.invalid` (a reserved name; no mail goes there), plus a name and an owner (an enabled person; default
+  the admin). Stored as role `agent` with `account.owner_id` (run `python -m central init-db`). `list_agents` lists them.
+- **No sign-in.** No password (`!`), no invite or reset link, no role or password change; signing in is refused with the
+  reason `agent`.
+- **Tokens.** An admin makes its `arm_` MCP tokens on Admin › Agents (shown once, with the `claude mcp add` command and
+  the settings; audited `agent.token.create`). Never through a tool. Revoke tokens on Accounts now revokes MCP tokens
+  too, for agents and people.
+- **In projects** an owner adds it on People with its email, as a **viewer or developer only**.
+- **Work.** A manager or above gives it a task (adding a task for an agent is allowed to managers; for people it stays
+  admin-only) or reassigns one to it. Its Claude runs `/loop /mcp__flexsin-central__work` with the token: `claim_next`
+  gives it only its own tasks, **never the pool**, and its tasks never go to the pool for others to take; a manager
+  reassigns them. It **never approves a plan**, not even its own (in auto mode the server's plan gate decides; in
+  manual mode a person does), and gets no notifications.
+- **Tests:** `tests/central/test_agents.py`. Unverified with a real hosted agent.
+
 ### Retiring the watcher (MCP pivot, phase 3; `retirement.py`)
 The watcher, its service installers, computer sign-in (device codes, `arp_` personal tokens) and runner tokens are
 deprecated for one release, then removed. This release only warns and measures; nothing stops working.

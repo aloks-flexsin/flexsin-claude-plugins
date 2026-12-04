@@ -240,7 +240,41 @@ def t_list_accounts(ctx, args):
     rows = [a for a in accounts.list_all(ctx.db) if not q or q in a["email"].lower() or q in (a["name"] or "").lower()]
     return {"total": len(rows), "accounts": [
         _compact({"email": a["email"], "name": a["name"], "role": a["role"], "disabled": bool(a["disabled"]),
-                  "invite_pending": not invites.has_password(a), "last_active": seen.get(a["id"])}) for a in rows[:200]]}
+                  "invite_pending": not invites.has_password(a) and a["role"] != accounts.AGENT,
+                  "last_active": seen.get(a["id"])}) for a in rows[:200]]}
+
+
+@tool("list_agents", "Every agent account (site admins): handle email, name, owner, projects, active MCP tokens and "
+      "whether it is disabled. Agents never sign in; they work on tasks given to them.", {})
+def t_list_agents(ctx, args):
+    _need_admin(ctx)
+    counts = accounts.project_counts(ctx.db)
+    out = []
+    for a in accounts.agents(ctx.db):
+        active = [t for t in mcp.tokens_of(ctx.db, a["id"]) if mcp.state_of(t, ctx.moment) == "active"]
+        out.append(_compact({"email": a["email"], "name": a["name"], "owner": a["owner_email"],
+                             "projects": counts.get(a["id"], 0), "active_tokens": len(active),
+                             "disabled": bool(a["disabled"])}))
+    return {"total": len(out), "agents": out}
+
+
+@tool("create_agent", "Create an agent account (site admins): an account for a Claude that works on its own, with no "
+      "password. Its email is <handle>@agents.invalid; add it to a project as a viewer or developer with add_member, "
+      "then give it tasks. Its MCP token is made on Admin > Agents (shown only there).",
+      {"handle": {"type": "string", "description": "1-32 lower-case letters, digits and dashes, e.g. builder-1"},
+       "name": {"type": "string"},
+       "owner_email": {"type": "string", "description": "the person who answers for it; default you"}},
+      ["handle"], level="write")
+def t_create_agent(ctx, args):
+    _need_admin(ctx)
+    owner = accounts.find_by_email(ctx.db, args["owner_email"]) if args.get("owner_email") else ctx.account
+    agent = _wrap(accounts.create_agent, ctx.db, args["handle"], args.get("name"), owner, _at(ctx))
+    _rec(ctx, None, "account.create", target_id=agent["id"], email=agent["email"], role=accounts.AGENT,
+         owner=owner["email"])
+    _audit(ctx, "create_agent", email=agent["email"])
+    return {"email": agent["email"], "name": agent["name"], "owner": owner["email"],
+            "next": "add it to a project as a developer (add_member), make its MCP token on Admin > Agents, then "
+                    "assign it tasks"}
 
 
 @tool("watcher_retirement", "Whether the watcher can be removed (site admins): every active developer, when they first and "
@@ -306,6 +340,8 @@ def t_account_link(ctx, args):
     target = _account(ctx, args["email"])
     if target["id"] == ctx.account["id"]:
         raise ToolError("change your own password in the browser, on the Account page")
+    if accounts.is_agent(target):
+        raise ToolError("an agent account has no password, so it gets no link; make its token on Admin > Agents")
     kind = "reset" if invites.has_password(target) else "invite"
     raw = invites.issue(ctx.db, target["id"], kind, ctx.account["id"], ctx.moment)
     _rec(ctx, None, "account.password_reset" if kind == "reset" else "invite.create", target_id=target["id"], email=target["email"])

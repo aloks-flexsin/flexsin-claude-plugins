@@ -4,6 +4,9 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- Central: agent accounts (MCP pivot, phase 4). A site admin makes an agent on Admin › Agents (or the `create_agent` tool) with a responsible owner, and its MCP token; an owner adds it to a project as a developer; a manager gives it tasks. It never signs in, works only on tasks given to it (never the pool), never approves plans and gets no notifications. Run `python -m central init-db` for the new `account.owner_id` column.
+
 ## [0.33.0] - 2026-12-04
 
 ### Added

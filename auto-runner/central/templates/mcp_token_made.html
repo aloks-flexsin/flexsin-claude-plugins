@@ -2,8 +2,15 @@
 {% import "_ui.html" as ui %}
 {% block title %}Your Claude token{% endblock %}
 {% block content %}
+{% if agent %}
+<p class="crumbs"><a href="{{ url_for('admin.agents_page') }}">Agents</a> / New token for {{ agent.name }}</p>
+<h1>Connect the agent {{ agent.name }}</h1>
+<p class="lead">Give these to the Claude that works as <code>{{ agent.email }}</code> (for example in its own computer's
+  settings or a hosted session's secrets). It works only on tasks given to it.</p>
+{% else %}
 <p class="crumbs"><a href="{{ url_for('personal.tokens_page') }}#mcp">My tokens</a> / New Claude token</p>
 <h1>Connect your Claude</h1>
+{% endif %}
 <div class="form-card">
   <p><strong>Copy this now: it is shown only once.</strong> Anyone with it can use central as you, with
     "{{ access_words[token.access] }}", until it expires ({{ token.expires_at | when_abs }} UTC) or you revoke it.</p>
@@ -22,6 +29,7 @@
   <p class="muted">Then ask Claude, for example: "what is on my plate today?", "add a to-do: demo to the CEO friday 3pm
     ~2h", or "approve the plan of task 12 in cbpp". Keep the token secret: put it in your own settings, never in a
     repository.</p>
-  <p><a class="btn" href="{{ url_for('personal.tokens_page') }}#mcp">Back to My tokens</a></p>
+  {% if agent %}<p><a class="btn" href="{{ url_for('admin.agents_page') }}">Back to Agents</a></p>
+  {% else %}<p><a class="btn" href="{{ url_for('personal.tokens_page') }}#mcp">Back to My tokens</a></p>{% endif %}
 </div>
 {% endblock %}

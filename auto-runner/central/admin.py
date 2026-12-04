@@ -122,6 +122,8 @@ def account_reset_password(account_id):
     target = _target(db, account_id)
     if target["id"] == g.account["id"]:
         return _refused(db, "account.password_reset", target, "use the Account page to change your own password")
+    if accounts.is_agent(target):
+        return _refused(db, "account.password_reset", target, "an agent has no password; make its token on Agents")
     kind = "reset" if invites.has_password(target) else "invite"
     raw = invites.issue(db, target["id"], kind, g.account["id"], auth.now())
     audit.record(db, "account.password_reset" if kind == "reset" else "invite.create", _at(), account_id=g.account["id"],
@@ -140,7 +142,8 @@ def account_tokens_revoke(account_id):
         return ui.confirm_page("Revoke every token of %s?" % target["email"],
                                "Each computer they signed in from stops working at once; they sign in again from Claude to "
                                "get a new one.", "Revoke tokens", url_for("admin.accounts_page"))
-    count = personal.revoke_all(db, target["id"], auth.now())
+    from . import mcp
+    count = personal.revoke_all(db, target["id"], auth.now()) + mcp.revoke_all(db, target["id"], auth.now())
     audit.record(db, "personal_token.revoke_all", _at(), account_id=g.account["id"],
                  detail={"target_id": target["id"], "email": target["email"], "count": count})
     db.commit()
@@ -164,6 +167,72 @@ def notifications_log():
             for r in notifications.recent(db, account_id=account_id, kind=kind or None)]
     return render_template("admin_notifications.html", rows=rows, people=everyone, kinds=notifications.KINDS,
                            account_id=account_id, kind=kind)
+
+
+def _agents_page(error=None, status=200, form=None):
+    from . import mcp
+    db = get_db()
+    moment, counts, seen = auth.now(), accounts.project_counts(db), _mcp_last_used(db)
+    rows = [dict(a, projects=counts.get(a["id"], 0), last_used=seen.get(a["id"]),
+                 tokens=sum(1 for t in mcp.tokens_of(db, a["id"]) if mcp.state_of(t, moment) == "active"))
+            for a in accounts.agents(db)]
+    return render_template("admin_agents.html", agents=rows, error=error, form=form or {}, access=mcp.ACCESS_WORDS,
+                           expiry=mcp.EXPIRY_DAYS, default_days=mcp.DEFAULT_DAYS), status
+
+
+def _mcp_last_used(db):
+    rows = db.query("SELECT account_id, MAX(last_used_at) AS at FROM mcp_token WHERE last_used_at IS NOT NULL"
+                    " GROUP BY account_id")
+    return {r["account_id"]: r["at"] for r in rows}
+
+
+@bp.get("/admin/agents")
+def agents_page():
+    """Admins only: agent accounts (MCP pivot, phase 4). An agent has no password and never signs in; it works on the
+    tasks it is given through MCP tokens made here, in projects where it is a viewer or developer."""
+    _require_admin()
+    return _agents_page()
+
+
+@bp.post("/admin/agents")
+def agent_add():
+    _require_admin()
+    db = get_db()
+    form = {k: (request.form.get(k) or "").strip() for k in ("handle", "name", "owner")}
+    owner = accounts.find_by_email(db, form["owner"]) if form["owner"] else g.account
+    try:
+        agent = accounts.create_agent(db, form["handle"], form["name"], owner, _at())
+    except accounts.AccountError as exc:
+        return _agents_page(str(exc), 400, form)
+    audit.record(db, "account.create", _at(), account_id=g.account["id"],
+                 detail={"target_id": agent["id"], "email": agent["email"], "role": accounts.AGENT,
+                         "owner": owner["email"]})
+    db.commit()
+    return redirect(url_for("admin.agents_page"))
+
+
+@bp.post("/admin/agents/<account_id>/token")
+def agent_token(account_id):
+    """Make an MCP token for an agent and show it once, with the commands to give it to the agent's Claude."""
+    _require_admin()
+    from . import mcp
+    db = get_db()
+    agent = _target(db, account_id)
+    if not accounts.is_agent(agent):
+        abort(404)
+    try:
+        days = int(request.form.get("days", mcp.DEFAULT_DAYS))
+    except ValueError:
+        days = 0
+    try:
+        raw, row = mcp.create_token(db, agent, request.form.get("name") or "hosted", request.form.get("access", "full"),
+                                    days, auth.now())
+    except mcp.McpError as exc:
+        return _agents_page(str(exc), 400)
+    audit.record(db, "agent.token.create", _at(), account_id=g.account["id"],
+                 detail={"target_id": agent["id"], "email": agent["email"], "token": row["prefix"]})
+    db.commit()
+    return mcp.token_made_page(row, raw, agent=agent)
 
 
 @bp.get("/admin/retirement")

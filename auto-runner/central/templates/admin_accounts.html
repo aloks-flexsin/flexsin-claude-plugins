@@ -49,8 +49,8 @@
   <div class="list-row">
     {{ ui.person(a.email, a.name, a.email) }}
     <span class="muted grow-sm">{{ a.projects }} project{{ "s" if a.projects != 1 }} · {% if a.last_active %}active {{ ui.when(a.last_active) }}{% else %}not active recently{% endif %}</span>
-    {% if a.disabled %}{{ ui.status("account", "disabled") }}{% elif a.pending %}{{ ui.status("account", "invited") }}{% endif %}
-    {% if a.role == "supervisor" %}<span class="pill">supervisor</span>{% else %}
+    {% if a.disabled %}{{ ui.status("account", "disabled") }}{% elif a.pending and a.role != "agent" %}{{ ui.status("account", "invited") }}{% endif %}
+    {% if a.role in ("supervisor", "agent") %}<span class="pill">{{ a.role }}</span>{% else %}
     <form method="post" action="{{ url_for('admin.account_role', account_id=a.id) }}" class="inline role-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="role" aria-label="Role for {{ a.email }}" data-autosave>
@@ -67,10 +67,12 @@
           <input id="n-{{ a.id }}" type="text" name="name" value="{{ a.name or '' }}" maxlength="100" placeholder="{{ a.email | display_name }}">
           <button type="submit" class="btn">Save name</button>
         </form>
+        {% if a.role != "agent" %}
         <form method="post" action="{{ url_for('admin.account_reset_password', account_id=a.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn">{{ "New invite link" if a.pending else "Send reset link" }}</button>
         </form>
+        {% endif %}
         <form method="post" action="{{ url_for('admin.account_tokens_revoke', account_id=a.id) }}" data-confirm="Revoke every token of {{ a.email }}?" data-confirm-detail="Each computer they signed in from stops working at once; they sign in again from Claude to get a new one." data-confirm-action="Revoke tokens">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn danger">Revoke tokens</button>

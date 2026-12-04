@@ -4,6 +4,7 @@
 There is no self sign-up: accounts come from `python -m central create-admin` or an admin (see admin.py).
 """
 import datetime
+import re
 import secrets
 
 from . import passwords
@@ -11,6 +12,10 @@ from . import passwords
 ROLES = ("admin", "user", "supervisor")
 INVITE_ROLES = ("admin", "user")      # what an invite or the add-account form may give; a supervisor is made by the CLI only
 SUPERVISOR = "supervisor"
+AGENT = "agent"                       # an agent account (MCP pivot, phase 4): no sign-in, works through its MCP token
+AGENT_DOMAIN = "agents.invalid"       # agent emails are `<handle>@agents.invalid` (a reserved name: no mail goes there)
+AGENT_HANDLE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
+NO_PASSWORD = "!"                     # never verifies (the same marker as invites.NO_PASSWORD)
 MAX_EMAIL = 320
 
 
@@ -131,11 +136,43 @@ def set_disabled(db, account_id, disabled):
     return get(db, account_id)
 
 
+def is_agent(account):
+    return bool(account) and account["role"] == AGENT
+
+
+def create_agent(db, handle, name, owner, now=None):
+    """Create and commit an agent account -> its row. `owner` is the enabled person (not an agent or supervisor) who
+    answers for it. An agent has no password and never signs in; it works only through MCP tokens an admin makes."""
+    handle = (handle or "").strip().lower()
+    if not AGENT_HANDLE.match(handle):
+        raise AccountError("the handle is 1 to 32 lower-case letters, digits and dashes, for example builder-1")
+    if owner is None or not is_enabled(owner) or owner["role"] in (AGENT, SUPERVISOR):
+        raise AccountError("the owner must be an enabled person's account")
+    name = clean_name(name) or handle
+    email = "%s@%s" % (handle, AGENT_DOMAIN)
+    if find_by_email(db, email) is not None:
+        raise AccountError("an agent with that handle already exists")
+    account_id = secrets.token_hex(16)
+    db.execute("INSERT INTO account (id, email, password_hash, role, disabled, created_at, name, owner_id)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+               (account_id, email, NO_PASSWORD, AGENT, 0, now or now_iso(), name, owner["id"]))
+    db.commit()
+    return get(db, account_id)
+
+
+def agents(db):
+    """-> every agent account with its owner's email (`owner_email`), by handle."""
+    return db.query("SELECT a.*, o.email AS owner_email FROM account a LEFT JOIN account o ON o.id = a.owner_id"
+                    " WHERE a.role = ? ORDER BY a.email", (AGENT,))
+
+
 def set_role(db, account_id, role):
     """Change the role and commit. The last enabled admin cannot be demoted."""
     if role not in ROLES:
         raise AccountError("role must be one of %s" % ", ".join(ROLES))
     current = _require(db, account_id)
+    if current["role"] == AGENT:
+        raise AccountError("an agent account keeps its role; disable it and make a person's account instead")
     if SUPERVISOR in (role, current["role"]) and role != current["role"]:
         raise AccountError("the supervisor role cannot be given or taken away here; use the command line")
     sql = "UPDATE account SET role = ? WHERE id = ?"
@@ -150,7 +187,8 @@ def set_role(db, account_id, role):
 
 def set_password(db, account_id, password):
     """Check the policy, store the new hash, clear any lockout and end every session of the account; commit."""
-    _require(db, account_id)
+    if is_agent(_require(db, account_id)):
+        raise AccountError("an agent account has no password")
     password_hash = passwords.hash_password(password)
     db.execute("UPDATE account SET password_hash = ?, failed_count = 0, locked_until = NULL WHERE id = ?",
                (password_hash, account_id))

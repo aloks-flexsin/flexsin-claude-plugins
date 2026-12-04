@@ -7,6 +7,7 @@ tool does not exist, so the tools never drift behind the pages.
 # page endpoint -> the tool that does the same thing
 TOOL_FOR = {
     "admin.account_add": "create_account",
+    "admin.agent_add": "create_agent",
     "admin.account_disabled": "set_account_disabled",
     "admin.account_name": "set_account_name",
     "admin.account_reset_password": "account_link",
@@ -57,6 +58,7 @@ WEB_ONLY = {
     "attachments.attachment_delete": "deletes stay on the web",
     "attachments.attachment_upload": "file uploads stay on the web",
     "auth.signin_post": "signing in is the web's",
+    "admin.agent_token": "a token is shown only on central's own page, never through a tool",
     "oauth.authorize_post": "allowing an app to connect is the person's consent in the browser",
     "oauth.register_post": "machine endpoint: MCP clients register themselves (OAuth, RFC 7591)",
     "oauth.token_post": "machine endpoint: MCP clients exchange codes for tokens (OAuth)",
