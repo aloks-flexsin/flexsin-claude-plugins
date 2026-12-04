@@ -968,7 +968,9 @@ A work log with real hours, kept with no one typing anything in, that a manager 
   when printing): titles that pass `summary.clean_for_client` (else "Task N"), hours, and tokens or cost only when an
   owner turned them on in Settings › Repository (`project.client_shows_tokens`, new, and `client_shows_cost`; audited;
   MCP `set_client_options`). Nothing is emailed; the manager sends the PDF or CSV.
-- **Data:** table `person_time`, column `project.client_shows_tokens`: run `python -m central init-db`.
+- **Data:** table `person_time`, column `project.client_shows_tokens`: run `python -m central init-db`. Until then
+  person time is skipped (`persontime._guarded`, the savepoint pattern of `frictions._guarded`): pages and decisions work,
+  and the Timesheet says person hours are not measured yet.
 - **Tests:** `tests/central/test_timesheet.py`, `tests/central/test_timesheet_blockers.py`,
   `tests/auto_runner/test_timesheet_usage.py`. Unverified against the live service and a live Claude Code session.
 

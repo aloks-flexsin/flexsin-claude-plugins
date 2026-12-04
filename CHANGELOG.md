@@ -4,6 +4,9 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Fixed
+- Central: deployed before `python -m central init-db`, the timesheet's person-time measuring is skipped instead of failing, so plan approvals, blocker answers and the Timesheet keep working (the Timesheet says person hours are not measured yet).
+
 ## [0.35.0] - 2026-12-04
 
 ### Added

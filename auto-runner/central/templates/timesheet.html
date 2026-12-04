@@ -6,6 +6,7 @@
 <p class="muted">Recorded, never typed in: Claude hours are the time Claude worked on each task, person hours the time
   people spent reading and deciding its plan and blockers on these pages (at most an hour per decision). Tasks are listed
   by the day they were delivered (UTC).</p>
+{% if not s.person_measured %}<p class="alert" data-person-missing>Person hours are not measured yet: an administrator runs <code>python -m central init-db</code>.</p>{% endif %}
 <form method="get" class="inline" data-range>
   <label>From <input type="date" name="from" value="{{ s.from }}" required></label>
   <label>To <input type="date" name="to" value="{{ s.to }}" required></label>
