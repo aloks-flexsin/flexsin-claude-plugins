@@ -21,7 +21,7 @@ def _tables(url):
 def test_schema_applies_twice_and_creates_all_tables(db_url):
     db.init_db(db_url)
     db.init_db(db_url)
-    assert len(db.TABLES) == 39
+    assert len(db.TABLES) == 40
     assert set(db.TABLES) <= _tables(db_url)
 
 
@@ -103,7 +103,7 @@ def test_schema_is_portable_sql():
     for sqlite_only in ('AUTOINCREMENT', 'PRAGMA', 'WITHOUT ROWID', 'INSERT OR ', 'STRICT'):
         assert sqlite_only not in upper
     statements = db.split_script(text)
-    assert len(statements) == 39
+    assert len(statements) == 40
     for statement in statements:
         assert statement.upper().startswith('CREATE TABLE IF NOT EXISTS ')
     created = [re.match(r'CREATE TABLE IF NOT EXISTS (\w+)', s, re.I).group(1) for s in statements]
@@ -216,7 +216,8 @@ def test_requirements_files():
     here = os.path.dirname(__file__)
     root = os.path.abspath(os.path.join(here, '..', '..'))
     with open(os.path.join(root, 'auto-runner', 'central', 'requirements.txt'), encoding='utf-8') as f:
-        reqs = f.read().split()
+        reqs = [line.split('==')[0].strip() for line in f.read().splitlines()
+                if line.strip() and not line.startswith('#')]
     assert 'flask' in reqs and 'psycopg[binary]' in reqs
     with open(os.path.join(root, 'requirements-dev.txt'), encoding='utf-8') as f:
         assert 'flask' in f.read().split()

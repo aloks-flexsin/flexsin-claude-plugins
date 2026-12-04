@@ -38,8 +38,11 @@ and an owner, manager or admin answers it there.
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
+| `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
+| `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
+| `brand.py`, `static/brand/` | The Flexsin logo: `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
-| `cli.py` | `python -m central init-db`, `python -m central create-admin --email X` and `python -m central supervisor-create X` |
+| `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
 
@@ -431,7 +434,7 @@ Three internal levels of control, plus a designation that is all most people see
   `task_share`). `POST .../share/revoke` (asks first, audited `task.share.revoke`) ends every live link of the task.
   `GET /share/<token>` needs no sign-in, shows only the Client view (`no-store`, `no-referrer`, `noindex`), answers 404
   for an unknown or revoked link or a project with client links off, and 429 beyond 30 requests a minute from one address
-  (`ingest.RateLimiter`, in memory).
+  (`ratelimit.allow`, shared across instances).
 - **Report** (`GET /projects/<slug>/report`, viewers; the Report button on the board): tasks done per ISO week over 12
   weeks, the median cycle time and the median of each phase, the median cost and runner time per size (S, M, L), the
   rework rate (done tasks with a changes round or a stopped run) and the blockers' median answer time (`created_at` to
@@ -956,6 +959,31 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   `oauth.authorize` (allow or deny), `oauth.token`, `oauth.refresh_reuse`.
 - **Tests:** `tests/central/test_oauth.py`. Unverified against claude.ai and Claude Desktop until someone connects one.
 
+### Running it in production (`ratelimit.py`, `db.py`, `requirements.txt`, `mcpsmoke.py`, `brand.py`)
+- **Rate limits hold across instances.** Every limit (MCP calls 120 a minute per token, OAuth registration and token
+  calls per address, event ingest 120 a minute per token, client links 30 a minute per address) is counted in the
+  `rate_hit` table, one row per scope, key and minute (`INSERT ... ON CONFLICT DO UPDATE ... RETURNING hits`, in a
+  savepoint, committed at once), so a burst spread over many Vercel instances is still refused with 429 and
+  `Retry-After` (the seconds left in the minute). Rows older than an hour are pruned now and then. Each instance's
+  in-memory limiter still runs first, so one instance refuses a flood without a database write. Until `init-db` adds
+  `rate_hit`, only the in-memory limit applies.
+- **Pooler-safe connections.** `db.connect` opens psycopg with `prepare_threshold=None` (no server-side prepared
+  statements), which the Supabase transaction pooler needs. Set `DATABASE_URL` to the pooler's string (port 6543,
+  "Transaction" mode) so many short-lived instances share a few Postgres connections.
+- **Pinned dependencies.** `requirements.txt` pins every package, direct and transitive, to an exact version; a test
+  fails if one is left unpinned. Upgrade on purpose: change the pins, run the tests, deploy.
+- **End-to-end check.** `CENTRAL_MCP_TOKEN=arm_... python -m central mcp-smoke --url https://<host>` checks a deployed
+  service as an MCP client would: `/healthz`, both OAuth metadata documents, the 401 with `resource_metadata`, then
+  with the token `initialize`, `tools/list`, `whoami` and `list_projects`; `--write` also adds a to-do "MCP smoke check
+  <time>" and marks it done. It prints PASS or FAIL per step and exits 1 on any failure. It needs no `DATABASE_URL`.
+  Connecting claude.ai, Claude Desktop and Claude Code by hand is still a person's check.
+- **Logo.** The Flexsin logo is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
+  `/apple-touch-icon.png` (cached a day), linked from every page, and listed in the MCP `initialize` answer as
+  `serverInfo.icons` with `serverInfo.title` "Flexsin central", so clients that show a connector icon can use it.
+  `python -m central brand --logo logo.png` remakes the PNG and ICO files from a square logo; replace `icon.svg` by
+  hand. A client may cache the old icon until the connector is removed and added again.
+- **Tests:** `tests/central/test_production.py`.
+
 ### Agent accounts (MCP pivot, phase 4; `accounts.py`, `admin.py`, `mcp_admin.py`)
 An agent is an account for a Claude that works on its own (a hosted session, a spare computer). It is a person-free
 account with a responsible owner:
@@ -1189,6 +1217,8 @@ None of these steps has been tried. Check each result before going on.
    python -m central create-admin --email you@example.com
    ```
    Sign in at `PUBLIC_URL/signin`.
+   For production, use the Supabase transaction pooler's connection string (port 6543) as `DATABASE_URL` on Vercel, and
+   after each deploy run `CENTRAL_MCP_TOKEN=arm_... python -m central mcp-smoke --url PUBLIC_URL`.
 4. **Project and token.** Create the project from its repository URL (leave slug and name empty to fill them in; set the
    repository URL on the page of any project made before it existed), add members, and create a token with the
    `pull` scope (and `ingest`, for when the runner sends events). Copy it; it is shown only once.

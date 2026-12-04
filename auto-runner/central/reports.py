@@ -19,7 +19,7 @@ import secrets
 
 from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
-from . import audit, auth, ingest, projects, sessions, summary, tasks, ui
+from . import audit, auth, ingest, projects, ratelimit, sessions, summary, tasks, ui
 from .access import project_access
 from .db import get_db
 
@@ -160,7 +160,8 @@ def share_limiter():
 @bp.get("/share/<token>")
 def shared(token):
     moment = auth.now()
-    allowed, wait = share_limiter().allow(request.remote_addr or "unknown", moment)
+    allowed, wait = ratelimit.allow(get_db(), "share", request.remote_addr or "unknown", SHARE_LIMIT, moment,
+                                   share_limiter())
     if not allowed:
         response = make_response("Too many requests; try again in a minute.", 429)
         response.headers["Retry-After"] = str(wait)

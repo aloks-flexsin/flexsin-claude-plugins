@@ -519,3 +519,11 @@ CREATE TABLE IF NOT EXISTS department_manager (
     created_at VARCHAR(32) NOT NULL,
     PRIMARY KEY (department_id, account_id)
 );
+
+-- Rate limits shared by every server instance (ratelimit.py): one row per key and minute, pruned after an hour.
+CREATE TABLE IF NOT EXISTS rate_hit (
+    scope_key VARCHAR(200) NOT NULL,
+    window_start VARCHAR(32) NOT NULL,
+    hits INTEGER NOT NULL,
+    PRIMARY KEY (scope_key, window_start)
+);

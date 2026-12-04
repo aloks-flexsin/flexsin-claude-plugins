@@ -27,7 +27,7 @@ import threading
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from . import auth, frictions, identities, notifications, sessions, tokens
+from . import auth, frictions, identities, notifications, ratelimit, sessions, tokens
 from .db import get_db
 
 bp = Blueprint("ingest", __name__)
@@ -313,7 +313,7 @@ def store(db, project, events, at):
 @tokens.bearer_token("ingest")
 def post_events():
     moment = auth.now()
-    allowed, wait = limiter().allow(g.token["id"], moment)
+    allowed, wait = ratelimit.allow(get_db(), "ingest", g.token["id"], RATE_LIMIT, moment, limiter())
     if not allowed:
         response = jsonify(error="too many requests: at most %d a minute for one token" % RATE_LIMIT)
         response.status_code = 429

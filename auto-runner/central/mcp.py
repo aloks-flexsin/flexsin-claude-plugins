@@ -31,7 +31,7 @@ import urllib.parse
 
 from flask import Blueprint, Response, current_app, g, jsonify, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, db as dbmod, ingest, org, projects, sessions, tasks, todos, ui
+from . import accounts, audit, auth, db as dbmod, ingest, org, projects, ratelimit, sessions, tasks, todos, ui
 from .db import get_db
 
 bp = Blueprint("mcp", __name__)
@@ -809,7 +809,7 @@ def handle(message, ctx):
             "protocolVersion": wanted if wanted in PROTOCOLS else PROTOCOLS[0],
             "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False},
                              "resources": {"listChanged": False}},
-            "serverInfo": {"name": "flexsin-central", "title": "auto-runner central", "version": SERVER_VERSION},
+            "serverInfo": _server_info(),
             "instructions": INSTRUCTIONS}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
@@ -872,6 +872,17 @@ def _json(payload, status=200):
     return response
 
 
+def _server_info():
+    """Name, version and the logo (brand.py) a client may show next to the connector."""
+    from . import brand
+    from .oauth import base_url
+    info = {"name": "flexsin-central", "title": "Flexsin central", "version": SERVER_VERSION}
+    icons = brand.server_icons(base_url())
+    if icons:
+        info["icons"] = icons
+    return info
+
+
 @bp.post("/mcp")
 def mcp_endpoint():
     moment, db = auth.now(), get_db()
@@ -884,7 +895,7 @@ def mcp_endpoint():
         from .oauth import challenge_header
         response.headers["WWW-Authenticate"] = challenge_header()
         return response
-    allowed, wait = _limiter().allow(row["id"], moment)
+    allowed, wait = ratelimit.allow(db, "mcp", row["id"], CALL_LIMIT, moment, _limiter())
     if not allowed:
         response = _json({"error": "too many calls; try again in %d seconds" % wait}, 429)
         response.headers["Retry-After"] = str(wait)
