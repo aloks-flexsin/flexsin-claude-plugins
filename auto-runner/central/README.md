@@ -22,6 +22,7 @@ and an owner, manager or admin answers it there.
 | `auth.py`, `sessions.py` | Sign-in and sign-out, lockout, server-side sessions, CSRF |
 | `admin.py` | Account administration and own password change |
 | `access.py`, `projects.py` | Projects, members, the access guard, token pages |
+| `org.py` | The organisation: departments, Delivery Managers, designations; roles kept internal (only admins see them) |
 | `tokens.py` | Per-project API tokens and the `bearer_token(scope)` guard |
 | `ingest.py` | `POST /api/v1/events` |
 | `blockers.py` | Blocker list, blocker page and the answer form |
@@ -96,7 +97,8 @@ may not stick over plain http. The API endpoints do not use the cookie.
     The service sends no email. Audited: `invite.create`, `invite.accept`, `account.password_reset`, `reset.accept`.
 - There is no self sign-up. Five failed sign-ins lock an account for 15 minutes.
 - Sessions expire after 12 hours, or 2 hours idle. A password change or reset signs the person out everywhere.
-- Global roles `admin` and `user`; project roles `owner`, `manager`, `developer`, `viewer`. Non-members get 404.
+- Global roles `admin`, `delivery_manager` and `user`; project roles `owner` (shown as **Project Manager**), `manager`,
+  `developer`, `viewer`. Non-members get 404. See "Departments, Delivery Managers and designations" below.
 - A third global role, `supervisor`, is for the supervisor account (it reviews and merges; see decision 0010). Create it with
   `python -m central supervisor-create <email>` (asks for the password twice, like `create-admin`). Add it to a project as a
   **manager** member. It is never an assignee and never creates tasks (`tasks._can_run` and `tasks.create` refuse it).
@@ -115,6 +117,40 @@ may not stick over plain http. The API endpoints do not use the cookie.
   The path may have more than two parts and percent-encoded bytes, as Azure DevOps uses
   (`ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`); a part that decodes to `..`, `.`, a slash, a
   backslash or a control character is refused.
+
+### Departments, Delivery Managers and designations (`org.py`)
+Three internal levels of control, plus a designation that is all most people see:
+
+| Who | Is | May |
+|---|---|---|
+| **Admin** | site role `admin` | everything; creates accounts (any role), departments and designations, makes Delivery Managers and gives designations (Admin › Organisation and Accounts) |
+| **Delivery Manager** | site role `delivery_manager`, tied to one or more departments | sees every project of their departments and nothing else (404, as for an outsider); acts there as the project's Project Manager; creates projects in their departments; adds and removes their members; moves a project between their departments |
+| **Project Manager** | project role `owner` (renamed on every page) | everything inside the project: tasks, plans, blockers, settings, and its members |
+
+- **Departments** group projects (`project.department_id`). A project in no department is seen by admins and its members
+  only. One company can have several Delivery Managers, one per department (Microsoft, Odoo, Open source, ...); a
+  department can have more than one. Admins create and rename departments and tick their Delivery Managers on
+  Admin › Organisation (`POST /admin/org/departments`, `/admin/org/departments/<id>/managers`); only accounts with the
+  Delivery Manager role can be ticked. A project's department is chosen when it is created (required for a Delivery
+  Manager; optional for an admin) and changed on Settings › Repository (`POST /projects/<slug>/department`).
+- **Designations** (Intern, SDE, Senior SDE, ...) are a list admins keep on Admin › Organisation
+  (`POST /admin/org/designations`); each person gets one on Admin › Accounts (`POST /admin/accounts/<id>/designation`).
+- **Roles stay internal.** People see each other's designation, never a role: on Members, the project head ("You are
+  ..." is replaced by their designation), the project list, the task page's assignee list and Account. Roles are shown
+  to admins everywhere, and on a project's Members page to the people who manage its members (its Project Managers and
+  Delivery Managers), who pick a role when they add someone. Over MCP, `whoami` gives `site_role` only to admins (and the
+  supervisor and agent accounts), with `designation` and `can_create_projects` for everyone; `list_projects` gives
+  `can_add_tasks`, `can_approve_plans` and `can_manage_members` instead of a role (admins also get `role`);
+  `list_members` gives designations, and roles only with `can_manage_members`. The REST API (`/api/v1/whoami`) still
+  answers the role: the plugin's Supervisor reads it to know a supervisor token.
+- **MCP tools:** `create_project` (admins; Delivery Managers with `department`), `set_project_department` (admins, and
+  the project's Delivery Managers within theirs), and for admins `list_org`, `save_department`,
+  `set_department_managers`, `save_designation`, `set_account_designation`.
+- **Audited:** `department.save`, `department.managers`, `designation.save`, `account.designation`, `project.department`,
+  and `project.create` with its `department_id`.
+- **Database:** tables `department`, `designation`, `department_manager`; columns `project.department_id`,
+  `account.designation_id`. Run `python -m central init-db`; until then the pages work and the organisation reads empty.
+- **Tests:** `tests/central/test_org.py`.
 
 ## Tasks (decision record 0007, step 4; `tasks.py`)
 

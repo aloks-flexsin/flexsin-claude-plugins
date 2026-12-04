@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_tabs.html" import admin_tabs %}
+{% block title %}Organisation{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="lead">Departments group projects; their Delivery Managers see those projects, create new ones in them and manage
+  their members. Designations are what people see of each other: roles stay with admins.</p>
+{{ admin_tabs('org') }}
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+<section class="card">
+  <h2>Departments</h2>
+  <p class="muted">Make someone a Delivery Manager on <a href="{{ url_for('admin.accounts_page') }}">Accounts</a> (role
+    Delivery Manager), then tick them under their department. A project's department is set when it is created, or on its
+    Settings › Repository page.</p>
+  {% for d in departments %}
+  <div class="list-row org-row">
+    <form method="post" action="{{ url_for('admin.department_save') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="department_id" value="{{ d.id }}">
+      <label class="sr-only" for="dep-{{ d.id }}">Name</label>
+      <input id="dep-{{ d.id }}" type="text" name="name" value="{{ d.name }}" maxlength="80" required>
+      <button type="submit" class="btn">Rename</button>
+    </form>
+    <span class="muted">{{ project_counts.get(d.id, 0) }} project{{ "s" if project_counts.get(d.id, 0) != 1 }}</span>
+    <form method="post" action="{{ url_for('admin.department_managers', department_id=d.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <fieldset class="inline"><legend class="small">Delivery Managers</legend>
+        {% set mine = d.managers | map(attribute="account_id") | list %}
+        {% for m in managers %}
+        <label class="check"><input type="checkbox" name="account_id" value="{{ m.id }}"{% if m.id in mine %} checked{% endif %}> {{ m.email | display_name(m.name) }}</label>
+        {% else %}<span class="muted small">No Delivery Manager accounts yet.</span>{% endfor %}
+      </fieldset>
+      {% if managers %}<button type="submit" class="btn">Save managers</button>{% endif %}
+    </form>
+  </div>
+  {% else %}
+  <p class="muted">No departments yet.</p>
+  {% endfor %}
+  <form method="post" action="{{ url_for('admin.department_save') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="dep-new">New department</label>
+    <input id="dep-new" type="text" name="name" maxlength="80" required placeholder="for example Microsoft">
+    <button type="submit" class="btn primary">Add department</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Designations</h2>
+  <p class="muted">Give each person one on <a href="{{ url_for('admin.accounts_page') }}">Accounts</a> (the ⋯ menu).</p>
+  {% for d in designations %}
+  <div class="list-row">
+    <form method="post" action="{{ url_for('admin.designation_save') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="designation_id" value="{{ d.id }}">
+      <label class="sr-only" for="des-{{ d.id }}">Name</label>
+      <input id="des-{{ d.id }}" type="text" name="name" value="{{ d.name }}" maxlength="80" required>
+      <button type="submit" class="btn">Rename</button>
+    </form>
+    <span class="muted">{{ used.get(d.name, 0) }} {{ "person" if used.get(d.name, 0) == 1 else "people" }}</span>
+  </div>
+  {% else %}
+  <p class="muted">No designations yet.</p>
+  {% endfor %}
+  <form method="post" action="{{ url_for('admin.designation_save') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="des-new">New designation</label>
+    <input id="des-new" type="text" name="name" maxlength="80" required placeholder="for example SDE">
+    <button type="submit" class="btn primary">Add designation</button>
+  </form>
+</section>
+{% endblock %}

@@ -7,6 +7,10 @@ tool does not exist, so the tools never drift behind the pages.
 # page endpoint -> the tool that does the same thing
 TOOL_FOR = {
     "admin.account_add": "create_account",
+    "admin.account_designation": "set_account_designation",
+    "admin.department_managers": "set_department_managers",
+    "admin.department_save": "save_department",
+    "admin.designation_save": "save_designation",
     "admin.agent_add": "create_agent",
     "admin.account_disabled": "set_account_disabled",
     "admin.account_name": "set_account_name",
@@ -20,6 +24,7 @@ TOOL_FOR = {
     "notifications.notification_open": "mark_notifications_read",
     "notifications.notifications_read_all": "mark_notifications_read",
     "projects.autonomy_set": "set_project_autonomy",
+    "projects.department_set": "set_project_department",
     "projects.member_add": "add_member",
     "projects.member_cancel_invite": "cancel_invite",
     "projects.member_reinvite": "reinvite_member",

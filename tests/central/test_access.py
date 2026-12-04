@@ -176,7 +176,7 @@ def test_only_admins_create_projects(world, conn):
     gamma = projects.get_by_slug(conn, 'gamma')
     [row] = audit.rows(conn, 'project.create')
     assert row['account_id'] == world['accounts']['admin']['id'] and row['project_id'] == gamma['id']
-    assert row['detail'] == {'slug': 'gamma', 'name': 'Gamma', 'repo_url': REPO}
+    assert row['detail'] == {'slug': 'gamma', 'name': 'Gamma', 'repo_url': REPO, 'department_id': None}
     assert gamma['repo_url'] == REPO
 
 

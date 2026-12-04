@@ -70,4 +70,19 @@
   </form>
   {% endif %}
 </section>
+<section class="card">
+  <h2>Department</h2>
+  <p>{% if department %}In <strong>{{ department.name }}</strong>.{% else %}In no department.{% endif %}
+    Its Delivery Managers see the project and manage it like its Project Manager.</p>
+  {% if departments %}
+  <form method="post" action="{{ url_for('projects.department_set', slug=project.slug) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Move to <select name="department_id">
+      {% if g.account.role == "admin" %}<option value="">No department</option>{% endif %}
+      {% for d in departments %}<option value="{{ d.id }}"{% if department and d.id == department.id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select></label>
+    <button type="submit" class="btn">Move</button>
+  </form>
+  {% endif %}
+</section>
 {% endblock %}

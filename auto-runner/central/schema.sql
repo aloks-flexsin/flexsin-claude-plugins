@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS account (
     locked_until VARCHAR(32),
     created_at VARCHAR(32) NOT NULL,
     name VARCHAR(100),
-    owner_id VARCHAR(64)          -- an agent account's responsible person (MCP pivot, phase 4); NULL for people
+    owner_id VARCHAR(64),         -- an agent account's responsible person (MCP pivot, phase 4); NULL for people
+    designation_id VARCHAR(64)    -- the person's designation (org.py); NULL: none
 );
 
 CREATE TABLE IF NOT EXISTS session (
@@ -36,7 +37,8 @@ CREATE TABLE IF NOT EXISTS project (
     autonomy VARCHAR(8) NOT NULL DEFAULT 'auto',  -- 'auto' (the supervisor decides) or 'manual' (a person decides)
     client_shows_cost INTEGER NOT NULL DEFAULT 0,  -- 1: a task's Client view shows its time and cost (task #35)
     client_links INTEGER NOT NULL DEFAULT 0,       -- 1: managers may share a done task's Client view by link (task #35)
-    client_shows_tokens INTEGER NOT NULL DEFAULT 0 -- 1: the client timesheet lists each task's tokens (timesheet.py)
+    client_shows_tokens INTEGER NOT NULL DEFAULT 0, -- 1: the client timesheet lists each task's tokens (timesheet.py)
+    department_id VARCHAR(64)                       -- its department (org.py); NULL: none
 );
 
 CREATE TABLE IF NOT EXISTS member (
@@ -495,4 +497,25 @@ CREATE TABLE IF NOT EXISTS person_time (
     done_at VARCHAR(32),
     action VARCHAR(64),
     seconds INTEGER
+);
+
+-- The organisation (org.py): departments group projects; a Delivery Manager manages one or more departments; a
+-- designation (Intern, SDE, ...) is what people see of each other instead of roles.
+CREATE TABLE IF NOT EXISTS department (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    created_at VARCHAR(32) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS designation (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    created_at VARCHAR(32) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS department_manager (
+    department_id VARCHAR(64) NOT NULL REFERENCES department (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    created_at VARCHAR(32) NOT NULL,
+    PRIMARY KEY (department_id, account_id)
 );

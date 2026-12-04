@@ -5,14 +5,19 @@ change also writes the page's own audit row, marked `via: mcp`.
 
 Read (any member): `list_members`. Project owners and admins: `add_member`, `reinvite_member`, `cancel_invite`,
 `set_member_role`, `remove_member`, `set_project_repo`, `set_project_autonomy`, `set_share_frictions`,
-`set_client_options`. Site admins: `create_project`, `list_accounts`, `watcher_retirement`, `create_account`,
+`set_client_options`; admins and the project's Delivery Managers: `set_project_department`. Site admins and Delivery
+Managers (in their departments): `create_project`. Site admins: `list_accounts`, `watcher_retirement`, `create_account`,
 `set_account_role`, `set_account_disabled`, `set_account_name`, `account_link`, `revoke_account_tokens`, `list_frictions`,
-`mute_friction`, `unmute_friction`. Everyone: `set_my_name`.
+`mute_friction`, `unmute_friction`, and the organisation (org.py): `list_org`, `save_department`,
+`set_department_managers`, `save_designation`, `set_account_designation`. Everyone: `set_my_name`.
+
+Roles stay internal (org.py): `list_members` shows roles only to the people who manage the project's members, and
+everyone's designation.
 
 An invite or reset link (a person's way to set a password) comes back once, exactly as the page shows it. Passwords,
 project machine tokens, client links and uploads stay on the web.
 """
-from . import accounts, audit, frictions, invites, mcp, personal, projects, retirement, sessions
+from . import accounts, audit, frictions, invites, mcp, org, personal, projects, retirement, sessions
 from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 from .mcp_work import _need_role
 
@@ -49,7 +54,7 @@ def _member(ctx, project, email):
 def _wrap(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
-    except (projects.ProjectError, accounts.AccountError, frictions.FrictionError) as exc:
+    except (projects.ProjectError, accounts.AccountError, frictions.FrictionError, org.OrgError) as exc:
         raise ToolError(str(exc))
 
 
@@ -59,13 +64,21 @@ def _link(raw, kind):
 
 # ---------- project members and settings ----------
 
-@tool("list_members", "A project's members with their roles, and whether an invite is still waiting.",
+@tool("list_members", "A project's members with their designations, and whether an invite is still waiting. Their "
+      "roles too, for the people who manage the project's members.",
       {"project": {"type": "string"}}, ["project"])
 def t_list_members(ctx, args):
     project, role = _visible_project(ctx, args["project"])
-    return {"project": project["slug"], "your_role": role, "members": [
-        _compact({"email": m["email"], "name": m.get("name"), "role": m["role"], "invite_pending": bool(m["pending"]),
-                  "disabled": bool(m.get("disabled"))}) for m in projects.members(ctx.db, project["id"])]}
+    manages = projects.allows(role, "owner")
+    titles = org.names_by_account(ctx.db)
+    out = {"project": project["slug"], "can_manage_members": manages, "members": [
+        _compact({"email": m["email"], "name": m.get("name"), "designation": titles.get(m["account_id"]),
+                  "role": projects.ROLE_LABELS.get(m["role"], m["role"]) if manages else None,
+                  "invite_pending": bool(m["pending"]), "disabled": bool(m.get("disabled"))})
+        for m in projects.members(ctx.db, project["id"])]}
+    if manages:
+        out["roles"] = {r: projects.ROLE_LABELS[r] for r in projects.MEMBER_ROLES}
+    return out
 
 
 @tool("add_member", "Add a person to a project by email with a role (viewer, developer, manager or owner). An email with "
@@ -221,13 +234,30 @@ def t_set_client_options(ctx, args):
 
 # ---------- site admin ----------
 
-@tool("create_project", "Create a project (site admins): a slug, a name and optionally its repository address.",
-      {"slug": {"type": "string"}, "name": {"type": "string"}, "repo_url": {"type": "string"}}, ["slug", "name"],
-      level="write")
+def _department(ctx, name):
+    if not (name or "").strip():
+        return None
+    found = org.department_by_name(ctx.db, name)
+    if found is None:
+        raise ToolError("no department %r (see list_org, or ask an admin)" % name)
+    return found
+
+
+@tool("create_project", "Create a project (site admins, and Delivery Managers in one of their departments): a slug, a "
+      "name, its repository address and its department.",
+      {"slug": {"type": "string"}, "name": {"type": "string"}, "repo_url": {"type": "string"},
+       "department": {"type": "string", "description": "the department's name; required for a Delivery Manager"}},
+      ["slug", "name"], level="write")
 def t_create_project(ctx, args):
-    _need_admin(ctx)
-    project = _wrap(projects.create, ctx.db, args["slug"], args["name"], _at(ctx), args.get("repo_url", ""))
-    _rec(ctx, project, "project.create", slug=project["slug"], name=project["name"], repo_url=project["repo_url"])
+    if not projects.creates_projects(ctx.db, ctx.account):
+        raise ToolError("only site admins and Delivery Managers create projects")
+    dept = _department(ctx, args.get("department"))
+    if not projects.can_create(ctx.db, ctx.account, dept["id"] if dept else None):
+        raise ToolError("choose one of your departments")
+    project = _wrap(projects.create, ctx.db, args["slug"], args["name"], _at(ctx), args.get("repo_url", ""),
+                    dept["id"] if dept else None)
+    _rec(ctx, project, "project.create", slug=project["slug"], name=project["name"], repo_url=project["repo_url"],
+         department_id=dept["id"] if dept else None)
     _audit(ctx, "create_project", project=project)
     return {"slug": project["slug"], "name": project["name"], "repo_url": project["repo_url"]}
 
@@ -421,3 +451,97 @@ def _pre_account(ctx, args):
 
 
 PRECHECKS.update(remove_member=_pre_remove, set_account_disabled=_pre_account, revoke_account_tokens=_pre_account)
+
+
+# ---------- the organisation (org.py) ----------
+
+@tool("list_org", "The organisation (site admins): departments with their Delivery Managers and project counts, and the "
+      "designations with how many people have each.", {})
+def t_list_org(ctx, args):
+    _need_admin(ctx)
+    counts = {r["department_id"]: r["n"] for r in org._guarded(ctx.db, lambda: ctx.db.query(
+        "SELECT department_id, COUNT(*) AS n FROM project WHERE department_id IS NOT NULL GROUP BY department_id"), [])}
+    used = {}
+    for name in org.names_by_account(ctx.db).values():
+        used[name] = used.get(name, 0) + 1
+    return {"departments": [{"name": d["name"], "projects": counts.get(d["id"], 0),
+                             "delivery_managers": [m["email"] for m in d["managers"]]} for d in org.departments(ctx.db)],
+            "designations": [{"name": d["name"], "people": used.get(d["name"], 0)} for d in org.designations(ctx.db)]}
+
+
+@tool("save_department", "Create a department, or rename one (site admins).",
+      {"name": {"type": "string"}, "rename_from": {"type": "string", "description": "the current name, to rename"}},
+      ["name"], level="write")
+def t_save_department(ctx, args):
+    _need_admin(ctx)
+    current = _department(ctx, args.get("rename_from")) if args.get("rename_from") else None
+    row = _wrap(org.save_department, ctx.db, args["name"], _at(ctx), current["id"] if current else None)
+    _rec(ctx, None, "department.save", id=row["id"], name=row["name"])
+    _audit(ctx, "save_department", department=row["name"])
+    return {"department": row["name"], "renamed_from": current["name"] if current else None}
+
+
+@tool("set_department_managers", "Set exactly who the Delivery Managers of a department are (site admins). Each must "
+      "have the Delivery Manager role (set_account_role).",
+      {"department": {"type": "string"}, "emails": {"type": "array", "items": {"type": "string"}}},
+      ["department", "emails"], level="write")
+def t_set_department_managers(ctx, args):
+    _need_admin(ctx)
+    dept = _department(ctx, args["department"])
+    ids = [_account(ctx, e)["id"] for e in args["emails"]]
+    added, removed = _wrap(org.set_managers, ctx.db, dept["id"], ids, _at(ctx))
+    _rec(ctx, None, "department.managers", department_id=dept["id"], added=added, removed=removed)
+    _audit(ctx, "set_department_managers", department=dept["name"])
+    return {"department": dept["name"], "delivery_managers": sorted(e.strip().lower() for e in args["emails"])}
+
+
+@tool("save_designation", "Create a designation (Intern, SDE, ...), or rename one (site admins).",
+      {"name": {"type": "string"}, "rename_from": {"type": "string", "description": "the current name, to rename"}},
+      ["name"], level="write")
+def t_save_designation(ctx, args):
+    _need_admin(ctx)
+    current = org.designation_by_name(ctx.db, args.get("rename_from")) if args.get("rename_from") else None
+    if args.get("rename_from") and current is None:
+        raise ToolError("no designation %r" % args["rename_from"])
+    row = _wrap(org.save_designation, ctx.db, args["name"], _at(ctx), current["id"] if current else None)
+    _rec(ctx, None, "designation.save", id=row["id"], name=row["name"])
+    _audit(ctx, "save_designation", designation=row["name"])
+    return {"designation": row["name"], "renamed_from": current["name"] if current else None}
+
+
+@tool("set_account_designation", "Give a person their designation, or none (site admins).",
+      {"email": {"type": "string"}, "designation": {"type": ["string", "null"], "description": "a name from list_org; "
+                                                                                                "null or empty for none"}},
+      ["email"], level="write")
+def t_set_account_designation(ctx, args):
+    _need_admin(ctx)
+    target = _account(ctx, args["email"])
+    wanted = None
+    if (args.get("designation") or "").strip():
+        wanted = org.designation_by_name(ctx.db, args["designation"])
+        if wanted is None:
+            raise ToolError("no designation %r (see list_org)" % args["designation"])
+    before = _wrap(org.set_designation, ctx.db, target["id"], wanted["id"] if wanted else None)
+    _rec(ctx, None, "account.designation", target_id=target["id"], email=target["email"], to=wanted["name"] if wanted else None,
+         **{"from": before})
+    _audit(ctx, "set_account_designation", email=target["email"])
+    return {"email": target["email"], "designation": wanted["name"] if wanted else None}
+
+
+@tool("set_project_department", "Move a project into a department (site admins: any, or none; its Delivery Managers: one "
+      "of theirs).", {"project": {"type": "string"}, "department": {"type": ["string", "null"]}},
+      ["project"], level="write")
+def t_set_project_department(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    is_admin = ctx.account["role"] == projects.ADMIN
+    if not (is_admin or org.in_managed_department(ctx.db, project, ctx.account)):
+        raise ToolError("only site admins and the project's Delivery Managers move it between departments")
+    dept = _department(ctx, args.get("department"))
+    if dept is None and not is_admin:
+        raise ToolError("choose one of your departments")
+    if dept is not None and not is_admin and dept["id"] not in org.managed_departments(ctx.db, ctx.account):
+        raise ToolError("choose one of your departments")
+    before = _wrap(org.set_project_department, ctx.db, project["id"], dept["id"] if dept else None)
+    _rec(ctx, project, "project.department", to=dept["id"] if dept else None, **{"from": before})
+    _audit(ctx, "set_project_department", project=project)
+    return {"project": project["slug"], "department": dept["name"] if dept else None}

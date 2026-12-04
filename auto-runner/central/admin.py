@@ -1,5 +1,9 @@
 """Account administration (admins only) and changing your own password (everyone signed in).
 
+- `/admin/org` (Organisation): departments with their Delivery Managers, and the designations people see instead of
+  roles (org.py). Each account on `/admin/accounts` gets its designation there too. Audited `department.save`,
+  `department.managers`, `designation.save`, `account.designation`.
+
 - Admin pages answer 404 to anyone who is not a signed-in, enabled admin, so they do not reveal themselves.
 - A password change or reset ends every session of that account (the person signs in again).
 - The last enabled admin cannot be disabled or demoted (enforced in accounts.py).
@@ -7,7 +11,7 @@
 """
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
-from . import (accounts, audit, auth, identities, invites, notifications, passwords, personal, push, retirement,
+from . import (accounts, audit, auth, identities, invites, notifications, org, passwords, personal, push, retirement,
                sessions, ui)
 from .db import get_db
 
@@ -36,12 +40,15 @@ def _list_page(error=None, status=200, form_email="", link=None):
     db = get_db()
     seen, counts = accounts.last_active(db), accounts.project_counts(db)
     q = (request.args.get("q") or "").strip().lower()[:accounts.MAX_EMAIL]
-    rows = [dict(a, pending=not invites.has_password(a), last_active=seen.get(a["id"]), projects=counts.get(a["id"], 0))
+    titles = org.names_by_account(db)
+    rows = [dict(a, pending=not invites.has_password(a), last_active=seen.get(a["id"]), projects=counts.get(a["id"], 0),
+                 designation=titles.get(a["id"]))
             for a in accounts.list_all(db)]
     total = len(rows)
     if q:
         rows = [a for a in rows if q in a["email"].lower() or q in (a["name"] or "").lower()]
-    page = render_template("admin_accounts.html", accounts=rows, total=total, q=q, roles=accounts.ROLES, invite_roles=accounts.INVITE_ROLES, error=error,
+    page = render_template("admin_accounts.html", accounts=rows, total=total, q=q, roles=accounts.ROLES, invite_roles=accounts.INVITE_ROLES,
+                           designations=org.designations(db), error=error,
                            form_email=form_email, link=link, lifetime_hours=int(invites.LIFETIME.total_seconds() // 3600))
     return page, status
 
@@ -113,6 +120,93 @@ def account_role(account_id):
                  detail={"target_id": target["id"], "email": target["email"], "from": target["role"], "to": role})
     db.commit()
     return redirect(url_for("admin.accounts_page"))
+
+
+@bp.post("/admin/accounts/<account_id>/designation")
+def account_designation(account_id):
+    _require_admin()
+    db = get_db()
+    target = _target(db, account_id)
+    wanted = request.form.get("designation_id") or None
+    try:
+        before = org.set_designation(db, target["id"], wanted)
+    except org.OrgError as exc:
+        return _refused(db, "account.designation", target, str(exc))
+    after = org.designation_of(db, target["id"])
+    audit.record(db, "account.designation", _at(), account_id=g.account["id"],
+                 detail={"target_id": target["id"], "email": target["email"], "from": before, "to": after})
+    db.commit()
+    return redirect(url_for("admin.accounts_page"))
+
+
+# ---------- organisation: departments, Delivery Managers, designations ----------
+
+def _org_page(error=None, status=200):
+    db = get_db()
+    managers = [a for a in accounts.list_all(db) if a["role"] == accounts.DELIVERY_MANAGER and not a["disabled"]]
+    counts = {r["department_id"]: r["n"] for r in org._guarded(db, lambda: db.query(
+        "SELECT department_id, COUNT(*) AS n FROM project WHERE department_id IS NOT NULL GROUP BY department_id"), [])}
+    titles = org.names_by_account(db)
+    used = {}
+    for name in titles.values():
+        used[name] = used.get(name, 0) + 1
+    return render_template("admin_org.html", departments=org.departments(db), designations=org.designations(db),
+                           managers=managers, project_counts=counts, used=used, error=error), status
+
+
+@bp.get("/admin/org")
+def org_page():
+    _require_admin()
+    return _org_page()
+
+
+def _org_refused(db, action, reason):
+    audit.record(db, action + ".refused", _at(), account_id=g.account["id"], detail={"reason": reason})
+    db.commit()
+    return _org_page(error=reason, status=400)
+
+
+@bp.post("/admin/org/departments")
+def department_save():
+    """Create a department, or rename one (`department_id`)."""
+    _require_admin()
+    db = get_db()
+    try:
+        row = org.save_department(db, request.form.get("name", ""), _at(), request.form.get("department_id") or None)
+    except org.OrgError as exc:
+        return _org_refused(db, "department.save", str(exc))
+    audit.record(db, "department.save", _at(), account_id=g.account["id"], detail={"id": row["id"], "name": row["name"]})
+    db.commit()
+    return redirect(url_for("admin.org_page"))
+
+
+@bp.post("/admin/org/departments/<department_id>/managers")
+def department_managers(department_id):
+    """Set exactly the ticked Delivery Managers of a department."""
+    _require_admin()
+    db = get_db()
+    try:
+        added, removed = org.set_managers(db, department_id, request.form.getlist("account_id"), _at())
+    except org.OrgError as exc:
+        return _org_refused(db, "department.managers", str(exc))
+    audit.record(db, "department.managers", _at(), account_id=g.account["id"],
+                 detail={"department_id": department_id, "added": added, "removed": removed})
+    db.commit()
+    return redirect(url_for("admin.org_page"))
+
+
+@bp.post("/admin/org/designations")
+def designation_save():
+    """Create a designation, or rename one (`designation_id`)."""
+    _require_admin()
+    db = get_db()
+    try:
+        row = org.save_designation(db, request.form.get("name", ""), _at(), request.form.get("designation_id") or None)
+    except org.OrgError as exc:
+        return _org_refused(db, "designation.save", str(exc))
+    audit.record(db, "designation.save", _at(), account_id=g.account["id"], detail={"id": row["id"], "name": row["name"]})
+    db.commit()
+    return redirect(url_for("admin.org_page"))
 
 
 @bp.post("/admin/accounts/<account_id>/password")
@@ -246,7 +340,8 @@ def retirement_page():
 def _account_page(error=None, status=200, name_error=None, saved=None):
     return render_template("account.html", error=error, name_error=name_error, saved=saved,
                            push=push.account_state(get_db(), g.account),
-                           identities=identities.of_account(get_db(), g.account["id"])), status
+                           identities=identities.of_account(get_db(), g.account["id"]),
+                           designation=org.designation_of(get_db(), g.account["id"])), status
 
 
 @bp.get("/account")

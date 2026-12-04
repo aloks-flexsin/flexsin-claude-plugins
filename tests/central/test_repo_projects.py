@@ -94,7 +94,7 @@ def test_init_db_fills_the_keys_and_makes_them_unique(db_url):
     _old(db_url, [('a', FORMS[0]), ('b', 'https://github.com/example/b.git'), ('c', None)])
     assert db.init_db(db_url) == ['project.repo_key', 'project.share_frictions', 'project.autonomy',
                                   'project.client_shows_cost', 'project.client_links',
-                                  'project.client_shows_tokens']
+                                  'project.client_shows_tokens', 'project.department_id']
     c = db.connect(db_url)
     try:
         assert {r['slug']: r['repo_key'] for r in c.query('SELECT slug, repo_key FROM project')} == {

@@ -36,7 +36,7 @@ import secrets
 
 from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, frictions, identities, notifications, projects, sessions, tokens, ui
+from . import accounts, audit, auth, frictions, identities, notifications, org, projects, sessions, tokens, ui
 from .access import project_access
 from .db import get_db
 
@@ -1171,7 +1171,9 @@ def api_decide(number):
 
 def _runners(db, project):
     """Members who can run runners (developer and above), for the admin's assignee choice."""
-    return [m for m in projects.members(db, project["id"]) if projects.allows(m["role"], "developer") and not m["disabled"]]
+    titles = org.names_by_account(db)
+    return [dict(m, designation=titles.get(m["account_id"])) for m in projects.members(db, project["id"])
+            if projects.allows(m["role"], "developer") and not m["disabled"]]
 
 
 STATES = (("approval", "Needs approval", ("plan_review",)),

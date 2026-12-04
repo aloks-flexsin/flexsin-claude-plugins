@@ -31,7 +31,7 @@ def test_members_show_last_active_and_a_self_saving_role(world, clock):
 def test_an_invite_shows_its_link_in_a_copy_field_and_waits_under_pending(world, clock):
     resp = invite(world)
     page = resp.get_data(as_text=True)
-    assert 'data-copy="invite-link"' in page and 'as developer' in page and LINK.search(page)
+    assert 'data-copy="invite-link"' in page and 'as Developer' in page and LINK.search(page)
     members = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
     assert 'Pending invites' in members and 'link expires <time' in members and '>in 3 days<' in members
     assert 'Cancel invite' in members

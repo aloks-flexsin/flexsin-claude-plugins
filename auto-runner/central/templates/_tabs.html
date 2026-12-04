@@ -9,6 +9,7 @@
 {% macro admin_tabs(active) -%}
 <nav class="subnav" aria-label="Admin section">
   <a href="{{ url_for('admin.accounts_page') }}"{% if active == "accounts" %} aria-current="page"{% endif %}>Accounts</a>
+  <a href="{{ url_for('admin.org_page') }}"{% if active == "org" %} aria-current="page"{% endif %}>Organisation</a>
   <a href="{{ url_for('admin.notifications_log') }}"{% if active == "log" %} aria-current="page"{% endif %}>Notification log</a>
   <a href="{{ url_for('frictions.frictions_page') }}"{% if active == "frictions" %} aria-current="page"{% endif %}>Runner frictions</a>
   <a href="{{ url_for('admin.agents_page') }}"{% if active == "agents" %} aria-current="page"{% endif %}>Agents</a>

@@ -3,7 +3,7 @@
 {% block title %}Account{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="lead">{{ g.account.email }}{% if g.account.role == "admin" %} · site admin{% endif %}</p>
+<p class="lead">{{ g.account.email }}{% if g.account.role == "admin" %} · site admin{% endif %}{% if designation %} · {{ designation }}{% endif %}</p>
 {{ settings_tabs('account') }}
 <div class="two-col settings-cols">
 <div class="col">
