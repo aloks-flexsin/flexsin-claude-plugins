@@ -108,6 +108,8 @@ def create_app(config=None):
     app.register_blueprint(mcp.bp)
     app.register_blueprint(oauth.bp)
     app.register_blueprint(timesheet.bp)
+    from . import brand
+    app.register_blueprint(brand.bp)
 
     _schema_guard(app)
 

@@ -14,7 +14,7 @@ TABLES = (
     "project_task", "claude_identity", "runner", "notification", "push_subscription",
     "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share", "todo", "todo_check",
     "todo_file", "todo_link", "mcp_token", "mcp_confirm", "oauth_client", "oauth_code", "oauth_refresh",
-    "person_time", "department", "designation", "department_manager",
+    "person_time", "department", "designation", "department_manager", "rate_hit",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -172,7 +172,9 @@ def connect(url):
         return Database(conn, kind)
     import psycopg  # only needed for Postgres deployments
     from psycopg.rows import dict_row
-    return Database(psycopg.connect(target, row_factory=dict_row), kind)
+    # prepare_threshold=None: no server-side prepared statements, which Supabase's transaction pooler (port 6543)
+    # cannot keep between transactions; with the pooler each request borrows a connection instead of opening one.
+    return Database(psycopg.connect(target, row_factory=dict_row, prepare_threshold=None), kind)
 
 
 def add_missing_columns(db):

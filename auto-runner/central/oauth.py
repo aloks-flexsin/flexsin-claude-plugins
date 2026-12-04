@@ -30,7 +30,7 @@ import urllib.parse
 from flask import (Blueprint, abort, current_app, g, jsonify, make_response, redirect, render_template, request,
                    url_for)
 
-from . import accounts, audit, auth, ingest, mcp, sessions
+from . import accounts, audit, auth, ingest, mcp, ratelimit, sessions
 from .db import get_db
 
 bp = Blueprint("oauth", __name__)
@@ -349,7 +349,8 @@ def register_post():
     if request.method == "OPTIONS":
         return _json({})
     moment = auth.now()
-    allowed, wait = _limiter("register", REGISTER_LIMIT).allow(request.remote_addr or "?", moment)
+    allowed, wait = ratelimit.allow(get_db(), "oauth-register", request.remote_addr or "?", REGISTER_LIMIT, moment,
+                                    _limiter("register", REGISTER_LIMIT))
     if not allowed:
         response = _json({"error": "slow_down", "error_description": "too many registrations; wait a minute"}, 429)
         response.headers["Retry-After"] = str(wait)
@@ -365,7 +366,8 @@ def token_post():
     if request.method == "OPTIONS":
         return _json({})
     moment = auth.now()
-    allowed, wait = _limiter("token", TOKEN_LIMIT).allow(request.remote_addr or "?", moment)
+    allowed, wait = ratelimit.allow(get_db(), "oauth-token", request.remote_addr or "?", TOKEN_LIMIT, moment,
+                                    _limiter("token", TOKEN_LIMIT))
     if not allowed:
         response = _json({"error": "slow_down", "error_description": "too many requests; wait a minute"}, 429)
         response.headers["Retry-After"] = str(wait)

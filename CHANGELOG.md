@@ -3,6 +3,10 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: rate limits now hold across every server instance (counted in the new `rate_hit` table), database connections work through the Supabase transaction pooler (`prepare_threshold=None`), and every dependency is pinned to an exact version. Run `python -m central init-db` for `rate_hit`, and point `DATABASE_URL` at the pooler (port 6543).
+### Added
+- Central: the Flexsin logo as the site icon and as the MCP connector's icon (`serverInfo.icons`), with `python -m central brand --logo` to remake it, and `python -m central mcp-smoke --url` to check a deployed `/mcp` end to end with a real token.
 
 ## [0.38.0] - 2026-12-04
 ### Added

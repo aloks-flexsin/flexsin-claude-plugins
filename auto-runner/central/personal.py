@@ -194,7 +194,9 @@ def _json():
 @bp.post("/api/v1/device/start")
 def api_start():
     moment = auth.now()
-    allowed, wait = _start_limiter().allow(request.remote_addr or "?", moment)
+    from . import ratelimit
+    allowed, wait = ratelimit.allow(get_db(), "device-start", request.remote_addr or "?", START_LIMIT, moment,
+                                   _start_limiter())
     if not allowed:
         response = jsonify(error="too many sign-in requests; try again in a minute")
         response.status_code, response.headers["Retry-After"] = 429, str(wait)

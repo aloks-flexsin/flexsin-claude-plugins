@@ -19,6 +19,11 @@ def build_parser():
     supervisor = sub.add_parser("supervisor-create", help="create a supervisor account (asks for the password twice)")
     supervisor.add_argument("email")
     sub.add_parser("init-db", help="apply schema.sql to DATABASE_URL and add columns an older database lacks (safe to run again)")
+    logo = sub.add_parser("brand", help="make the site and connector icons from a square PNG logo (needs Pillow)")
+    logo.add_argument("--logo", required=True, help="a square PNG, 512 px or larger")
+    smoke = sub.add_parser("mcp-smoke", help="check a live MCP endpoint as a client sees it (token in CENTRAL_MCP_TOKEN)")
+    smoke.add_argument("--url", required=True, help="the central service's https address")
+    smoke.add_argument("--write", action="store_true", help="also add a to-do and mark it done")
     return parser
 
 
@@ -66,6 +71,16 @@ def create_admin(email, url, out=sys.stdout, err=sys.stderr, role="admin"):
 def main(argv=None, environ=None, out=sys.stdout, err=sys.stderr):
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ
+    if args.command == "brand":                        # needs no database either: it writes static/brand/
+        from . import brand
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand")
+        for name in brand.make_icons(args.logo, here):
+            print("wrote static/brand/%s" % name, file=out)
+        print("commit them; replace static/brand/icon.svg by hand with your vector logo, or delete it", file=out)
+        return 0
+    if args.command == "mcp-smoke":                   # needs no database: it talks to the service over HTTPS
+        from . import mcpsmoke
+        return mcpsmoke.main(args.url, write=args.write, environ=environ, out=out)
     url = environ.get("DATABASE_URL")
     if not url:
         print("DATABASE_URL is not set", file=err)
