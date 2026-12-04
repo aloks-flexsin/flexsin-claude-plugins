@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.38.0] - 2026-12-04
 ### Added
 - Central: MCP `add_task` takes an `assignee` (a member's email, or `pool`), so Project Managers, Delivery Managers and admins can give a task to someone else from Claude, as on the New task page.
 
