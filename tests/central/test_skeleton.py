@@ -103,7 +103,7 @@ def test_schema_is_portable_sql():
     for sqlite_only in ('AUTOINCREMENT', 'PRAGMA', 'WITHOUT ROWID', 'INSERT OR ', 'STRICT'):
         assert sqlite_only not in upper
     statements = db.split_script(text)
-    assert len(statements) == 32
+    assert len(statements) == 35
     for statement in statements:
         assert statement.upper().startswith('CREATE TABLE IF NOT EXISTS ')
     created = [re.match(r'CREATE TABLE IF NOT EXISTS (\w+)', s, re.I).group(1) for s in statements]

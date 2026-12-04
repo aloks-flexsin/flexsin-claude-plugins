@@ -65,13 +65,15 @@ def connect(app, team, who='owner', access='full'):
 def test_the_mcp_401_points_to_the_metadata_and_the_metadata_to_the_endpoints(app):
     resp = new_client(app).post('/mcp', json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
     assert resp.status_code == 401
-    assert 'resource_metadata="https://localhost/.well-known/oauth-protected-resource/mcp"' in resp.headers['WWW-Authenticate']
+    assert 'resource_metadata="http' in resp.headers['WWW-Authenticate']
+    assert '//localhost/.well-known/oauth-protected-resource/mcp"' in resp.headers['WWW-Authenticate']
     res = new_client(app).get('/.well-known/oauth-protected-resource/mcp').get_json()
-    assert res['resource'] == 'https://localhost/mcp' and res['authorization_servers'] == ['https://localhost']
+    base = res['authorization_servers'][0]
+    assert base.endswith('//localhost') and res['resource'] == base + '/mcp'
     meta = new_client(app).get('/.well-known/oauth-authorization-server').get_json()
-    assert meta['authorization_endpoint'] == 'https://localhost/oauth/authorize'
-    assert meta['token_endpoint'] == 'https://localhost/oauth/token'
-    assert meta['registration_endpoint'] == 'https://localhost/oauth/clients'
+    assert meta['authorization_endpoint'] == base + '/oauth/authorize'
+    assert meta['token_endpoint'] == base + '/oauth/token'
+    assert meta['registration_endpoint'] == base + '/oauth/clients'
     assert meta['code_challenge_methods_supported'] == ['S256']
 
 
@@ -125,6 +127,9 @@ def test_a_request_without_pkce_goes_back_with_an_error(team, app):
     resp = team['clients']['owner'].get('/oauth/authorize?' + urllib.parse.urlencode(
         params(client_id, code_challenge_method='plain')))
     assert resp.status_code == 302 and query(resp.headers['Location'])['error'] == 'invalid_request'
+    same = team['clients']['owner'].get('/oauth/authorize?' + urllib.parse.urlencode(
+        params(client_id, resource='http://localhost/mcp/')))                # scheme and a trailing slash do not matter
+    assert same.status_code == 200
     other = team['clients']['owner'].get('/oauth/authorize?' + urllib.parse.urlencode(
         params(client_id, resource='https://elsewhere.example/mcp')))
     assert query(other.headers['Location'])['error'] == 'invalid_target'
@@ -219,4 +224,4 @@ def test_unknown_grant_types_and_clients_are_refused(app):
 
 def test_my_tokens_shows_the_connector_address(team):
     page = team['clients']['owner'].get('/account/tokens').get_data(as_text=True)
-    assert 'Connector address' in page and 'https://localhost/mcp' in page
+    assert 'Connector address' in page and '//localhost/mcp' in page

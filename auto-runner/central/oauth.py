@@ -160,7 +160,8 @@ def _same_resource(given):
     if not given:
         return True
     a, b = urllib.parse.urlsplit(given), urllib.parse.urlsplit(resource_url())
-    return (a.scheme, a.netloc.lower(), a.path.rstrip("/")) == (b.scheme, b.netloc.lower(), b.path.rstrip("/"))
+    # Host and path only: behind a proxy this service may see http while the client says https.
+    return (a.netloc.lower(), a.path.rstrip("/")) == (b.netloc.lower(), b.path.rstrip("/"))
 
 
 def read_request(db, args):
