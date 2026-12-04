@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Connect an app{% endblock %}
+{% block content %}
+<h1>Connect an app to central</h1>
+<div class="form-card">
+  <p><strong>{{ client.name }}</strong> wants to use central as you ({{ g.account.email }}).</p>
+  <p>After you allow it, you go back to <strong>{{ back_to }}</strong>. Only allow it if you just started connecting
+    from there: the app chose its own name, so check the address.</p>
+  <form method="post" action="{{ url_for('oauth.authorize_post') }}" class="stack-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for k in ("client_id", "redirect_uri", "state", "code_challenge", "scope", "resource") %}
+    <input type="hidden" name="{{ k }}" value="{{ req[k] }}">
+    {% endfor %}
+    <input type="hidden" name="response_type" value="code">
+    <input type="hidden" name="code_challenge_method" value="S256">
+    <label for="oa-access">What it may do</label>
+    <select id="oa-access" name="access">
+      {% if req.max_access == "full" %}<option value="full" selected>{{ access_words["full"] }}</option>{% endif %}
+      <option value="read">{{ access_words["read"] }}</option>
+    </select>
+    <p class="muted">It gets a Claude token that lasts {{ days }} days and renews itself for up to {{ refresh_days }}
+      days while you use it. It shows on Settings › My tokens, where you can revoke it at any time.</p>
+    <div class="row-actions">
+      <button type="submit" name="decision" value="allow" class="btn primary">Allow</button>
+      <button type="submit" name="decision" value="deny" class="btn">Deny</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

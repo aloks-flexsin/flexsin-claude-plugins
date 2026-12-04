@@ -21,7 +21,7 @@ def _tables(url):
 def test_schema_applies_twice_and_creates_all_tables(db_url):
     db.init_db(db_url)
     db.init_db(db_url)
-    assert len(db.TABLES) == 32
+    assert len(db.TABLES) == 35
     assert set(db.TABLES) <= _tables(db_url)
 
 

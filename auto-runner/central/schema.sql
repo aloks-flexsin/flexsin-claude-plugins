@@ -442,3 +442,39 @@ CREATE TABLE IF NOT EXISTS mcp_confirm (
     expires_at VARCHAR(32) NOT NULL,
     used_at VARCHAR(32)
 );
+
+-- OAuth for hosted MCP connectors (MCP pivot, phase 4; oauth.py). Clients register themselves (RFC 7591, public clients
+-- only, no secret); a person signs in and allows one; the code (PKCE S256, 10 minutes, once) becomes an `arm_` MCP token
+-- and a rotating refresh token. Codes and refresh tokens are kept only as SHA-256.
+CREATE TABLE IF NOT EXISTS oauth_client (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at VARCHAR(32) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_code (
+    id VARCHAR(64) PRIMARY KEY,
+    code_hash VARCHAR(64) NOT NULL UNIQUE,
+    client_id VARCHAR(64) NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    redirect_uri VARCHAR(500) NOT NULL,
+    code_challenge VARCHAR(128) NOT NULL,
+    access VARCHAR(8) NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    expires_at VARCHAR(32) NOT NULL,
+    used_at VARCHAR(32)
+);
+
+CREATE TABLE IF NOT EXISTS oauth_refresh (
+    id VARCHAR(64) PRIMARY KEY,
+    family VARCHAR(64) NOT NULL,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    client_id VARCHAR(64) NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    mcp_token_id VARCHAR(64) NOT NULL REFERENCES mcp_token (id) ON DELETE CASCADE,
+    access VARCHAR(8) NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    expires_at VARCHAR(32) NOT NULL,
+    used_at VARCHAR(32)
+);
