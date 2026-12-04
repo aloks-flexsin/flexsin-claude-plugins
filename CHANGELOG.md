@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.35.2] - 2026-12-04
+
 ### Fixed
 - The runner's per-item test run no longer hands doc, data or source files named on an item's acceptance line (for example `docs/x.md`) to the test runner, which made pytest fail with "not found" on a finished item; with no test files it runs the full suite.
 
