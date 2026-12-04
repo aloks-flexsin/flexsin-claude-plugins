@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.36.1] - 2026-12-04
 ### Fixed
 - Central: the OAuth consent page's Allow button no longer hangs. The page's security policy now lets its form go on to the connecting app's callback, so the browser stops blocking the 302 (other pages keep `form-action 'self'`).
 ### Changed
