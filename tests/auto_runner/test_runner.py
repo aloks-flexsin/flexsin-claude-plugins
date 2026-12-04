@@ -969,10 +969,21 @@ def test_item_tests_names_existing_files_and_commit_test_files(tmp_path):
     (tmp_path / 'outside.py').write_text('', encoding='utf-8')
     block = ('- [ ] **T9 x.** do it\n  *Acceptance:* `python -m pytest -q tests/test_a.py tests/test_gone.py ../outside.py` '
              'and src/mod.py passes\n')
-    assert ar.item_tests(wt, block, [sha]) == ['src/mod.py', 'tests/data.json', 'tests/test_a.py', 'web/x.spec.ts']
+    assert ar.item_tests(wt, block, [sha]) == ['tests/test_a.py', 'web/x.spec.ts']
     # a named path that does not exist and one outside the worktree are dropped; a commit's non-test file is not added
     assert ar.item_tests(wt, '- [ ] **T9 x.**\n  *Acceptance:* tests/test_gone.py ../outside.py\n', []) == []
-    assert ar.item_tests(wt, '- [ ] **T9 x.**\n', [sha]) == ['tests/data.json', 'tests/test_a.py', 'web/x.spec.ts']
+    assert ar.item_tests(wt, '- [ ] **T9 x.**\n', [sha]) == ['tests/test_a.py', 'web/x.spec.ts']
+
+
+def test_item_tests_never_hands_a_doc_or_source_file_to_the_runner(tmp_path):
+    # S8 (sales-agent): the acceptance line named docs/public-jobs-scouts.md, and pytest was run on it ("not found")
+    wt, sha = _repo_with_commit(tmp_path, {'docs/public-jobs-scouts.md': '', 'src/scouts.py': '', 'tests/fixtures/a.json': '',
+                                           'tests/test_scouts.py': ''})
+    block = ('- [ ] **S8 Document the scouts.**\n  *Acceptance:* docs/public-jobs-scouts.md lists every SCOUT_ variable in '
+             'src/scouts.py; tests/test_scouts.py passes\n')
+    assert ar.item_tests(wt, block, [sha]) == ['tests/test_scouts.py']
+    assert ar.item_tests(wt, '- [ ] **S8 x.**\n  *Acceptance:* docs/public-jobs-scouts.md exists\n', []) == []
+    assert ar.item_test_cmd({'item_test_command': 'python -m pytest -q {tests}'}, []) is None
 
 
 def test_item_test_cmd():
