@@ -10,6 +10,7 @@ range, dates in UTC. Its columns, all recorded:
   session transcript for an MCP session, best effort). "not recorded" when no run sent any.
 - **Cost** (internal only, unless the project shows cost to clients): `cost_usd`, the CLI's own estimate.
 
+Until `python -m central init-db` adds `person_time`, person hours read 0 and the page says they are not measured yet.
 Person time on tasks that ended without delivery (closed or rejected) and on blockers tied to no task is listed
 under "Other person time" by when the decision was made. Time on a task still open waits until the task is delivered.
 
@@ -26,7 +27,7 @@ import json
 
 from flask import Blueprint, abort, g, make_response, render_template, request
 
-from . import auth, sessions, summary, tasks
+from . import auth, persontime, sessions, summary, tasks
 from .access import project_access
 from .db import get_db
 
@@ -88,8 +89,9 @@ def _date(at):
 def sheet(db, project, first, last):
     """-> {"rows": [...], "totals": {...}, "other": [...], "other_seconds": int, "from", "to"}."""
     by_task, _ = summary.audit_for(db, project["id"])
+    measured = persontime.available(db)          # False until init-db adds person_time: person time reads 0
     person = {}
-    for r in db.query("SELECT task_number, SUM(seconds) AS s FROM person_time WHERE project_id = ? AND seconds IS NOT NULL"
+    for r in [] if not measured else db.query("SELECT task_number, SUM(seconds) AS s FROM person_time WHERE project_id = ? AND seconds IS NOT NULL"
                       " AND task_number IS NOT NULL GROUP BY task_number", (project["id"],)):
         person[r["task_number"]] = int(r["s"] or 0)
     rows = []
@@ -108,14 +110,15 @@ def sheet(db, project, first, last):
                      "tokens": _tokens(facts),
                      "cost_usd": float(facts["cost_usd"]) if _number(facts.get("cost_usd")) else None})
     rows.sort(key=lambda r: (r["date"], r["number"]))
-    other = _other(db, project, first, last)
+    other = _other(db, project, first, last) if measured else []
     totals = {"claude_s": sum(r["claude_s"] or 0 for r in rows), "person_s": sum(r["person_s"] for r in rows),
               "tokens": sum((r["tokens"] or {}).get("total", 0) for r in rows),
               "tokens_recorded": sum(1 for r in rows if r["tokens"]),
               "cost_usd": round(sum(r["cost_usd"] or 0 for r in rows), 4), "tasks": len(rows)}
     totals["other_s"] = sum(o["seconds"] for o in other)
     totals["total_s"] = totals["claude_s"] + totals["person_s"] + totals["other_s"]
-    return {"rows": rows, "totals": totals, "other": other, "from": first.isoformat(), "to": last.isoformat()}
+    return {"rows": rows, "totals": totals, "other": other, "from": first.isoformat(), "to": last.isoformat(),
+            "person_measured": measured}
 
 
 def _other(db, project, first, last):

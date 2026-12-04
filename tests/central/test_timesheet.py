@@ -171,3 +171,25 @@ def test_mcp_usage_becomes_facts():
             continue
         raise AssertionError(bad)
     assert json.dumps(mcp_runner.USAGE)
+
+
+def test_deployed_before_init_db_the_pages_and_decisions_still_work(app, conn, team, clock):
+    """Code deployed before `python -m central init-db` added person_time: nothing is measured, nothing fails."""
+    delivered(conn, team)
+    n = under_review(conn, team)
+    conn.execute('DROP TABLE person_time')
+    conn.commit()
+    manager = team['clients']['manager']
+    assert manager.get('/projects/alpha/tasks/%d' % n).status_code == 200
+    assert post(manager, '/projects/alpha/tasks/%d/decide' % n, decision='approve').status_code == 302
+    assert tasks.get(conn, team['alpha']['id'], n)['status'] == 'approved'
+    assert {'number': n} in [r['detail'] for r in audit.rows(conn, 'task.plan.approve')]
+    page = manager.get('/projects/alpha/timesheet?' + query())
+    assert page.status_code == 200 and 'data-person-missing' in page.get_data(as_text=True)
+    assert 'data-task=' in page.get_data(as_text=True)
+    assert manager.get('/projects/alpha/timesheet.csv?' + query()).status_code == 200
+    assert persontime.available(conn) is False
+
+
+def test_person_time_is_measured_once_the_table_exists(conn):
+    assert persontime.available(conn) is True
