@@ -147,7 +147,8 @@ Three internal levels of control, plus a designation that is all most people see
   answers the role: the plugin's Supervisor reads it to know a supervisor token.
 - **Assigning tasks.** Admins, a project's Project Managers and its department's Delivery Managers add a task for
   any member who can run runners (`tasks.can_assign`, role `owner` and above); others add for themselves or the pool.
-  The New task "For" list shows each person's designation (and their role to admins).
+  The New task "For" list shows each person's designation (and their role to admins); MCP `add_task` takes the same
+  choice as `assignee` (a member's email, or `pool`).
 - **MCP tools:** `create_project` (admins; Delivery Managers with `department`), `set_project_department` (admins, and
   the project's Delivery Managers within theirs), and for admins `list_org`, `save_department`,
   `set_department_managers`, `save_designation`, `set_account_designation`.
@@ -852,7 +853,7 @@ exactly the rights they have there, and no more.
 - **Write tools (full access):**
   - to-dos (always the person's own): `add_todo` (a quick-add line or fields), `update_todo`, `set_todo_status`,
     `add_todo_step`, `tick_todo_step`, `add_todo_link`, `split_todo`;
-  - tasks: `add_task` (developer and above), `edit_task`, `decide_plan` (approve, ask for changes or reject: the
+  - tasks: `add_task` (developer and above; `assignee`, an email or `pool`, for Project Managers, Delivery Managers and admins), `edit_task`, `decide_plan` (approve, ask for changes or reject: the
     assignee, or manager and above), `close_task`, `release_task` (release, reassign or back to the pool),
     `set_task_manual`, `take_task`;
   - blockers, runners and notifications: `answer_blocker` (manager and above), `control_runner` (pause, resume or stop:

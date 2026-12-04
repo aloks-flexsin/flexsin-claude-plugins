@@ -545,21 +545,37 @@ def t_split_todo(ctx, args):
 
 # ---------- edit tool: project tasks ----------
 
-@tool("add_task", "Add a task to a central project where the person is a developer or above, assigned to them; their "
-      "auto-runner then plans it for approval. Use only when the person asked for project work.",
+@tool("add_task", "Add a task to a central project where the person is a developer or above; their auto-runner then "
+      "plans it for approval. By default it is theirs; `assignee` gives it to another member who runs runners (Project "
+      "Managers, the project's Delivery Managers and admins) or to the pool. Use only when the person asked for project work.",
       {"project": {"type": "string", "description": "the project's slug, from list_projects"},
-       "title": {"type": "string"}, "description": {"type": "string", "description": "what, why, how we know it is done"}},
+       "title": {"type": "string"}, "description": {"type": "string", "description": "what, why, how we know it is done"},
+       "assignee": {"type": "string", "description": "a member's email, or pool (the next free runner takes it); "
+                    "leave out for yourself"}},
       ["project", "title"], level="write")
 def t_add_task(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
-    if not tasks._can_run(ctx.db, project, ctx.account):
+    if not (tasks._can_run(ctx.db, project, ctx.account) or tasks.can_assign(ctx.db, project, ctx.account)):
         raise ToolError("you are not a developer or above in %s, so you cannot add tasks there" % project["slug"])
+    chosen = (args.get("assignee") or "").strip()
+    if not chosen:
+        assignee = ctx.account
+    elif chosen.lower() == "pool":
+        assignee = None
+    else:
+        assignee = accounts.find_by_email(ctx.db, chosen)
+        if assignee is None or projects.member_role(ctx.db, project["id"], assignee["id"]) is None:
+            raise ToolError("%s is not a member of %s" % (chosen, project["slug"]))
     try:
-        row = tasks.create(ctx.db, project, ctx.account, ctx.account, args["title"], args.get("description") or "", ctx.moment)
+        row = tasks.create(ctx.db, project, ctx.account, assignee, args["title"], args.get("description") or "", ctx.moment)
     except tasks.TaskError as exc:
         raise ToolError(str(exc))
+    if assignee is not None and assignee["id"] != ctx.account["id"]:
+        tasks.notify_assigned(ctx.db, project, row, ctx.moment)            # as the New task page does
+        ctx.db.commit()
     _audit(ctx, "add_task", project=project, number=row["number"])
-    return {"project": project["slug"], "number": row["number"], "title": row["title"], "status": row["status"]}
+    return {"project": project["slug"], "number": row["number"], "title": row["title"], "status": row["status"],
+            "assignee": assignee["email"] if assignee else "pool"}
 
 
 # ---------- JSON-RPC ----------
