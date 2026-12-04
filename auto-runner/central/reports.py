@@ -2,8 +2,9 @@
 (Y7), the project report (Y8) and the two owner switches they need.
 
 - `GET /projects/<slug>/tasks/<n>/client-summary.md` (viewers): the Client view as text/markdown.
-- `POST /projects/<slug>/client-shows-cost` and `/client-links` (owners and admins, `value` "1" or "0"): the switches,
-  audited `project.client_shows_cost` and `project.client_links`.
+- `POST /projects/<slug>/client-shows-cost`, `/client-shows-tokens` and `/client-links` (owners and admins, `value` "1"
+  or "0"): the switches, audited `project.client_shows_cost`, `project.client_shows_tokens` and `project.client_links`.
+  Tokens show only on the client timesheet (timesheet.py); cost on the Client view and the client timesheet.
 - `POST /projects/<slug>/tasks/<n>/share` (managers and above, a done task, the project's `client_links` on; asks first):
   makes a link, stores only its SHA-256 and shows it once; audited `task.share`. 403 while client links are off.
 - `POST /projects/<slug>/tasks/<n>/share/revoke` (managers and above; asks first): every live link of the task stops
@@ -75,6 +76,12 @@ def _switch(column, action):
 @project_access("owner")
 def client_shows_cost_set(slug):
     return _switch("client_shows_cost", "project.client_shows_cost")
+
+
+@bp.post("/projects/<slug>/client-shows-tokens")
+@project_access("owner")
+def client_shows_tokens_set(slug):
+    return _switch("client_shows_tokens", "project.client_shows_tokens")
 
 
 @bp.post("/projects/<slug>/client-links")

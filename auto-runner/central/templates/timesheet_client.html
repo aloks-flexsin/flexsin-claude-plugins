@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{#- The client copy of the timesheet (timesheet.py): client-safe titles and hours; tokens and cost only when the project
+    shows them. Made to be printed or saved as PDF by a manager. -#}
+{% block title %}{{ project.name }} timesheet {{ s.from }} to {{ s.to }}{% endblock %}
+{% block side %}{% endblock %}
+{% block content %}
+<div class="client-sheet" data-client-sheet>
+  <p class="no-print"><a href="{{ url_for('timesheet.timesheet_page', slug=project.slug, **{'from': s.from, 'to': s.to}) }}">Back to the timesheet</a> · Use your browser's Print to print it or save it as PDF.</p>
+  <h1>{{ project.name }}: timesheet</h1>
+  <p>{{ s.from }} to {{ s.to }} · {{ s.totals.tasks }} task{{ "s" if s.totals.tasks != 1 }} delivered</p>
+  <table class="table">
+    <thead><tr><th>Delivered</th><th>Task</th><th>Claude hours</th><th>Person hours</th><th>Total hours</th>{% if show.tokens %}<th>Tokens</th>{% endif %}{% if show.cost %}<th>Cost (USD)</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in s.rows %}
+    <tr data-task="{{ r.number }}"><td>{{ r.date }}</td><td>#{{ r.number }} {{ r.client_title }}</td><td>{{ hours(r.claude_s) or "not recorded" }}</td><td>{{ hours(r.person_s) }}</td><td>{{ hours(r.total_s) }}</td>{% if show.tokens %}<td>{% if r.tokens %}{{ "{:,}".format(r.tokens.total) }}{% else %}not recorded{% endif %}</td>{% endif %}{% if show.cost %}<td>{% if r.cost_usd is none %}not recorded{% else %}{{ "%.2f" | format(r.cost_usd) }}{% endif %}</td>{% endif %}</tr>
+    {% else %}
+    <tr><td colspan="7">No task was delivered in this period.</td></tr>
+    {% endfor %}
+    {% if s.totals.other_s %}<tr><td></td><td>Other decisions and reviews</td><td></td><td>{{ hours(s.totals.other_s) }}</td><td>{{ hours(s.totals.other_s) }}</td>{% if show.tokens %}<td></td>{% endif %}{% if show.cost %}<td></td>{% endif %}</tr>{% endif %}
+    </tbody>
+    <tfoot><tr><th></th><th>Total</th><th>{{ hours(s.totals.claude_s) }}</th><th>{{ hours(s.totals.person_s + s.totals.other_s) }}</th><th>{{ hours(s.totals.total_s) }}</th>{% if show.tokens %}<th>{{ "{:,}".format(s.totals.tokens) }}</th>{% endif %}{% if show.cost %}<th>{{ "%.2f" | format(s.totals.cost_usd) }}</th>{% endif %}</tr></tfoot>
+  </table>
+  <p class="muted">Claude hours: the time Claude worked on each task. Person hours: the time our team spent reviewing and deciding it.</p>
+</div>
+{% endblock %}

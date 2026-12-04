@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_project.html" import header with context %}
+{% block title %}{{ project.name }} timesheet{% endblock %}
+{% block content %}
+{{ header(project, "timesheet", None, "Timesheet") }}
+<p class="muted">Recorded, never typed in: Claude hours are the time Claude worked on each task, person hours the time
+  people spent reading and deciding its plan and blockers on these pages (at most an hour per decision). Tasks are listed
+  by the day they were delivered (UTC).</p>
+<form method="get" class="inline" data-range>
+  <label>From <input type="date" name="from" value="{{ s.from }}" required></label>
+  <label>To <input type="date" name="to" value="{{ s.to }}" required></label>
+  <button type="submit" class="btn">Show</button>
+</form>
+<p>
+  <a class="btn" href="{{ url_for('timesheet.timesheet_csv', slug=project.slug, **{'from': s.from, 'to': s.to}) }}">Download CSV</a>
+  <a class="btn" href="{{ url_for('timesheet.timesheet_csv', slug=project.slug, copy='client', **{'from': s.from, 'to': s.to}) }}">Download client CSV</a>
+  <a class="btn primary" href="{{ url_for('timesheet.timesheet_client', slug=project.slug, **{'from': s.from, 'to': s.to}) }}">Client copy (print or save as PDF)</a>
+</p>
+<p class="muted">The client copy shows titles, hours{% if client.tokens %}, tokens{% endif %}{% if client.cost %} and cost{% endif %}.
+  An owner chooses whether it shows tokens and cost in Settings › Repository.</p>
+<div class="table-wrap">
+<table class="table" data-timesheet>
+  <thead><tr><th>Delivered</th><th>Task</th><th>Claude h</th><th>Person h</th><th>Total h</th><th>Tokens in / out</th><th>Cache read / write</th><th>Cost</th></tr></thead>
+  <tbody>
+  {% for r in s.rows %}
+  <tr data-task="{{ r.number }}">
+    <td>{{ r.date }}</td>
+    <td><a href="{{ url_for('tasks.task_page', slug=project.slug, number=r.number) }}">#{{ r.number }}</a> {{ r.title }}</td>
+    <td>{% if r.claude_s is none %}<span class="muted">not recorded</span>{% else %}{{ hours(r.claude_s) }}{% endif %}</td>
+    <td>{{ hours(r.person_s) }}</td>
+    <td>{{ hours(r.total_s) }}</td>
+    {% if r.tokens %}<td>{{ "{:,}".format(r.tokens.get("input_tokens", 0)) }} / {{ "{:,}".format(r.tokens.get("output_tokens", 0)) }}</td>
+    <td>{{ "{:,}".format(r.tokens.get("cache_read_tokens", 0)) }} / {{ "{:,}".format(r.tokens.get("cache_write_tokens", 0)) }}</td>
+    {% else %}<td colspan="2"><span class="muted">not recorded</span></td>{% endif %}
+    <td>{% if r.cost_usd is none %}<span class="muted">not recorded</span>{% else %}${{ "%.2f" | format(r.cost_usd) }}{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No task was delivered in this period.</td></tr>
+  {% endfor %}
+  {% if s.totals.other_s %}
+  <tr data-other><td></td><td>Other person time (decisions on work not delivered)</td><td></td><td>{{ hours(s.totals.other_s) }}</td><td>{{ hours(s.totals.other_s) }}</td><td colspan="3"></td></tr>
+  {% endif %}
+  </tbody>
+  <tfoot><tr data-total><th></th><th>Total · {{ s.totals.tasks }} task{{ "s" if s.totals.tasks != 1 }}</th><th>{{ hours(s.totals.claude_s) }}</th><th>{{ hours(s.totals.person_s + s.totals.other_s) }}</th><th>{{ hours(s.totals.total_s) }}</th><th colspan="2">{{ "{:,}".format(s.totals.tokens) }} tokens{% if s.totals.tokens_recorded < s.totals.tasks %} <span class="muted">({{ s.totals.tokens_recorded }} of {{ s.totals.tasks }} tasks recorded)</span>{% endif %}</th><th>${{ "%.2f" | format(s.totals.cost_usd) }}</th></tr></tfoot>
+</table>
+</div>
+{% if s.other %}
+<section class="block">
+  <h2>Other person time</h2>
+  <ul>{% for o in s.other %}<li>{{ o.date }}: {% if o.number %}#{{ o.number }} {{ o.title }}{% else %}a blocker not tied to a task{% endif %} ({{ o.kind }}) · {{ hours(o.seconds) }} h</li>{% endfor %}</ul>
+</section>
+{% endif %}
+<p class="muted">Token counts come from the Claude CLI for the hands-free runner, and from the session's own record for
+  a <code>/loop</code> session (best effort). Cost is the CLI's estimate, not a bill.</p>
+{% endblock %}

@@ -194,7 +194,7 @@ def plan(project, number, claude=None, env=None, send=None):
         if spent[0] >= cap:
             raise BudgetHit()
         code, out = claude(cmd, cwd)
-        calls.append({'cost_usd': parse_cost(out), 'plan_usage': _usage(out)})
+        calls.append({'cost_usd': parse_cost(out), 'plan_usage': _usage(out), 'tokens': autotasks.parse_tokens(out)})
         spent[0] += parse_cost(out) or 0.0
         if spent[0] >= cap:
             raise BudgetHit()

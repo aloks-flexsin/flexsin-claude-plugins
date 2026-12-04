@@ -10,7 +10,7 @@ Stdlib port of scripts/auto_run.ps1; settings come from `.claude/auto.json` (see
 
 Files in the project folder (all under `.auto/`): `queue.md` (the one file a person reads; each item gets a status line), `pending/SLUG/`
 (requests waiting), `STOP` (create it to stop), `lock` (one run at a time; delete it by hand if a run died), `runs.jsonl` (one JSON line
-per iteration: item, result, commit, duration, cost_usd or null), `events.jsonl` (append-only `event.v1` ledger: run start and end,
+per iteration: item, result, commit, duration, cost_usd or null, tokens or null), `events.jsonl` (append-only `event.v1` ledger: run start and end,
 item state changes, independent test results; see autoevents.py), `logs/` (raw output of each iteration).
 
 Refuses to start (also with --dry-run) unless the preflight in autosafe.py passes: deny rules in .claude/settings.json, a test command
@@ -2196,7 +2196,8 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                    '--max-budget-usd', str(max_budget_usd), *model, *sandbox_args]
             code, out = call_claude(claude, cmd, wt, on_line if pusher is not None else None)
             entry = {'time': datetime.now().isoformat(timespec='seconds'), 'item': item, 'result': None, 'commit': None,
-                     'duration_s': None, 'cost_usd': parse_cost(out), 'plan_usage': plan_usage(out)}
+                     'duration_s': None, 'cost_usd': parse_cost(out), 'plan_usage': plan_usage(out),
+                     'tokens': autotasks.parse_tokens(out)}
             log_text = out + ('' if code == 0 else f'\n--- claude exited with {code} ---\n')
             hit = usage_limit(out)
             if hit is None and git(wt, 'rev-parse', 'HEAD') == head:

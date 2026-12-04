@@ -511,7 +511,8 @@ def beat(db, project, number, claim, moment, state=None, note=None, progress=Non
 # ---------- what a task cost (central task #34): facts sent with plan posts and reports, merged per task ----------
 
 MAX_FACTS = 64 * 1024
-SUMMED = ("cost_usd", "duration_s", "attempts", "window_points", "test_seconds")   # test_seconds: MCP pivot phase 2
+SUMMED = ("cost_usd", "duration_s", "attempts", "window_points", "test_seconds",   # test_seconds: MCP pivot phase 2
+          "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")  # the timesheet (timesheet.py)
 
 
 def clean_facts(value):
@@ -1477,7 +1478,11 @@ def _detail(number, error=None, status=200, warnings=None):
 @bp.get("/projects/<slug>/tasks/<int:number>")
 @project_access("viewer")
 def task_page(slug, number):
-    from . import attachments as _att
+    from . import attachments as _att, persontime
+    db = get_db()
+    row = get(db, g.project["id"], number)
+    if row is not None and row["status"] == "plan_review" and can_decide(db, g.project, row, g.account):
+        persontime.opened(db, g.project, g.account, "plan", persontime.task_ref(number), number, auth.now())
     return _detail(number, error=_att.read_refused(g.project["id"], number, request.args.get("refused")),
                    warnings=[w[:200] for w in request.args.getlist("warn")[:3]])
 
@@ -1516,6 +1521,8 @@ def task_decide(slug, number):
         return _detail(number, error=str(e), status=e.status)
     audit.record(db, "task.plan.%s" % decision, _at(moment), account_id=g.account["id"], project_id=g.project["id"],
                  detail={"number": number})
+    from . import persontime
+    persontime.decided(db, g.project, g.account, persontime.task_ref(number), "plan." + decision, moment)
     db.commit()
     return redirect(ui.safe_next(request.form.get("next")) or url_for("tasks.task_page", slug=slug, number=number))
 

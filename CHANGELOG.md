@@ -4,6 +4,9 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Added
+- Central: a timesheet per project (managers and above): each delivered task's Claude hours, person hours (time spent reviewing its plan and answering its blockers, measured on the page), tokens and cost, as a page, a CSV and a client copy to print or save as PDF. The runner now records each task's tokens; a `/loop` session's `post_plan` and `finish_task` calls carry its tokens and time through a new plugin hook (best effort). Tokens and cost show on the client copy only when an owner turns them on. Run `python -m central init-db` for the new `person_time` table and `project.client_shows_tokens` column, and deploy central before people update the plugin.
+
 ## [0.34.0] - 2026-12-04
 
 ### Added

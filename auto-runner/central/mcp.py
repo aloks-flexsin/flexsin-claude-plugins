@@ -656,7 +656,7 @@ TOOLSETS = {
     "blockers": ("list_blockers", "get_blocker", "answer_blocker"),
     "runners": ("list_runners", "list_runs", "control_runner", "hand_over_runner"),
     "notifications": ("list_notifications", "mark_notifications_read"),
-    "reports": ("project_report", "client_summary"),
+    "reports": ("project_report", "client_summary", "project_timesheet"),
     "project_admin": ("list_members", "add_member", "reinvite_member", "cancel_invite", "set_member_role", "remove_member",
                       "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options"),
     "site_admin": ("create_project", "list_accounts", "list_agents", "create_agent", "watcher_retirement",

@@ -197,22 +197,23 @@ def t_set_share_frictions(ctx, args):
     return {"project": project["slug"], "share": args["share"]}
 
 
-@tool("set_client_options", "Whether a finished task's client view shows its cost, and whether client links can be made "
-      "for the project. Project owners and admins.", {"project": {"type": "string"},
-                                                     "client_shows_cost": {"type": "boolean"},
+@tool("set_client_options", "Whether a finished task's client view shows its cost, whether the client timesheet shows "
+      "tokens, and whether client links can be made for the project. Project owners and admins.",
+      {"project": {"type": "string"}, "client_shows_cost": {"type": "boolean"},
+                                                     "client_shows_tokens": {"type": "boolean"},
                                                      "client_links": {"type": "boolean"}}, ["project"], level="write")
 def t_set_client_options(ctx, args):
     project, role = _visible_project(ctx, args["project"])
     _need_role(role, "owner", "change this")
     changed = {}
-    for column in ("client_shows_cost", "client_links"):
+    for column in ("client_shows_cost", "client_shows_tokens", "client_links"):
         if column in args:
             before = bool(project.get(column))
             ctx.db.execute("UPDATE project SET %s = ? WHERE id = ?" % column, (int(args[column]), project["id"]))
             _rec(ctx, project, "project." + column, **{"from": before, "to": args[column]})
             changed[column] = args[column]
     if not changed:
-        raise ToolError("give client_shows_cost or client_links")
+        raise ToolError("give client_shows_cost, client_shows_tokens or client_links")
     ctx.db.commit()
     _audit(ctx, "set_client_options", project=project)
     return {"project": project["slug"], **changed}

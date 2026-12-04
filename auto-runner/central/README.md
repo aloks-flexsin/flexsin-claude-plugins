@@ -945,6 +945,33 @@ deprecated for one release, then removed. This release only warns and measures; 
   the last 14 days. The gate is met when there is at least one active developer and all are ready.
 - **Tests:** `tests/central/test_retirement.py`. Unverified against the live service.
 
+## Timesheet (`timesheet.py`, `persontime.py`)
+
+A work log with real hours, kept with no one typing anything in, that a manager can send to the client.
+
+- **Page:** `GET /projects/<slug>/timesheet?from=YYYY-MM-DD&to=YYYY-MM-DD` (managers and above; a "Timesheet" button in
+  the project header; default this month so far). One row per task delivered in the range (its last done report, else
+  its merge, in UTC): Claude hours, person hours, total, tokens (input / output, cache read / write), cost, and the
+  totals. MCP tool `project_timesheet` (read, managers and above) gives the same.
+- **Claude hours** are the task's `duration_s` fact summed over its runs: the unattended runner's `claude -p` time, or
+  a `/loop` session's time from its claim to its plan post and to its finish (the plugin's `usage` hook sends it with
+  `post_plan` and `finish_task` as `usage.seconds`).
+- **Person hours** (`person_time`): a row opens when a person who can decide opens a plan waiting for approval or a
+  waiting blocker, and closes when they decide it, counting at most an hour (`persontime.CAP`). Someone else's decision
+  closes it uncounted. A decision made without opening the page (MCP, the API) records nothing. Time on tasks that ended
+  without delivery, and on blockers tied to no task, is listed as "Other person time" by when it was decided.
+- **Tokens** add up per task (`tasks.SUMMED`): the CLI's own counts for the runner; for a `/loop` session the plugin's
+  hook reads them from the session transcript (best effort; "not recorded" when nothing was sent).
+- **CSV:** `GET /projects/<slug>/timesheet.csv` (every column) and `?copy=client` (client columns). A cell that a
+  spreadsheet would read as a formula is prefixed with `'`.
+- **Client copy:** `GET /projects/<slug>/timesheet/client`, a page to print or save as PDF (the site chrome is hidden
+  when printing): titles that pass `summary.clean_for_client` (else "Task N"), hours, and tokens or cost only when an
+  owner turned them on in Settings › Repository (`project.client_shows_tokens`, new, and `client_shows_cost`; audited;
+  MCP `set_client_options`). Nothing is emailed; the manager sends the PDF or CSV.
+- **Data:** table `person_time`, column `project.client_shows_tokens`: run `python -m central init-db`.
+- **Tests:** `tests/central/test_timesheet.py`, `tests/central/test_timesheet_blockers.py`,
+  `tests/auto_runner/test_timesheet_usage.py`. Unverified against the live service and a live Claude Code session.
+
 ## Runs
 
 - `/projects/<slug>/runs` (any member): each run of the project, newest first, and a "Working now" list. Built from the
