@@ -143,6 +143,20 @@ def test_deny_goes_back_with_access_denied(team, app, conn):
     assert audit.rows(conn, 'oauth.authorize')[-1]['detail']['decision'] == 'deny'
 
 
+def test_the_consent_page_lets_its_form_go_back_to_the_clients_callback(team, app):
+    # Browsers apply CSP form-action to the redirect after a form POST: with 'self' alone, Allow's 302 to the
+    # client's callback is blocked and the button seems stuck.
+    client_id = register(app).get_json()['client_id']
+    page = team['clients']['owner'].get('/oauth/authorize?' + urllib.parse.urlencode(params(client_id)))
+    assert page.status_code == 200
+    csp = page.headers['Content-Security-Policy']
+    assert "form-action 'self' https://claude.ai;" in csp and "frame-ancestors 'none'" in csp
+    other = team['clients']['owner'].get('/my').headers['Content-Security-Policy']
+    assert "form-action 'self';" in other and 'claude.ai' not in other          # every other page keeps 'self' only
+    assert oauth.consent_csp('http://localhost:8765/cb').count("form-action 'self' http://localhost:8765;") == 1
+    assert "form-action 'self';" in oauth.consent_csp('https://evil.example;script-src *')    # odd origins add nothing
+
+
 def test_allowing_needs_the_pages_csrf_token(team, app):
     client_id = register(app).get_json()['client_id']
     form = dict(params(client_id), access='full', decision='allow')

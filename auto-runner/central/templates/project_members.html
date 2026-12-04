@@ -26,8 +26,10 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="i-email">Email</label>
         <input id="i-email" type="email" name="email" value="{{ form_email }}" required placeholder="name@company.com">
+        {% if sees_roles %}
         <label for="i-role">Role</label>
         <select id="i-role" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == "developer" %} selected{% endif %}>{{ r | role_label }}</option>{% endfor %}</select>
+        {% endif %}
         <button type="submit" class="btn primary">Invite</button>
         <p class="muted small">Someone new gets an account and you get a one-time link to send them. Someone with an account is added at once.</p>
       </form>
@@ -45,6 +47,7 @@
       <span class="muted small claude-accounts">{% set ids = team.by_account.get(m.account_id, []) %}{% if ids %}Claude accounts: {% for i in ids %}<code>{{ i.claude_account }}</code>{% if i.shared %} <span class="chip tone-attention">shared</span>{% endif %} <span class="surface">({{ i.surface }})</span>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}no Claude account reported{% endif %}</span>
       <span class="muted nowrap grow-sm">{% if m.disabled %}<span class="chip tone-neutral"><span class="mark square" aria-hidden="true"></span>Disabled</span>{% elif m.last_active %}active {{ ui.when(m.last_active) }}{% else %}not active recently{% endif %}</span>
       {% if can_manage %}
+      {% if sees_roles %}
       <form method="post" action="{{ url_for('projects.member_role', slug=project.slug, account_id=m.account_id) }}" class="inline role-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="role" aria-label="Role for {{ m.email }}" data-autosave>
@@ -52,6 +55,7 @@
         </select>
         <button type="submit" class="btn autosave-btn">Save</button>
       </form>
+      {% endif %}
       <details class="pop row-menu">
         <summary class="btn" aria-label="More for {{ m.email }}">⋯</summary>
         <div class="pop-body">
@@ -73,7 +77,7 @@
   <div class="list">
     {% for m in pending %}
     <div class="list-row">
-      {{ ui.person(m.email, None, m.designation if not can_manage else (m.role | role_label)) }}
+      {{ ui.person(m.email, None, (m.role | role_label) if sees_roles else m.designation) }}
       <span class="muted grow-sm">{% if m.link_expires %}link expires {{ ui.when(m.link_expires) }}{% else %}link expired or used up{% endif %}</span>
       {% if can_manage %}
       <form method="post" action="{{ url_for('projects.member_reinvite', slug=project.slug, account_id=m.account_id) }}" class="inline">
@@ -91,10 +95,10 @@
 </section>
 {% endif %}
 </div>
-{% if can_manage %}
+{% if sees_roles %}
 <aside class="card side-card roles-legend">
   <h3>Roles</h3>
-  <p class="muted small">Only you and the people who manage this project's members see roles; everyone else sees designations.</p>
+  <p class="muted small">Only admins see roles; everyone else sees designations.</p>
   <dl class="role-list">
     <dt>Viewer</dt><dd>sees everything</dd>
     <dt>Developer</dt><dd>also runs runners</dd>

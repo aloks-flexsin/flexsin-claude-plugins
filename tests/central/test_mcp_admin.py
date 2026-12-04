@@ -20,7 +20,9 @@ def test_members_are_listed_for_every_member(team, conn, app):
                                                     'dev@example.com'}
     assert all('role' not in m for m in out['members'])                    # roles stay internal (org.py)
     owner = ok(app, token(conn, 'owner'), 'list_members', project='alpha')
-    assert owner['can_manage_members'] is True and {(m['email'], m['role']) for m in owner['members']} == {
+    assert owner['can_manage_members'] is True and 'roles' not in owner and all('role' not in m for m in owner['members'])
+    admin = ok(app, token(conn, 'admin'), 'list_members', project='alpha')       # only site admins see roles
+    assert {(m['email'], m['role']) for m in admin['members']} == {
         ('owner@example.com', 'Project Manager'), ('manager@example.com', 'Manager'), ('viewer@example.com', 'Viewer'),
         ('dev@example.com', 'Developer')}
 
@@ -28,8 +30,8 @@ def test_members_are_listed_for_every_member(team, conn, app):
 def test_only_owners_and_admins_manage_members(team, conn, app):
     for who in ('manager', 'dev', 'viewer'):
         assert 'only owners' in refused(app, token(conn, who), 'add_member', project='alpha', email='x@example.com')
-        assert 'only owners' in refused(app, token(conn, who), 'set_member_role', project='alpha',
-                                        email='viewer@example.com', role='developer')
+        assert 'only site admins' in refused(app, token(conn, who), 'set_member_role', project='alpha',
+                                             email='viewer@example.com', role='developer')
         assert 'only owners' in refused(app, token(conn, who), 'remove_member', project='alpha', email='viewer@example.com')
     assert 'viewer@example.com' in member_roles(conn, team)
 
@@ -50,11 +52,14 @@ def test_add_invite_change_and_remove_a_member(team, conn, app):
 
     solo = accounts.create(conn, 'solo@example.com', PW)           # has a password: added without a link
     out = ok(app, owner, 'add_member', project='alpha', email=solo['email'])
-    assert out['new_account'] is False and 'invite' not in out and member_roles(conn, team)['solo@example.com'] == 'viewer'
-    assert ok(app, owner, 'set_member_role', project='alpha', email='solo@example.com', role='developer')['role'] == 'developer'
-    assert member_roles(conn, team)['solo@example.com'] == 'developer'
-    assert 'role' in refused(app, owner, 'set_member_role', project='alpha', email='solo@example.com', role='king')
-    assert 'not a member' in refused(app, owner, 'set_member_role', project='alpha', email='nobody@example.com', role='viewer')
+    assert out['new_account'] is False and 'invite' not in out and member_roles(conn, team)['solo@example.com'] == 'developer'
+    admin = token(conn, 'admin')                                    # roles are changed by site admins only
+    assert 'only site admins' in refused(app, owner, 'set_member_role', project='alpha', email='solo@example.com',
+                                         role='viewer')
+    assert ok(app, admin, 'set_member_role', project='alpha', email='solo@example.com', role='viewer')['role'] == 'viewer'
+    assert member_roles(conn, team)['solo@example.com'] == 'viewer'
+    assert 'role' in refused(app, admin, 'set_member_role', project='alpha', email='solo@example.com', role='king')
+    assert 'not a member' in refused(app, admin, 'set_member_role', project='alpha', email='nobody@example.com', role='viewer')
     confirmed(app, owner, 'remove_member', project='alpha', email='solo@example.com')
     assert 'solo@example.com' not in member_roles(conn, team)
     assert audit.rows(conn, 'member.remove')[-1]['detail']['via'] == 'mcp'

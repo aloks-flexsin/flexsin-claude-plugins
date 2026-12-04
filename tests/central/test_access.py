@@ -114,13 +114,15 @@ def test_members_page_and_management_by_role(world, conn, who):
     resp = post(c, '/projects/alpha/members', email='stranger@example.com', role='viewer')
     if who in ('owner', 'admin'):
         assert resp.status_code == 302
-        assert projects.member_role(conn, world['alpha']['id'], world['accounts']['stranger']['id']) == 'viewer'
+        # only admins choose a role; a Project Manager's invitee joins as a developer (org.py)
+        assert projects.member_role(conn, world['alpha']['id'], world['accounts']['stranger']['id']) == (
+            'viewer' if who == 'admin' else 'developer')
     else:
         assert resp.status_code == 404
         assert projects.member_role(conn, world['alpha']['id'], world['accounts']['stranger']['id']) is None
     viewer_id = world['accounts']['viewer']['id']
     resp = post(c, '/projects/alpha/members/%s/role' % viewer_id, role='developer')
-    assert resp.status_code == (302 if who in ('owner', 'admin') else 404)
+    assert resp.status_code == (302 if who == 'admin' else 404)                # roles are for admins only
     resp = post(c, '/projects/alpha/members/%s/remove' % viewer_id, confirm='1')
     assert resp.status_code == (302 if who in ('owner', 'admin') else 404)
     gone = projects.member_role(conn, world['alpha']['id'], viewer_id) is None
@@ -195,13 +197,15 @@ def test_membership_changes_are_audited(world, conn):
     owner_id = world['accounts']['owner']['id']
     stranger = world['accounts']['stranger']
     assert post(owner, '/projects/alpha/members', email='STRANGER@example.com', role='developer').status_code == 302
-    assert post(owner, '/projects/alpha/members/%s/role' % stranger['id'], role='manager').status_code == 302
+    assert post(world['clients']['admin'], '/projects/alpha/members/%s/role' % stranger['id'],
+                role='manager').status_code == 302
     assert post(owner, '/projects/alpha/members/%s/remove' % stranger['id'], confirm='1').status_code == 302
     [add] = audit.rows(conn, 'member.add')
     [role] = audit.rows(conn, 'member.role')
     [remove] = audit.rows(conn, 'member.remove')
-    for row in (add, role, remove):
+    for row in (add, remove):
         assert row['account_id'] == owner_id and row['project_id'] == alpha_id
+    assert role['account_id'] == world['accounts']['admin']['id'] and role['project_id'] == alpha_id
     assert add['detail'] == {'target_id': stranger['id'], 'email': 'stranger@example.com', 'role': 'developer'}
     assert role['detail'] == {'target_id': stranger['id'], 'email': 'stranger@example.com',
                               'from': 'developer', 'to': 'manager'}
@@ -209,7 +213,7 @@ def test_membership_changes_are_audited(world, conn):
 
 
 def test_bad_membership_requests_are_refused_and_audited(world, conn):
-    owner = world['clients']['owner']
+    owner = world['clients']['admin']                                      # only admins choose roles
     viewer_id = world['accounts']['viewer']['id']
     assert post(owner, '/projects/alpha/members', email='not-an-email', role='viewer').status_code == 400
     assert post(owner, '/projects/alpha/members', email='viewer@example.com', role='viewer').status_code == 400
@@ -242,8 +246,10 @@ def test_last_owner_cannot_be_removed_or_demoted(world, conn):
 
 
 def test_membership_forms_carry_csrf_and_refuse_without_it(world, conn):
-    page = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
+    page = world['clients']['admin'].get('/projects/alpha/settings/members').get_data(as_text=True)
     assert page.count('<form method="post"') == page.count('name="csrf_token"') >= 9
+    page = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
+    assert page.count('<form method="post"') == page.count('name="csrf_token"') >= 5
     viewer_id = world['accounts']['viewer']['id']
     resp = world['clients']['owner'].post('/projects/alpha/members/%s/remove' % viewer_id)
     assert resp.status_code == 400

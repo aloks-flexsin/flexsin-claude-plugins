@@ -107,7 +107,7 @@ def _members_page(error=None, status=200, form_email="", invite=None):
     page = render_template("project_members.html", project=g.project, members=[m for m in rows if not m["pending"]],
                            pending=[m for m in rows if m["pending"]],
                            can_manage=projects.allows(g.project_role, "owner"), roles=projects.MEMBER_ROLES,
-                           can_tokens=projects.allows(g.project_role, "manager"), invite=invite,
+                           sees_roles=org.sees_roles(g.account), can_tokens=projects.allows(g.project_role, "manager"), invite=invite,
                            team=identities.team_view(db, g.project["id"]),
                            my_role=g.project_role, error=error, form_email=form_email,
                            lifetime_hours=int(invites.LIFETIME.total_seconds() // 3600))
@@ -227,10 +227,12 @@ def api_project():
 @project_access("owner")
 def member_add(slug):
     """Invite by email: an existing account is added; an email with no account gets one without a password, the
-    membership and a one-time link (shown once on this page) to set a password. Owners and admins only."""
+    membership and a one-time link (shown once on this page) to set a password. Owners and admins only. Roles stay
+    internal (org.py): only admins choose one; a Project or Delivery Manager adds people as developers."""
     db = get_db()
     email = request.form.get("email", "")
-    role = request.form.get("role", "viewer")
+    sees_roles = org.sees_roles(g.account)
+    role = request.form.get("role", "viewer") if sees_roles else "developer"
     created = None
     try:
         if role not in projects.MEMBER_ROLES:
@@ -251,7 +253,7 @@ def member_add(slug):
     raw = invites.issue(db, added["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": added["id"], "email": added["email"]})
     return _members_page(invite={"email": added["email"], "link": invites.link(raw), "new": created is not None,
-                                 "role": role})
+                                 "role": role if sees_roles else None})
 
 
 @bp.post("/projects/<slug>/members/<account_id>/invite")
@@ -301,6 +303,9 @@ def _member_or_404(db, account_id):
 @bp.post("/projects/<slug>/members/<account_id>/role")
 @project_access("owner")
 def member_role(slug, account_id):
+    """Change a member's role: admins only, since only they see roles (org.py); 404 for anyone else."""
+    if not org.sees_roles(g.account):
+        abort(404)
     db = get_db()
     target = _member_or_404(db, account_id)
     role = request.form.get("role", "")
