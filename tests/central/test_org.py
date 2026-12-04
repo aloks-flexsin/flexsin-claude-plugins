@@ -257,3 +257,20 @@ def test_project_and_delivery_managers_and_admins_add_tasks_for_members(team, co
         assert '<option value="%s"' % acct(conn, 'viewer')['id'] not in page(team['clients'][who], '/projects/alpha/tasks/new')[1]
     resp = post(team['clients']['manager'], '/projects/alpha/tasks', title='Not mine to give', assignee=dev['id'])
     assert resp.status_code == 403 and 'only a Project Manager' in resp.get_data(as_text=True)
+
+
+def test_add_task_over_mcp_takes_an_assignee_for_managers_of_the_project(team, conn, app):
+    org_world(team, conn, app)
+    alpha = team['alpha']['id']
+    for who in ('owner', 'dm', 'admin'):
+        out = ok(app, token(conn, who), 'add_task', project='alpha', title='For dev by ' + who, assignee='dev@example.com')
+        assert out['assignee'] == 'dev@example.com', who
+        assert tasks.get(conn, alpha, out['number'])['assignee_id'] == acct(conn, 'dev')['id']
+    assert ok(app, token(conn, 'owner'), 'add_task', project='alpha', title='Anyone', assignee='pool')['assignee'] == 'pool'
+    assert ok(app, token(conn, 'dev'), 'add_task', project='alpha', title='Mine')['assignee'] == 'dev@example.com'
+    assert 'only a Project Manager' in refused(app, token(conn, 'manager'), 'add_task', project='alpha', title='No',
+                                               assignee='dev@example.com')
+    assert 'not a member' in refused(app, token(conn, 'owner'), 'add_task', project='alpha', title='No',
+                                     assignee='stranger@example.com')
+    assert 'not a developer or above' in refused(app, token(conn, 'owner'), 'add_task', project='alpha', title='No',
+                                                 assignee='viewer@example.com')
