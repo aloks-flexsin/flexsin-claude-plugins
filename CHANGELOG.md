@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-04
+
 ### Added
 - Central: claude.ai and Claude Desktop connect to `/mcp` with OAuth (MCP pivot, phase 4): add a custom connector with central's address, sign in and allow it; no token to paste. PKCE, rotating refresh tokens, and the token shows on My tokens where it can be revoked. Run `python -m central init-db` for the three new tables.
 
