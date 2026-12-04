@@ -132,11 +132,14 @@ def _burn_time(password):
 
 def authenticate(db, email, password, moment):
     """Return (account, None) on success or (account or None, reason) on failure. Updates lockout state;
-    the caller commits. Reasons: unknown_email, wrong_password, locked, disabled."""
+    the caller commits. Reasons: unknown_email, agent, wrong_password, locked, disabled."""
     account = accounts.find_by_email(db, email)
     if account is None:
         _burn_time(password)
         return None, "unknown_email"
+    if account["role"] == accounts.AGENT:                # an agent never signs in; it works through its MCP token
+        _burn_time(password)
+        return account, "agent"
     at = sessions.iso(moment)
     if account["locked_until"] and account["locked_until"] > at:
         _burn_time(password)

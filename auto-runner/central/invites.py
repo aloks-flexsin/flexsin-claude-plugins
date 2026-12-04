@@ -56,8 +56,11 @@ def issue(db, account_id, kind, created_by, moment):
     of the account stop working. A reset also takes the current password away and ends every session."""
     if kind not in KINDS:
         raise ValueError("unknown link kind: %r" % (kind,))
-    if accounts.get(db, account_id) is None:
+    target = accounts.get(db, account_id)
+    if target is None:
         raise InviteError("no such account")
+    if accounts.is_agent(target):
+        raise InviteError("an agent account has no password, so it gets no invite or reset link")
     raw = secrets.token_urlsafe(32)
     at = sessions.iso(moment)
     db.execute("DELETE FROM invite WHERE account_id = ? AND used_at IS NULL", (account_id,))

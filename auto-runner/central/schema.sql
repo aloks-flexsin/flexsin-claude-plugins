@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS account (
     failed_count INTEGER NOT NULL DEFAULT 0,
     locked_until VARCHAR(32),
     created_at VARCHAR(32) NOT NULL,
-    name VARCHAR(100)
+    name VARCHAR(100),
+    owner_id VARCHAR(64)          -- an agent account's responsible person (MCP pivot, phase 4); NULL for people
 );
 
 CREATE TABLE IF NOT EXISTS session (

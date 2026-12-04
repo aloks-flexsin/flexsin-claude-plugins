@@ -256,12 +256,21 @@ def _check_role(role):
         raise ProjectError("role must be one of %s" % ", ".join(MEMBER_ROLES))
 
 
+AGENT_ROLES = ("viewer", "developer")    # an agent account works on tasks; it never approves, merges or manages
+
+
+def _check_agent(account, role):
+    if accounts.is_agent(account) and role not in AGENT_ROLES:
+        raise ProjectError("an agent can be a viewer or a developer, not a %s" % role)
+
+
 def add_member(db, project_id, email, role, now):
     """Add an existing account by email and commit; return the account row."""
     _check_role(role)
     account = accounts.find_by_email(db, email)
     if account is None:
         raise ProjectError("no account with that email")
+    _check_agent(account, role)
     if member_role(db, project_id, account["id"]) is not None:
         raise ProjectError("that account is already a member")
     db.execute("INSERT INTO member (project_id, account_id, role, created_at) VALUES (?, ?, ?, ?)",
@@ -287,6 +296,7 @@ def set_member_role(db, project_id, account_id, role):
     """Change a member's role and commit; return the previous role."""
     _check_role(role)
     before = _require_member(db, project_id, account_id)
+    _check_agent(accounts.get(db, account_id), role)
     sql = "UPDATE member SET role = ? WHERE project_id = ? AND account_id = ?"
     params = [role, project_id, account_id]
     if role != "owner":
