@@ -309,7 +309,7 @@ def test_runs_jsonl_keeps_its_old_shape_with_the_ledger(project):
     ar.run(project, max_iterations=5, claude=fake_agent(), tests=scripted_tests(0, 1))
     r = runs(project)
     assert [x['item'] for x in r] == ['A1', 'A2'] and [x['result'] for x in r] == ['done', 'red']
-    assert all(set(x) == {'time', 'item', 'result', 'commit', 'duration_s', 'cost_usd', 'plan_usage'} for x in r)
+    assert all(set(x) == {'time', 'item', 'result', 'commit', 'duration_s', 'cost_usd', 'plan_usage', 'tokens'} for x in r)
     assert not any('schema' in x or 'evidence_class' in x for x in r)
 
 
