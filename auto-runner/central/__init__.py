@@ -74,6 +74,8 @@ def create_app(config=None):
     @app.after_request
     def _security_headers(response):
         for name, value in SECURITY_HEADERS.items():
+            if name == "Content-Security-Policy" and response.headers.get(name):
+                continue                       # a view that set its own (only ever stricter-or-equal, see oauth.py)
             response.headers[name] = value
         return response
 

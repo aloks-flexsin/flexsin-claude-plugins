@@ -4,15 +4,15 @@ asks for the role the page asks for, so a person gets through MCP what they get 
 change also writes the page's own audit row, marked `via: mcp`.
 
 Read (any member): `list_members`. Project owners and admins: `add_member`, `reinvite_member`, `cancel_invite`,
-`set_member_role`, `remove_member`, `set_project_repo`, `set_project_autonomy`, `set_share_frictions`,
+`remove_member`, `set_project_repo`, `set_project_autonomy`, `set_share_frictions`,
 `set_client_options`; admins and the project's Delivery Managers: `set_project_department`. Site admins and Delivery
-Managers (in their departments): `create_project`. Site admins: `list_accounts`, `watcher_retirement`, `create_account`,
+Managers (in their departments): `create_project`. Site admins: `set_member_role`, `list_accounts`, `watcher_retirement`, `create_account`,
 `set_account_role`, `set_account_disabled`, `set_account_name`, `account_link`, `revoke_account_tokens`, `list_frictions`,
 `mute_friction`, `unmute_friction`, and the organisation (org.py): `list_org`, `save_department`,
 `set_department_managers`, `save_designation`, `set_account_designation`. Everyone: `set_my_name`.
 
-Roles stay internal (org.py): `list_members` shows roles only to the people who manage the project's members, and
-everyone's designation.
+Roles stay internal (org.py): only site admins see or choose them. `list_members` shows everyone's designation (and
+roles to admins); `add_member` from a Project or Delivery Manager adds the person as a developer.
 
 An invite or reset link (a person's way to set a password) comes back once, exactly as the page shows it. Passwords,
 project machine tokens, client links and uploads stay on the web.
@@ -64,32 +64,39 @@ def _link(raw, kind):
 
 # ---------- project members and settings ----------
 
-@tool("list_members", "A project's members with their designations, and whether an invite is still waiting. Their "
-      "roles too, for the people who manage the project's members.",
+@tool("list_members", "A project's members with their designations, and whether an invite is still waiting (their "
+      "roles too, for site admins).",
       {"project": {"type": "string"}}, ["project"])
 def t_list_members(ctx, args):
     project, role = _visible_project(ctx, args["project"])
-    manages = projects.allows(role, "owner")
+    manages, sees = projects.allows(role, "owner"), org.sees_roles(ctx.account)
     titles = org.names_by_account(ctx.db)
     out = {"project": project["slug"], "can_manage_members": manages, "members": [
         _compact({"email": m["email"], "name": m.get("name"), "designation": titles.get(m["account_id"]),
-                  "role": projects.ROLE_LABELS.get(m["role"], m["role"]) if manages else None,
+                  "role": projects.ROLE_LABELS.get(m["role"], m["role"]) if sees else None,
                   "invite_pending": bool(m["pending"]), "disabled": bool(m.get("disabled"))})
         for m in projects.members(ctx.db, project["id"])]}
-    if manages:
+    if sees:
         out["roles"] = {r: projects.ROLE_LABELS[r] for r in projects.MEMBER_ROLES}
     return out
 
 
-@tool("add_member", "Add a person to a project by email with a role (viewer, developer, manager or owner). An email with "
-      "no account gets one. Project owners and admins. A new person's one-time set-password link comes back once.",
+@tool("add_member", "Add a person to a project by email. An email with no account gets one. Project owners and admins. "
+      "A new person's one-time set-password link comes back once.",
       {"project": {"type": "string"}, "email": {"type": "string"},
-       "role": {"type": "string", "enum": list(projects.MEMBER_ROLES), "description": "default viewer"}},
+       "role": {"type": "string", "enum": list(projects.MEMBER_ROLES),
+                "description": "site admins only (default viewer); anyone else adds people as developers"}},
       ["project", "email"], level="write")
 def t_add_member(ctx, args):
     project, role = _visible_project(ctx, args["project"])
     _need_role(role, "owner", "manage members")
-    email, member_role = args["email"], args.get("role", "viewer")
+    if org.sees_roles(ctx.account):
+        member_role = args.get("role", "viewer")
+    elif args.get("role") not in (None, "developer"):
+        raise ToolError("only site admins choose a role; leave role out to add the person as a developer")
+    else:
+        member_role = "developer"
+    email = args["email"]
     created = None
     try:
         if accounts.find_by_email(ctx.db, email) is None:
@@ -100,7 +107,9 @@ def t_add_member(ctx, args):
     if created is not None:
         _rec(ctx, project, "account.create", target_id=created["id"], email=created["email"], role=created["role"])
     _rec(ctx, project, "member.add", target_id=added["id"], email=added["email"], role=member_role)
-    out = {"project": project["slug"], "email": added["email"], "role": member_role, "new_account": created is not None}
+    out = {"project": project["slug"], "email": added["email"], "new_account": created is not None}
+    if org.sees_roles(ctx.account):
+        out["role"] = member_role
     if not invites.has_password(accounts.get(ctx.db, added["id"])):
         raw = invites.issue(ctx.db, added["id"], "invite", ctx.account["id"], ctx.moment)
         _rec(ctx, project, "invite.create", target_id=added["id"], email=added["email"])
@@ -144,13 +153,13 @@ def t_cancel_invite(ctx, args):
     return {"project": project["slug"], "email": target["email"], "cancelled": True}
 
 
-@tool("set_member_role", "Change a member's role in a project (viewer, developer, manager, owner). Project owners and "
-      "admins.", {"project": {"type": "string"}, "email": {"type": "string"},
+@tool("set_member_role", "Change a member's role in a project (viewer, developer, manager, owner). Site admins only "
+      "(roles stay internal).", {"project": {"type": "string"}, "email": {"type": "string"},
                   "role": {"type": "string", "enum": list(projects.MEMBER_ROLES)}}, ["project", "email", "role"],
       level="write")
 def t_set_member_role(ctx, args):
+    _need_admin(ctx)
     project, role = _visible_project(ctx, args["project"])
-    _need_role(role, "owner", "manage members")
     target = _member(ctx, project, args["email"])
     _wrap(projects.set_member_role, ctx.db, project["id"], target["account_id"], args["role"])
     _rec(ctx, project, "member.role", target_id=target["account_id"], email=target["email"], to=args["role"],

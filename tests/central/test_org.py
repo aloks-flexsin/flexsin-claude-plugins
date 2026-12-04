@@ -138,7 +138,7 @@ def test_admins_give_designations_and_the_delivery_manager_role(team, conn, app)
 
 # ---------- roles stay internal ----------
 
-def test_people_see_designations_and_only_managers_of_members_see_roles(team, conn, app):
+def test_people_see_designations_and_only_admins_see_roles(team, conn, app):
     org_world(team, conn, app)
     dev_page = page(team['clients']['dev'], '/projects/alpha/settings/members')[1]
     assert 'SDE' in dev_page
@@ -148,9 +148,39 @@ def test_people_see_designations_and_only_managers_of_members_see_roles(team, co
     assert 'You are <strong>' not in board and 'SDE' in board                # their own designation instead
     assert '>developer<' not in page(team['clients']['dev'], '/projects')[1]
     assert 'SDE' in page(team['clients']['dev'], '/account')[1]
-    owner_page = page(team['clients']['owner'], '/projects/alpha/settings/members')[1]
-    assert 'Project Manager' in owner_page and 'SDE' in owner_page          # a PM picks roles when adding people
+    for who in ('owner', 'dm'):                                              # Project and Delivery Managers too
+        pm_page = page(team['clients'][who], '/projects/alpha/settings/members')[1]
+        assert 'Invite people' in pm_page and 'SDE' in pm_page, who
+        for word in ('Project Manager', 'role-list', 'role-form', 'name="role"', '<option value="viewer"'):
+            assert word not in pm_page, (who, word)
+    admin_page = page(team['clients']['admin'], '/projects/alpha/settings/members')[1]
+    assert 'role-list' in admin_page and 'name="role"' in admin_page
     assert 'You are <strong>Admin</strong>' in page(team['clients']['admin'], '/projects/alpha/tasks')[1]
+
+
+def test_a_project_manager_adds_people_without_a_role_and_only_admins_change_roles(team, conn, app):
+    org_world(team, conn, app)
+    owner, alpha = team['clients']['owner'], team['alpha']['id']
+    resp = post(owner, '/projects/alpha/members', email='stranger@example.com', role='owner')
+    assert resp.status_code in (200, 302)
+    stranger = acct(conn, 'stranger')['id']
+    assert projects.member_role(conn, alpha, stranger) == 'developer'           # a posted role is ignored
+    assert post(owner, '/projects/alpha/members/%s/role' % stranger, role='manager').status_code == 404
+    assert post(team['clients']['dm'], '/projects/alpha/members/%s/role' % stranger, role='manager').status_code == 404
+    assert projects.member_role(conn, alpha, stranger) == 'developer'
+    assert post(team['clients']['admin'], '/projects/alpha/members/%s/role' % stranger, role='manager').status_code == 302
+    assert projects.member_role(conn, alpha, stranger) == 'manager'
+    # over MCP the same: no roles for the Project Manager, set_member_role is an admin tool
+    raw = token(conn, 'owner')
+    assert all('role' not in m for m in ok(app, raw, 'list_members', project='alpha')['members'])
+    assert 'only site admins' in refused(app, raw, 'add_member', project='alpha', email='viewer2@example.com', role='owner')
+    added = ok(app, raw, 'add_member', project='alpha', email='viewer2@example.com')
+    assert 'role' not in added and projects.member_role(conn, alpha, acct(conn, 'viewer2')['id']) == 'developer'
+    assert 'only site admins' in refused(app, raw, 'set_member_role', project='alpha', email='viewer2@example.com',
+                                         role='owner')
+    admin = token(conn, 'admin')
+    listed = ok(app, admin, 'list_members', project='alpha')
+    assert listed['roles']['owner'] == 'Project Manager' and any(m.get('role') == 'Developer' for m in listed['members'])
 
 
 def test_mcp_hides_roles_and_keeps_the_organisation_for_admins(team, conn, app):

@@ -27,7 +27,8 @@ import re
 import secrets
 import urllib.parse
 
-from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, url_for
+from flask import (Blueprint, abort, current_app, g, jsonify, make_response, redirect, render_template, request,
+                   url_for)
 
 from . import accounts, audit, auth, ingest, mcp, sessions
 from .db import get_db
@@ -383,6 +384,20 @@ def token_post():
         return _error(exc)
 
 
+_ORIGIN_SAFE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
+
+
+def consent_csp(redirect_uri):
+    """The site's CSP with the client's callback origin added to `form-action`. Browsers apply `form-action` to the
+    redirect that follows a form POST too, so with `'self'` alone the Allow (and Deny) answer's 302 to the client's
+    callback (for example https://claude.ai/api/mcp/auth_callback) is blocked and the button seems to do nothing."""
+    from . import CSP
+    parts = urllib.parse.urlsplit(redirect_uri)
+    if parts.scheme not in ("https", "http") or not _ORIGIN_SAFE.match(parts.netloc or ""):
+        return CSP
+    return CSP.replace("form-action 'self'", "form-action 'self' %s://%s" % (parts.scheme, parts.netloc))
+
+
 def _page_error(exc):
     return render_template("oauth_error.html", message=exc.description), 400
 
@@ -399,8 +414,11 @@ def authorize():
                              state=exc.req["state"])
     if g.get("account") is None:
         return redirect(url_for("auth.signin", next=request.full_path))
-    return render_template("oauth_consent.html", client=client, req=req, back_to=urllib.parse.urlsplit(
-        req["redirect_uri"]).netloc, access_words=mcp.ACCESS_WORDS, days=ACCESS_DAYS, refresh_days=REFRESH_DAYS)
+    response = make_response(render_template(
+        "oauth_consent.html", client=client, req=req, back_to=urllib.parse.urlsplit(req["redirect_uri"]).netloc,
+        access_words=mcp.ACCESS_WORDS, days=ACCESS_DAYS, refresh_days=REFRESH_DAYS))
+    response.headers["Content-Security-Policy"] = consent_csp(req["redirect_uri"])
+    return response
 
 
 @bp.post("/oauth/authorize")

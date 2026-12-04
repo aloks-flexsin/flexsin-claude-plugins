@@ -137,11 +137,13 @@ Three internal levels of control, plus a designation that is all most people see
   (`POST /admin/org/designations`); each person gets one on Admin › Accounts (`POST /admin/accounts/<id>/designation`).
 - **Roles stay internal.** People see each other's designation, never a role: on Members, the project head ("You are
   ..." is replaced by their designation), the project list, the task page's assignee list and Account. Roles are shown
-  to admins everywhere, and on a project's Members page to the people who manage its members (its Project Managers and
-  Delivery Managers), who pick a role when they add someone. Over MCP, `whoami` gives `site_role` only to admins (and the
+  to site admins only, Project Managers and Delivery Managers included: they add people from Members without a role
+  (each joins as a developer), and only admins pick or change a role (the role form and `POST
+  .../members/<id>/role` answer 404 to anyone else). Over MCP, `whoami` gives `site_role` only to admins (and the
   supervisor and agent accounts), with `designation` and `can_create_projects` for everyone; `list_projects` gives
   `can_add_tasks`, `can_approve_plans` and `can_manage_members` instead of a role (admins also get `role`);
-  `list_members` gives designations, and roles only with `can_manage_members`. The REST API (`/api/v1/whoami`) still
+  `list_members` gives designations, and roles only to admins; `add_member` takes `role` from admins only (anyone
+  else's member joins as a developer); `set_member_role` is a site-admin tool. The REST API (`/api/v1/whoami`) still
   answers the role: the plugin's Supervisor reads it to know a supervisor token.
 - **MCP tools:** `create_project` (admins; Delivery Managers with `department`), `set_project_department` (admins, and
   the project's Delivery Managers within theirs), and for admins `list_org`, `save_department`,
@@ -939,7 +941,9 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   only). The page names the app (its own, unverified, name) and the host it sends the person back to, offers full or
   read-only access (read only when the app asked for `mcp:read`), and Allow or Deny (a form with the CSRF token). PKCE
   S256 is required and `resource`, when sent, must be this `/mcp`. An unknown client or a redirect URI that is not
-  registered gets an error page, never a redirect.
+  registered gets an error page, never a redirect. The consent page's own `Content-Security-Policy` adds the redirect
+  URI's origin to `form-action` (`oauth.consent_csp`): browsers apply `form-action` to the 302 that follows a form
+  POST, so with `'self'` alone Allow was blocked and seemed stuck. Every other page keeps `form-action 'self'`.
 - **Tokens** (`POST /oauth/token`): the code (10 minutes, once, same redirect URI, PKCE verifier) gives an ordinary `arm_`
   MCP token named "<app> (connected app)" for 30 days and an `amr_` refresh token for 90. A refresh retires the old pair
   and makes a new one; a refresh token used twice revokes every token of that sign-in. Revoking the token on My tokens,

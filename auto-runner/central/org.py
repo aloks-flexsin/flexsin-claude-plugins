@@ -1,9 +1,8 @@
 """The organisation: departments, designations and Delivery Managers. Only site admins see roles.
 
 - **Roles stay internal.** Site roles (admin, delivery_manager, user, supervisor, agent) and project roles (owner,
-  manager, developer, viewer) decide what a person may do. Only admins see them, plus the people who manage a
-  project's members (its Project Managers and Delivery Managers), who must pick a role when they add someone. Everyone
-  else sees each person's **designation** (Intern, SDE, ...), a name from a list admins keep.
+  manager, developer, viewer) decide what a person may do. Only site admins see them (and pick or change them);
+  a Project or Delivery Manager adds people without one, as developers. Everyone else sees each person's **designation** (Intern, SDE, ...), a name from a list admins keep.
 - **Project Manager** is the project role stored as `owner` (`projects.ROLE_LABELS`): everything inside the project,
   members included.
 - **Departments** group projects (`project.department_id`; a project in no department is seen by admins and its members

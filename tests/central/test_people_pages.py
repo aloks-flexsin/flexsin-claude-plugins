@@ -20,10 +20,12 @@ def invite(world, email='new@example.com', role='developer'):
 
 
 def test_members_show_last_active_and_a_self_saving_role(world, clock):
-    page = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
+    page = world['clients']['admin'].get('/projects/alpha/settings/members').get_data(as_text=True)
     assert 'active <time' in page                                            # their own sessions say when
     assert 'data-autosave' in page and 'class="btn autosave-btn">Save</button>' in page
     assert '<details class="pop row-menu">' in page and 'Remove from project' in page
+    owner = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
+    assert 'data-autosave' not in owner and 'Remove from project' in owner     # roles are for admins only
     viewer = world['clients']['viewer'].get('/projects/alpha/settings/members').get_data(as_text=True)
     assert 'data-autosave' not in viewer and 'Remove from project' not in viewer and 'Invite people' not in viewer
 
@@ -31,7 +33,7 @@ def test_members_show_last_active_and_a_self_saving_role(world, clock):
 def test_an_invite_shows_its_link_in_a_copy_field_and_waits_under_pending(world, clock):
     resp = invite(world)
     page = resp.get_data(as_text=True)
-    assert 'data-copy="invite-link"' in page and 'as Developer' in page and LINK.search(page)
+    assert 'data-copy="invite-link"' in page and 'as Developer' not in page and LINK.search(page)   # no role shown
     members = world['clients']['owner'].get('/projects/alpha/settings/members').get_data(as_text=True)
     assert 'Pending invites' in members and 'link expires <time' in members and '>in 3 days<' in members
     assert 'Cancel invite' in members
