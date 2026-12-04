@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-04
+
 ### Added
 - Central: departments, Delivery Managers and designations. Admins create departments and designations (Admin › Organisation), make Delivery Managers (who see only their departments' projects, create projects there and manage their members) and give each person a designation. The project owner role is now called Project Manager. Roles are internal: people see each other's designation, and only admins (and, on Members, the people who manage a project's members) see roles, on the pages and over MCP. Run `python -m central init-db` for the new tables and columns.
 
