@@ -1,5 +1,5 @@
 {
-  "description": "auto-runner: remind sessions in projects connected to the central service to plan work with /auto-runner:auto and send it with autotasks.py propose; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner:allow-edits lets one session edit for 12 hours).",
+  "description": "auto-runner: remind sessions in projects connected to the central service to plan work with /auto-runner:auto and send it with autotasks.py propose; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner:allow-edits lets one session edit for 12 hours). Before the central service's post_plan and finish_task tools, it adds the tokens and time the session spent on the task (the timesheet).",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -19,6 +19,16 @@
           {
             "type": "command",
             "command": "python \"${CLAUDE_PLUGIN_ROOT}/bin/autohook.py\" guard",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__(post_plan|finish_task)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/bin/autohook.py\" usage",
             "timeout": 10
           }
         ]

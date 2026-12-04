@@ -428,6 +428,34 @@ def wait_note(t, request_dir, note, on_error=None):
         return False
 
 
+TOKEN_KEYS = ('input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens')
+_CLI_TOKENS = (('input_tokens', 'input_tokens'), ('output_tokens', 'output_tokens'),
+               ('cache_read_tokens', 'cache_read_input_tokens'), ('cache_write_tokens', 'cache_creation_input_tokens'))
+
+
+def parse_tokens(output):
+    """The tokens of a `claude -p` call from the `usage` of its JSON result line (the line with total_cost_usd) ->
+    {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}, or None when the CLI reported none. Never
+    estimated."""
+    for line in reversed((output or '').splitlines()):
+        line = line.strip()
+        if not (line.startswith('{') and 'total_cost_usd' in line):
+            continue
+        try:
+            usage = json.loads(line).get('usage')
+        except (ValueError, AttributeError):
+            continue
+        if not isinstance(usage, dict):
+            return None
+        out = {}
+        for key, cli in _CLI_TOKENS:
+            v = usage.get(cli)
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                out[key] = v
+        return out or None
+    return None
+
+
 def _five_hour(entry):
     usage = entry.get('plan_usage') if isinstance(entry, dict) else None
     w = usage.get('five_hour') if isinstance(usage, dict) else None
@@ -437,7 +465,8 @@ def _five_hour(entry):
 
 def cost_facts(entries, attempts=None, baseline=None):
     """What a run or a plan cost (central task #34) from its `.auto/runs.jsonl` lines (or the planner's calls, in the
-    same shape) -> {cost_usd, duration_s, attempts, window_points}. `window_points` is the 5-hour utilization of the last
+    same shape) -> {cost_usd, duration_s, attempts, window_points}, plus the TOKEN_KEYS summed over the lines that carry
+    `tokens` (left out when none does). `window_points` is the 5-hour utilization of the last
     line minus that of the first, in percentage points, floored at 0; the newest line before the run (`baseline`) is
     the start instead when it is of the same 5-hour window. None when no line has usage."""
     entries = [e for e in entries if isinstance(e, dict)]
@@ -452,9 +481,14 @@ def cost_facts(entries, attempts=None, baseline=None):
         if before and before[1] == fives[0][1]:
             start = before
         points = round(max(0.0, (fives[-1][0] - start[0]) * 100), 1)
-    return {'cost_usd': round(sum(num(e.get('cost_usd')) for e in entries), 4),
-            'duration_s': round(sum(num(e.get('duration_s')) for e in entries), 1),
-            'attempts': len(entries) if attempts is None else attempts, 'window_points': points}
+    out = {'cost_usd': round(sum(num(e.get('cost_usd')) for e in entries), 4),
+           'duration_s': round(sum(num(e.get('duration_s')) for e in entries), 1),
+           'attempts': len(entries) if attempts is None else attempts, 'window_points': points}
+    counted = [e['tokens'] for e in entries if isinstance(e.get('tokens'), dict)]
+    if counted:                         # the timesheet's tokens (central timesheet.py); left out when no call reported any
+        for key in TOKEN_KEYS:
+            out[key] = int(sum(num(t.get(key)) for t in counted))
+    return out
 
 
 def runs_lines(auto_dir):

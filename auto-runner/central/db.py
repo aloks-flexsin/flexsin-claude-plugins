@@ -14,6 +14,7 @@ TABLES = (
     "project_task", "claude_identity", "runner", "notification", "push_subscription",
     "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share", "todo", "todo_check",
     "todo_file", "todo_link", "mcp_token", "mcp_confirm", "oauth_client", "oauth_code", "oauth_refresh",
+    "person_time",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -47,6 +48,7 @@ COLUMNS_ADDED = (
     ("project_task", "facts", "TEXT"),
     ("project", "client_shows_cost", "INTEGER NOT NULL DEFAULT 0"),
     ("project", "client_links", "INTEGER NOT NULL DEFAULT 0"),
+    ("project", "client_shows_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("todo", "repeat_days", "VARCHAR(7)"),
     ("todo", "est_minutes", "INTEGER"),
     ("todo", "part", "INTEGER"),

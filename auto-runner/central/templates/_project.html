@@ -22,6 +22,7 @@
   <nav class="head-actions" aria-label="Project">
     <a class="btn{% if pnav.blockers %} blockers{% endif %}" href="{{ url_for('blockers.blockers_page', slug=project.slug) }}">Blockers{% if pnav.blockers %} <span class="pill bad" title="blockers waiting for an answer">{{ pnav.blockers }}</span>{% endif %}</a>
     <a class="btn" href="{{ url_for('reports.report_page', slug=project.slug) }}">Report</a>
+    {% if pnav.can_timesheet %}<a class="btn" href="{{ url_for('timesheet.timesheet_page', slug=project.slug) }}">Timesheet</a>{% endif %}
     <a class="btn" href="{{ url_for('projects.members_page', slug=project.slug) }}">Project settings</a>
     {% if pnav.can_run %}<a class="btn primary" href="{{ url_for('tasks.task_new', slug=project.slug) }}">New task</a>{% endif %}
   </nav>

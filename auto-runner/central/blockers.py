@@ -12,7 +12,7 @@ import json
 
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
-from . import auth, deliveries, projects, sessions
+from . import auth, deliveries, persontime, projects, sessions
 from .access import project_access
 from .db import get_db
 
@@ -111,7 +111,22 @@ def _detail_page(blocker_id, error=None, status=200, form=None):
 @bp.get("/projects/<slug>/blockers/<blocker_id>")
 @project_access("viewer")
 def blocker_page(slug, blocker_id):
+    db = get_db()
+    row = _row(db, blocker_id)
+    if row["status"] in ANSWERABLE and projects.allows(g.project_role, deliveries.DECIDER_ROLE):
+        persontime.opened(db, g.project, g.account, "blocker", persontime.blocker_ref(blocker_id),
+                          persontime.blocker_task(blocker_id, _task_number(row)), auth.now())
     return _detail_page(blocker_id)
+
+
+def _task_number(row):
+    """The central task number the raised event names (`detail.task`), or None."""
+    try:
+        body = json.loads(row["body"])
+    except (TypeError, ValueError):
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail.get("task") if isinstance(detail, dict) else None
 
 
 @bp.post("/projects/<slug>/blockers/<blocker_id>/answer")
@@ -138,4 +153,6 @@ def blocker_answer(slug, blocker_id):
         abort(404)
     except deliveries.DecisionError as exc:
         return _detail_page(blocker_id, str(exc), 400, form)
+    persontime.decided(db, g.project, g.account, persontime.blocker_ref(blocker_id), "blocker.answer", auth.now())
+    db.commit()
     return redirect(url_for("blockers.blocker_page", slug=slug, blocker_id=blocker_id))

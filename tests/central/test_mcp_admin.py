@@ -75,7 +75,7 @@ def test_project_settings(team, conn, app):
     ok(app, owner, 'set_client_options', project='alpha', client_links=True, client_shows_cost=True)
     row = projects.get_by_slug(conn, 'alpha')
     assert row['client_links'] == 1 and row['client_shows_cost'] == 1 and row['share_frictions'] == 0
-    assert 'give client_shows_cost or client_links' in refused(app, owner, 'set_client_options', project='alpha')
+    assert 'give client_shows_cost, client_shows_tokens or client_links' in refused(app, owner, 'set_client_options', project='alpha')
     assert audit.rows(conn, 'project.client_links')[-1]['detail']['to'] is True
 
 

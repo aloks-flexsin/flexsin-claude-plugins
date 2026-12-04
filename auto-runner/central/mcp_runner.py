@@ -191,6 +191,37 @@ def _gate(ctx, project, row, args):
     return decision, reasons, converted, rounds, sha
 
 
+USAGE = {"type": "object", "description": "added by the auto-runner plugin's hook: {input_tokens, output_tokens, "
+                                          "cache_read_tokens, cache_write_tokens, seconds} this session spent on the "
+                                          "task; leave it out"}
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+MAX_TOKENS = 10 ** 10
+MAX_USAGE_SECONDS = 24 * 3600
+
+
+def usage_facts(value):
+    """A post_plan's or finish_task's `usage` (from the plugin's hook) -> the facts it adds: the four token counts and
+    `duration_s` (the session's time on the task; both add up per task, tasks.SUMMED), or {} when none was sent."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or set(value) - set(USAGE_KEYS) - {"seconds"}:
+        raise ToolError("usage is {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, seconds}")
+    out = {}
+    for key in USAGE_KEYS:
+        v = value.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= MAX_TOKENS:
+            raise ToolError("usage.%s is a whole number of tokens" % key)
+        out[key] = v
+    seconds = value.get("seconds")
+    if seconds is not None:
+        if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 <= seconds <= MAX_USAGE_SECONDS:
+            raise ToolError("usage.seconds is 0 to %d seconds" % MAX_USAGE_SECONDS)
+        out["duration_s"] = round(float(seconds), 1)
+    return out
+
+
 @tool("post_plan", "Post your plan for the claimed task. In auto mode the server's plan gate decides at once (the same "
       "checks as the Supervisor: queue items, an Acceptance line each, 'Needs a person' is 'None.', no restricted "
       "paths): approve (build now), changes (fix and post again) or a person decides. In manual mode a person decides.",
@@ -200,12 +231,15 @@ def _gate(ctx, project, row, args):
                                                     "'*Acceptance:*' line"},
            policy={"type": "string", "description": "the text of .claude/supervisor-policy.json, when the repository has it"},
            autonomy={"type": "string", "enum": ["auto", "manual"],
-                     "description": "the autonomy in .claude/auto.json, when the repository has it"}),
+                     "description": "the autonomy in .claude/auto.json, when the repository has it"},
+           usage=USAGE),
       ["project", "number", "claim", "plan", "items"], level="write")
 def t_post_plan(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     number = args["number"]
-    row = _call(tasks.post_plan, ctx.db, project, number, args["claim"], args["plan"], args["items"], ctx.moment)
+    spent = usage_facts(args.get("usage"))
+    row = _call(tasks.post_plan, ctx.db, project, number, args["claim"], args["plan"], args["items"], ctx.moment,
+                spent or None)
     audit.record(ctx.db, "task.plan.post", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
                  detail={"number": number, "via": "mcp"})
     ctx.db.commit()
@@ -321,7 +355,7 @@ def _tests(value):
       "the next session). Done is refused without a pull request URL and passing tests.",
       dict(PROJECT_ARGS, result={"type": "string", "enum": ["done", "stopped"]},
            branch={"type": "string"}, pr_url={"type": "string", "description": "the pull request's https URL"},
-           tests=TESTS, note={"type": "string"}),
+           tests=TESTS, note={"type": "string"}, usage=USAGE),
       ["project", "number", "claim", "result"], level="write")
 def t_finish_task(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
@@ -338,7 +372,7 @@ def t_finish_task(ctx, args):
             missing.append("passing tests (fix them, or report stopped)")
         if missing:
             raise ToolError("done needs " + " and ".join(missing))
-    facts = {"via": "mcp"}
+    facts = dict(usage_facts(args.get("usage")), via="mcp")
     if tests:
         facts.update(tests_run=tests, suite="%s: %s" % (tests["command"], tests["summary"] or ("passed" if tests["passed"] else "failed")))
         if "seconds" in tests:

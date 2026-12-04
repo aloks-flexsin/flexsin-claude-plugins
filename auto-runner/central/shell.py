@@ -46,6 +46,7 @@ def project_nav(db, project, account, role, now):
                            % ", ".join("?" * len(blockers.ANSWERABLE)), (project["id"],) + blockers.ANSWERABLE)["n"]
     members = db.query_one("SELECT COUNT(*) AS n FROM member WHERE project_id = ?", (project["id"],))["n"]
     return {"role": role, "members": members, "can_run": projects.allows(role, "developer"),
+            "can_timesheet": projects.allows(role, "manager"),
             "can_manage": projects.allows(role, "owner"), "can_tokens": projects.allows(role, "manager"),
             "open_tasks": sum(n for s, n in by.items() if s not in ("done", "done_elsewhere", "closed", "rejected")),
             "approval": by.get("plan_review", 0), "live_runs": live, "blockers": waiting,

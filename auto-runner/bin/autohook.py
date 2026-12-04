@@ -3,6 +3,7 @@
     python autohook.py prompt     # UserPromptSubmit: reads the hook input (JSON) on stdin
     python autohook.py guard      # PreToolUse (Edit, Write, MultiEdit, NotebookEdit)
     python autohook.py allow      # writes .auto/run/allow-<session_id> for the hook input's session
+    python autohook.py usage      # PreToolUse (the central service's post_plan and finish_task MCP tools)
 
 `prompt`: in a project whose `.claude/auto.json` has `central.enabled`, prints a one-line reminder (Claude Code adds a
 UserPromptSubmit hook's stdout to the conversation) that new work is planned with `/auto-runner:auto` and sent for
@@ -17,6 +18,14 @@ linked git worktree (`.git` is a file, as in the runner's worktree), and a sessi
 `allow` writes `.auto/run/allow-<session_id>` holding the time; it lets that one session edit until the file is deleted
 or ALLOW_HOURS pass. When the config or the hook input cannot be read the guard allows: it is opt-in and a parse error
 must never lock a person out of their own checkout.
+`usage` (the timesheet): before a session calls the central service's `post_plan` or `finish_task` tool, it adds a
+`usage` argument to the call: `{input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, seconds}` spent
+since the session's previous `claim_next`, `post_plan` or `finish_task` call, read from the session transcript
+(`transcript_path`). The transcript's format is internal to Claude Code and not documented, so this is best effort:
+assistant lines are counted once per message id (each field's largest copy), and anything it cannot read leaves the
+call unchanged (the timesheet then says "not recorded"). It only changes the call's input: it never approves the call,
+so the normal permission prompt still applies; and in auto permission mode it leaves the call alone, since a changed
+input can be denied there.
 Standard library only.
 """
 import importlib.util
@@ -173,6 +182,89 @@ def is_allow_prompt(hook_input):
     return words[:1] == [ALLOW_COMMAND] or words[:2] == [MANUAL_COMMAND, 'edits']
 
 
+USAGE_TOOLS = ('post_plan', 'finish_task')
+SPAN_TOOLS = ('claim_next', 'post_plan', 'finish_task')
+_USAGE_FIELDS = (('input_tokens', 'input_tokens'), ('output_tokens', 'output_tokens'),
+                 ('cache_read_tokens', 'cache_read_input_tokens'), ('cache_write_tokens', 'cache_creation_input_tokens'))
+MAX_TRANSCRIPT = 64 * 1024 * 1024        # read at most the last 64 MB of a transcript
+MAX_SECONDS = 24 * 3600
+
+
+def _tool_short(name):
+    """'mcp__flexsin-central__finish_task' -> 'finish_task' (only for MCP tool names)."""
+    return name.rsplit('__', 1)[-1] if isinstance(name, str) and name.startswith('mcp__') and '__' in name[5:] else ''
+
+
+def _when(text):
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(text.replace('Z', '+00:00')).timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _transcript_lines(path):
+    with open(path, 'rb') as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - MAX_TRANSCRIPT))
+        data = f.read()
+    for raw in data.decode('utf-8', 'replace').splitlines():
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            yield entry
+
+
+def span_usage(lines, current_id=None, now=None):
+    """The tokens and seconds since the newest SPAN_TOOLS call in transcript `lines` (other than `current_id`) ->
+    {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, seconds}, or None when no such call is found."""
+    entries = list(lines)
+    start = None
+    for i, e in enumerate(entries):
+        message = e.get('message') if e.get('type') == 'assistant' else None
+        content = message.get('content') if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if (isinstance(block, dict) and block.get('type') == 'tool_use' and block.get('id') != current_id
+                    and _tool_short(block.get('name')) in SPAN_TOOLS):
+                start = i
+    if start is None:
+        return None
+    started = _when(entries[start].get('timestamp'))
+    first = (entries[start].get('message') or {}).get('id')
+    per_message = {}
+    for e in entries[start + 1:]:
+        message = e.get('message') if e.get('type') == 'assistant' else None
+        usage = message.get('usage') if isinstance(message, dict) else None
+        if not isinstance(usage, dict) or (first and message.get('id') == first):
+            continue
+        seen = per_message.setdefault(message.get('id') or id(e), {})
+        for key, field in _USAGE_FIELDS:
+            v = usage.get(field)
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                seen[key] = max(seen.get(key, 0), v)
+    out = {key: sum(m.get(key, 0) for m in per_message.values()) for key, _ in _USAGE_FIELDS}
+    now = time.time() if now is None else now
+    out['seconds'] = int(min(MAX_SECONDS, max(0, now - started))) if started is not None else 0
+    return out
+
+
+def usage_input(hook_input, now=None):
+    """The PreToolUse output that adds `usage` to a post_plan or finish_task call, or None to leave the call alone."""
+    if _tool_short(hook_input.get('tool_name')) not in USAGE_TOOLS or hook_input.get('permission_mode') == 'auto':
+        return None
+    tool_input = hook_input.get('tool_input')
+    path = hook_input.get('transcript_path')
+    if not isinstance(tool_input, dict) or 'usage' in tool_input or not isinstance(path, str) or not path:
+        return None
+    usage = span_usage(_transcript_lines(path), hook_input.get('tool_use_id'), now)
+    if usage is None:
+        return None
+    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'updatedInput': dict(tool_input, usage=usage)}}
+
+
 def _read_input(stream):
     try:
         data = json.loads(stream.read() or '{}')
@@ -192,10 +284,15 @@ def main(argv=None, stdin=None, stdout=None, env=None, stderr=None, now=None):
     stderr = sys.stderr if stderr is None else stderr
     try:
         cmd = argv[:1]
-        if cmd not in (['prompt'], ['guard'], ['allow']):
+        if cmd not in (['prompt'], ['guard'], ['allow'], ['usage']):
             return 0
         hook_input = _read_input(stdin)
         if hook_input is None:
+            return 0
+        if cmd == ['usage']:
+            out = usage_input(hook_input, now)
+            if out:
+                stdout.write(json.dumps(out) + '\n')
             return 0
         if cmd == ['guard']:
             message = guard(hook_input, env, now)

@@ -4,7 +4,7 @@ the browser and no more. Each change also writes the page's own audit row, marke
 says "through Claude"), and the token's `mcp.<tool>` row.
 
 Read (any member): `my_work`, `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
-`project_report`, `client_summary`. Write (a token with full access): `edit_task`, `decide_plan`, `close_task`,
+`project_report`, `client_summary`, `project_timesheet`. Write (a token with full access): `edit_task`, `decide_plan`, `close_task`,
 `release_task`, `set_task_manual`, `take_task`, `answer_blocker`, `control_runner`, `hand_over_runner`,
 `mark_notifications_read`.
 """
@@ -146,6 +146,22 @@ def t_list_notifications(ctx, args):
 def t_project_report(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     return {"project": project["slug"], "report": summary.report(ctx.db, project, ctx.moment)}
+
+
+@tool("project_timesheet", "The project's timesheet (managers and above): each task delivered between two dates (UTC, "
+      "default this month so far) with its Claude hours, person hours, tokens and cost, and the totals.",
+      {"project": {"type": "string"}, "from": {"type": "string", "description": "YYYY-MM-DD"},
+       "to": {"type": "string", "description": "YYYY-MM-DD"}}, ["project"])
+def t_project_timesheet(ctx, args):
+    from . import timesheet
+    project, role = _visible_project(ctx, args["project"])
+    if not projects.allows(role, timesheet.ROLE):
+        raise ToolError("only managers and above see the timesheet")
+    try:
+        first, last = timesheet.parse_range(args.get("from"), args.get("to"), ctx.moment)
+    except ValueError as e:
+        raise ToolError("dates are YYYY-MM-DD (%s)" % e)
+    return {"project": project["slug"], **timesheet.as_json(timesheet.sheet(ctx.db, project, first, last))}
 
 
 @tool("client_summary", "A finished task's summary for the client, in plain markdown (no internals).",

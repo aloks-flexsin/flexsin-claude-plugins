@@ -30,6 +30,7 @@ TOOL_FOR = {
     "projects.share_frictions_set": "set_share_frictions",
     "reports.client_links_set": "set_client_options",
     "reports.client_shows_cost_set": "set_client_options",
+    "reports.client_shows_tokens_set": "set_client_options",
     "runners.control_runner": "control_runner",
     "runners.hand_over_runner": "hand_over_runner",
     "tasks.task_add": "add_task",

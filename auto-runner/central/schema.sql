@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS project (
     share_frictions INTEGER NOT NULL DEFAULT 1,
     autonomy VARCHAR(8) NOT NULL DEFAULT 'auto',  -- 'auto' (the supervisor decides) or 'manual' (a person decides)
     client_shows_cost INTEGER NOT NULL DEFAULT 0,  -- 1: a task's Client view shows its time and cost (task #35)
-    client_links INTEGER NOT NULL DEFAULT 0        -- 1: managers may share a done task's Client view by link (task #35)
+    client_links INTEGER NOT NULL DEFAULT 0,       -- 1: managers may share a done task's Client view by link (task #35)
+    client_shows_tokens INTEGER NOT NULL DEFAULT 0 -- 1: the client timesheet lists each task's tokens (timesheet.py)
 );
 
 CREATE TABLE IF NOT EXISTS member (
@@ -478,4 +479,20 @@ CREATE TABLE IF NOT EXISTS oauth_refresh (
     created_at VARCHAR(32) NOT NULL,
     expires_at VARCHAR(32) NOT NULL,
     used_at VARCHAR(32)
+);
+
+-- Person time on the timesheet (persontime.py): a row opens when a person who can decide opens a plan waiting for
+-- approval or a waiting blocker, and closes when they decide it (`seconds`, at most persontime.CAP) or when someone else
+-- does (`seconds` NULL: not counted).
+CREATE TABLE IF NOT EXISTS person_time (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    task_number INTEGER,                 -- NULL: a blocker not tied to a task
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id),
+    kind VARCHAR(16) NOT NULL,           -- plan or blocker
+    ref VARCHAR(128) NOT NULL,           -- task:<number> or blocker:<blocker_id>
+    opened_at VARCHAR(32) NOT NULL,
+    done_at VARCHAR(32),
+    action VARCHAR(64),
+    seconds INTEGER
 );
