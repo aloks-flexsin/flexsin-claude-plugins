@@ -43,7 +43,9 @@ def test_the_board_has_the_project_head_and_other_pages_a_breadcrumb(world, conn
     plan_waiting(world, conn)
     c = world['clients']['owner']
     board = c.get('/projects/alpha/tasks').get_data(as_text=True)
-    assert '<nav class="head-actions" aria-label="Project">' in board and 'You are <strong>owner</strong>' in board
+    assert '<nav class="head-actions" aria-label="Project">' in board and 'You are <strong>' not in board  # roles: admins only
+    admin_board = world['clients']['admin'].get('/projects/alpha/tasks').get_data(as_text=True)
+    assert 'You are <strong>Admin</strong>' in admin_board
     assert '>Project settings</a>' in board and 'href="/projects/alpha/tasks/new">New task' in board
     assert '<nav class="tabs"' not in board
     titles = {'/projects/alpha/runs': 'Runs', '/projects/alpha/blockers': 'Blockers',

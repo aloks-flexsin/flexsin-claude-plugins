@@ -14,7 +14,7 @@ import json
 
 from flask import current_app, g, request
 
-from . import auth, blockers, notifications, projects, push, runners, runs, tasks, ui
+from . import auth, blockers, notifications, org, projects, push, runners, runs, tasks, ui
 from .db import get_db
 
 RECENT = 12
@@ -46,6 +46,8 @@ def project_nav(db, project, account, role, now):
                            % ", ".join("?" * len(blockers.ANSWERABLE)), (project["id"],) + blockers.ANSWERABLE)["n"]
     members = db.query_one("SELECT COUNT(*) AS n FROM member WHERE project_id = ?", (project["id"],))["n"]
     return {"role": role, "members": members, "can_run": projects.allows(role, "developer"),
+            "sees_roles": org.sees_roles(account),
+            "designation": org.designation_of(db, account["id"]) if account else None,
             "can_timesheet": projects.allows(role, "manager"),
             "can_manage": projects.allows(role, "owner"), "can_tokens": projects.allows(role, "manager"),
             "open_tasks": sum(n for s, n in by.items() if s not in ("done", "done_elsewhere", "closed", "rejected")),

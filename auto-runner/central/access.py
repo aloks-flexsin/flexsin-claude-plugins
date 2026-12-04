@@ -1,7 +1,9 @@
 """Project pages and the `project_access(min_role)` guard (the rules are in projects.py).
 
-- `/projects` lists the projects the signed-in person may see; admins also get a form to create one, which needs the
-  project's repository URL (see projects.normalize_repo_url).
+- `/projects` lists the projects the signed-in person may see; admins and Delivery Managers also get a form to create
+  one, which needs the project's repository URL (see projects.normalize_repo_url) and, for a Delivery Manager, one of
+  their departments (org.py). Admins and the project's Delivery Managers move it between departments with
+  `POST /projects/<slug>/department` (audited `project.department`).
 - `/projects/<slug>` opens the project's board (the design's project page replaced the Overview). Settings: `/projects/<slug>/settings/members` (any member; owners and admins add, re-role and remove
   members), `/settings/repository` (the repository URL; owners and admins change it with `POST /projects/<slug>/repo`,
   audited as `project.repo_url`, and "Share runner frictions with the auto-runner project", on by default, switched by
@@ -17,7 +19,7 @@ import functools
 
 from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, frictions, identities, invites, projects, sessions, tokens, ui
+from . import accounts, audit, auth, frictions, identities, invites, org, projects, sessions, tokens, ui
 from .db import get_db
 
 bp = Blueprint("projects", __name__)
@@ -56,8 +58,12 @@ def _list_page(error=None, status=200, form=None):
     q = (request.args.get("q") or "").strip()[:200]
     if q:
         rows = [p for p in rows if q.lower() in (p["name"] + " " + p["slug"] + " " + (p["repo_url"] or "")).lower()]
-    page = render_template("projects.html", projects=rows, q=q,
-                           is_admin=g.account["role"] == projects.ADMIN, error=error, form=form or {})
+    can_create = projects.creates_projects(db, g.account)
+    is_admin = g.account["role"] == projects.ADMIN
+    managed = org.managed_departments(db, g.account)
+    depts = [d for d in org.departments(db) if is_admin or d["id"] in managed] if can_create else []
+    page = render_template("projects.html", projects=rows, q=q, is_admin=is_admin, can_create=can_create,
+                           departments=depts, error=error, form=form or {})
     return page, status
 
 
@@ -70,18 +76,22 @@ def projects_page():
 @bp.post("/projects")
 def project_create():
     account = g.get("account")
-    if account is None or account["role"] != projects.ADMIN:
-        abort(404)
     db = get_db()
+    if account is None or not projects.creates_projects(db, account):
+        abort(404)
     slug, name = request.form.get("slug", ""), request.form.get("name", "")
     repo_url = request.form.get("repo_url", "")
+    department_id = request.form.get("department_id") or None
     try:
-        project = projects.create(db, slug, name, _at(), repo_url)
+        if not projects.can_create(db, account, department_id):
+            raise projects.ProjectError("choose one of your departments")
+        project = projects.create(db, slug, name, _at(), repo_url, department_id)
     except projects.ProjectError as exc:
         # The refused URL is not shown again: it may hold a credential someone pasted by mistake.
         return _list_page(error=str(exc), status=400, form={"slug": slug.strip()[:64], "name": name.strip()[:200]})
     audit.record(db, "project.create", _at(), account_id=account["id"], project_id=project["id"],
-                 detail={"slug": project["slug"], "name": project["name"], "repo_url": project["repo_url"]})
+                 detail={"slug": project["slug"], "name": project["name"], "repo_url": project["repo_url"],
+                         "department_id": department_id})
     db.commit()
     return redirect(url_for("tasks.tasks_page", slug=project["slug"]))
 
@@ -90,7 +100,9 @@ def _members_page(error=None, status=200, form_email="", invite=None):
     """`invite`: {'email', 'link', 'new'} to show a just-made link once (never in a URL or a redirect)."""
     db = get_db()
     seen, links = accounts.last_active(db), invites.open_links(db, auth.now())
-    rows = [dict(m, last_active=seen.get(m["account_id"]), link_expires=links.get(m["account_id"]))
+    titles = org.names_by_account(db)
+    rows = [dict(m, last_active=seen.get(m["account_id"]), link_expires=links.get(m["account_id"]),
+                 designation=titles.get(m["account_id"]))
             for m in projects.members(db, g.project["id"])]
     page = render_template("project_members.html", project=g.project, members=[m for m in rows if not m["pending"]],
                            pending=[m for m in rows if m["pending"]],
@@ -120,10 +132,39 @@ def members_page(slug):
     return _members_page()
 
 
+def _department_choices(db):
+    """The departments the signed-in person may move this project into (admins: all; a Delivery Manager: theirs),
+    or [] when they may not move it."""
+    account = g.account
+    if account["role"] == projects.ADMIN:
+        return org.departments(db)
+    if org.in_managed_department(db, g.project, account):
+        managed = org.managed_departments(db, account)
+        return [d for d in org.departments(db) if d["id"] in managed]
+    return []
+
+
 def _repository_page(error=None, status=200):
+    db = get_db()
     return render_template("project_repository.html", project=g.project, error=error,
                            shares_frictions=frictions.shares(g.project), autonomy=projects.autonomy(g.project),
-                           can_manage=projects.allows(g.project_role, "owner")), status
+                           can_manage=projects.allows(g.project_role, "owner"),
+                           departments=_department_choices(db),
+                           department=org.department(db, g.project.get("department_id"))), status
+
+
+@bp.post("/projects/<slug>/department")
+@project_access("owner")
+def department_set(slug):
+    """Move the project into another department: admins (any, or none) and its Delivery Managers (one of theirs)."""
+    db = get_db()
+    choices = {d["id"] for d in _department_choices(db)}
+    wanted = request.form.get("department_id") or None
+    if not choices or (wanted is None and g.account["role"] != projects.ADMIN) or (wanted and wanted not in choices):
+        abort(404)
+    before = org.set_project_department(db, g.project["id"], wanted)
+    _record(db, "project.department", {"from": before, "to": wanted})
+    return redirect(url_for("projects.repository_page", slug=slug))
 
 
 @bp.get("/projects/<slug>/settings/repository")

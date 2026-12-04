@@ -56,7 +56,7 @@ def test_invites_do_not_offer_or_accept_supervisor(conn):
 
 def test_admin_shows_the_role_but_refuses_changes_to_or_from_it(conn, as_root, bob, sup):
     page = as_root.get('/admin/accounts').get_data(as_text=True)
-    assert 'sup@example.com' in page and 'supervisor' in page
+    assert 'sup@example.com' in page and 'Supervisor' in page
     assert 'value="supervisor"' not in page                   # not offered as a choice
     assert post(as_root, '/admin/accounts/%s/role' % bob['id'], role='supervisor').status_code == 400
     assert post(as_root, '/admin/accounts/%s/role' % sup['id'], role='user').status_code == 400

@@ -9,10 +9,15 @@ import secrets
 
 from . import passwords
 
-ROLES = ("admin", "user", "supervisor")
-INVITE_ROLES = ("admin", "user")      # what an invite or the add-account form may give; a supervisor is made by the CLI only
+ROLES = ("admin", "delivery_manager", "user", "supervisor")
+INVITE_ROLES = ("admin", "delivery_manager", "user")   # what an invite or the add-account form may give; a supervisor
+                                                       # is made by the CLI only
+ADMIN_ROLE = "admin"
+DELIVERY_MANAGER = "delivery_manager"   # manages the projects of their departments (org.py)
 SUPERVISOR = "supervisor"
 AGENT = "agent"                       # an agent account (MCP pivot, phase 4): no sign-in, works through its MCP token
+ROLE_LABELS = {"admin": "Admin", "delivery_manager": "Delivery Manager", "user": "Member", "supervisor": "Supervisor",
+               "agent": "Agent"}
 AGENT_DOMAIN = "agents.invalid"       # agent emails are `<handle>@agents.invalid` (a reserved name: no mail goes there)
 AGENT_HANDLE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
 NO_PASSWORD = "!"                     # never verifies (the same marker as invites.NO_PASSWORD)

@@ -246,7 +246,7 @@
         <select id="r-who" name="assignee">
           <option value="">{% if task.assignee_id %}{{ task.assignee_email | display_name }} (keep){% else %}The pool (keep){% endif %}</option>
           {% if task.assignee_id %}<option value="pool">The pool: any runner takes it</option>{% endif %}
-          {% for m in assignees %}{% if m.account_id != task.assignee_id %}<option value="{{ m.account_id }}">{{ m.email | display_name }} ({{ m.role }})</option>{% endif %}{% endfor %}
+          {% for m in assignees %}{% if m.account_id != task.assignee_id %}<option value="{{ m.account_id }}">{{ m.email | display_name }}{% if m.designation %} ({{ m.designation }}){% endif %}</option>{% endif %}{% endfor %}
         </select>
         <button type="submit" class="btn danger">{{ "Take back from runner" if task.claim_id else "Save" }}</button>
         <p class="muted small">The assignee, a manager or above. Keeping the person and saving releases the runner's claim.</p>

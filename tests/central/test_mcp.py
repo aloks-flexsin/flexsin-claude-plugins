@@ -234,7 +234,7 @@ def test_a_read_token_sees_and_runs_only_the_read_tools(team, conn, app):
 
 def test_whoami(team, conn, app):
     out = ok(app, token(conn), 'whoami')
-    assert out['email'] == 'owner@example.com' and out['access'] == 'full' and out['site_role'] == 'user'
+    assert out['email'] == 'owner@example.com' and out['access'] == 'full' and out['site_role'] is None   # roles stay internal (org.py)
     assert out['today'] == '2026-11-23' and out['weekday'] == 'Monday' and out['utc_offset_minutes'] == 0
     assert 'add_todo' in out['tools']
     assert ok(app, token(conn, 'admin'), 'whoami')['site_role'] == 'admin'
@@ -343,7 +343,8 @@ def test_every_change_is_audited_with_the_token(team, conn, app):
 def test_projects_and_tasks_follow_the_persons_role(team, conn, app):
     dev, viewer = token(conn, 'dev'), token(conn, 'viewer')
     projects_out = ok(app, dev, 'list_projects')['projects']
-    assert projects_out == [{'slug': 'alpha', 'name': 'Alpha', 'role': 'developer', 'can_add_tasks': True}]
+    assert projects_out == [{'slug': 'alpha', 'name': 'Alpha', 'can_add_tasks': True, 'can_approve_plans': False,
+                            'can_manage_members': False}]           # no role: roles stay internal (org.py)
     assert ok(app, viewer, 'list_projects')['projects'][0]['can_add_tasks'] is False
     added = ok(app, dev, 'add_task', project='alpha', title='CSV export', description='Customers asked for it.')
     assert added['number'] == 1 and added['status'] == 'open'

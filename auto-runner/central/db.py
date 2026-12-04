@@ -14,7 +14,7 @@ TABLES = (
     "project_task", "claude_identity", "runner", "notification", "push_subscription",
     "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share", "todo", "todo_check",
     "todo_file", "todo_link", "mcp_token", "mcp_confirm", "oauth_client", "oauth_code", "oauth_refresh",
-    "person_time",
+    "person_time", "department", "designation", "department_manager",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -54,6 +54,8 @@ COLUMNS_ADDED = (
     ("todo", "part", "INTEGER"),
     ("todo", "parts", "INTEGER"),
     ("todo", "split_of", "INTEGER"),
+    ("project", "department_id", "VARCHAR(64)"),
+    ("account", "designation_id", "VARCHAR(64)"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 

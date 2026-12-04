@@ -15,7 +15,8 @@
     <h1>{{ project.name }}{% if project.repo_url %} <small>{{ repo_short(project).rsplit("/", 1)[-1] }}</small>{% elif pnav.show_slug %} <small>{{ project.slug }}</small>{% endif %}</h1>
     <div class="project-meta">
       {% if project.repo_url %}<span>{{ repo_short(project) }}</span><span aria-hidden="true">·</span>{% endif %}
-      <span>You are <strong>{{ pnav.role }}</strong></span><span aria-hidden="true">·</span>
+      {% if pnav.sees_roles %}<span>You are <strong>{{ pnav.role | role_label }}</strong></span><span aria-hidden="true">·</span>
+      {% elif pnav.designation %}<span>{{ pnav.designation }}</span><span aria-hidden="true">·</span>{% endif %}
       <span>{{ pnav.members }} member{{ "s" if pnav.members != 1 }}</span>
     </div>
   </div>

@@ -36,7 +36,7 @@
       <label for="a-email">Email</label>
       <input id="a-email" type="email" name="email" value="{{ form_email }}" required>
       <label for="a-role">Role</label>
-      <select id="a-role" name="role">{% for r in invite_roles %}<option value="{{ r }}"{% if r == "user" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      <select id="a-role" name="role">{% for r in invite_roles %}<option value="{{ r }}"{% if r == "user" %} selected{% endif %}>{{ r | role_label }}</option>{% endfor %}</select>
       <button type="submit" class="btn primary">Add account</button>
       <p class="muted small">You get a one-time link to send them; they set their own password.</p>
     </form>
@@ -50,11 +50,12 @@
     {{ ui.person(a.email, a.name, a.email) }}
     <span class="muted grow-sm">{{ a.projects }} project{{ "s" if a.projects != 1 }} · {% if a.last_active %}active {{ ui.when(a.last_active) }}{% else %}not active recently{% endif %}</span>
     {% if a.disabled %}{{ ui.status("account", "disabled") }}{% elif a.pending and a.role != "agent" %}{{ ui.status("account", "invited") }}{% endif %}
-    {% if a.role in ("supervisor", "agent") %}<span class="pill">{{ a.role }}</span>{% else %}
+    {% if a.designation %}<span class="chip tone-neutral designation">{{ a.designation }}</span>{% endif %}
+    {% if a.role in ("supervisor", "agent") %}<span class="pill">{{ a.role | role_label }}</span>{% else %}
     <form method="post" action="{{ url_for('admin.account_role', account_id=a.id) }}" class="inline role-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="role" aria-label="Role for {{ a.email }}" data-autosave>
-        {% for r in invite_roles %}<option value="{{ r }}"{% if r == a.role %} selected{% endif %}>{{ r }}</option>{% endfor %}
+        {% for r in invite_roles %}<option value="{{ r }}"{% if r == a.role %} selected{% endif %}>{{ r | role_label }}</option>{% endfor %}
       </select>
       <button type="submit" class="btn autosave-btn">Save</button>
     </form>{% endif %}
@@ -67,6 +68,17 @@
           <input id="n-{{ a.id }}" type="text" name="name" value="{{ a.name or '' }}" maxlength="100" placeholder="{{ a.email | display_name }}">
           <button type="submit" class="btn">Save name</button>
         </form>
+        {% if a.role != "agent" %}
+        <form method="post" action="{{ url_for('admin.account_designation', account_id=a.id) }}" class="name-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="d-{{ a.id }}">Designation</label>
+          <select id="d-{{ a.id }}" name="designation_id">
+            <option value="">None</option>
+            {% for d in designations %}<option value="{{ d.id }}"{% if d.name == a.designation %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="btn">Save designation</button>
+        </form>
+        {% endif %}
         {% if a.role != "agent" %}
         <form method="post" action="{{ url_for('admin.account_reset_password', account_id=a.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -31,7 +31,7 @@ import urllib.parse
 
 from flask import Blueprint, Response, current_app, g, jsonify, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, db as dbmod, ingest, projects, sessions, tasks, todos, ui
+from . import accounts, audit, auth, db as dbmod, ingest, org, projects, sessions, tasks, todos, ui
 from .db import get_db
 
 bp = Blueprint("mcp", __name__)
@@ -323,7 +323,11 @@ def _visible_project(ctx, slug):
 def t_whoami(ctx, args):
     offset = ctx.offset
     now = todos.local_now(offset, ctx.moment)
-    return {"email": ctx.account["email"], "name": ctx.account["name"], "site_role": ctx.account["role"],
+    role = ctx.account["role"]
+    shown = role if role in (projects.ADMIN, accounts.SUPERVISOR, accounts.AGENT) else None   # roles stay internal (org.py)
+    return {"email": ctx.account["email"], "name": ctx.account["name"], "site_role": shown,
+            "designation": org.designation_of(ctx.db, ctx.account["id"]),
+            "can_create_projects": projects.creates_projects(ctx.db, ctx.account),
             "access": ctx.token["access"],
             "access_means": ACCESS_WORDS[ctx.token["access"]], "token_expires": ctx.token["expires_at"],
             "today": now.date().isoformat(), "weekday": now.strftime("%A"), "time": now.strftime("%H:%M"),
@@ -374,11 +378,17 @@ def t_todo_hours(ctx, args):
             "day_limit_hours": todos.DAY_LIMIT / 60}
 
 
-@tool("list_projects", "The central projects the person is a member of, with their role.")
+@tool("list_projects", "The central projects the person may see, with what they may do in each.")
 def t_list_projects(ctx, args):
-    return {"projects": [{"slug": p["slug"], "name": p["name"], "role": projects.effective_role(ctx.db, p, ctx.account),
-                          "can_add_tasks": tasks._can_run(ctx.db, p, ctx.account)}
-                         for p in projects.visible_to(ctx.db, ctx.account)]}
+    out = []
+    for p in projects.visible_to(ctx.db, ctx.account):
+        role = projects.effective_role(ctx.db, p, ctx.account)
+        row = {"slug": p["slug"], "name": p["name"], "can_add_tasks": tasks._can_run(ctx.db, p, ctx.account),
+               "can_approve_plans": projects.allows(role, "manager"), "can_manage_members": projects.allows(role, "owner")}
+        if org.sees_roles(ctx.account):
+            row["role"] = role
+        out.append(row)
+    return {"projects": out}
 
 
 @tool("list_tasks", "Tasks of one project the person is a member of, newest first.", {
@@ -658,10 +668,12 @@ TOOLSETS = {
     "notifications": ("list_notifications", "mark_notifications_read"),
     "reports": ("project_report", "client_summary", "project_timesheet"),
     "project_admin": ("list_members", "add_member", "reinvite_member", "cancel_invite", "set_member_role", "remove_member",
-                      "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options"),
-    "site_admin": ("create_project", "list_accounts", "list_agents", "create_agent", "watcher_retirement",
+                      "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options",
+                      "create_project", "set_project_department"),
+    "site_admin": ("list_accounts", "list_agents", "create_agent", "watcher_retirement",
                    "create_account", "set_account_role", "set_account_disabled", "set_account_name", "account_link",
-                   "revoke_account_tokens", "list_frictions", "mute_friction", "unmute_friction"),
+                   "revoke_account_tokens", "list_frictions", "mute_friction", "unmute_friction",
+                   "list_org", "save_department", "set_department_managers", "save_designation", "set_account_designation"),
 }
 
 

@@ -9,7 +9,7 @@
       <label class="sr-only" for="p-q">Search projects</label>
       <input id="p-q" type="search" name="q" value="{{ q }}" placeholder="Search projects" maxlength="200">
     </form>
-    {% if is_admin %}<a class="btn primary" href="#create" data-open="create">Create a project</a>{% endif %}
+    {% if can_create %}<a class="btn primary" href="#create" data-open="create">Create a project</a>{% endif %}
   </div>
 </div>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
@@ -22,7 +22,7 @@
     <span class="project-card-name">{% if p.nav.blockers %}<svg class="mk mk-bad" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Blocked"><path d="M6 1l5.5 10H.5z" fill="currentColor"/></svg>{% elif p.nav.approval %}<svg class="mk mk-attn" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Waits for you"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>{% elif p.nav.live_runs %}<svg class="mk mk-run" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Running"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor"/></svg>{% endif %} {{ p.name }}</span>
     <span class="muted">{{ (p.repo_url or "no repository yet") | replace("https://", "") | replace(".git", "") }}</span>
     <span class="project-card-meta">
-      <span class="chip tone-neutral">{{ p.nav.role }}</span>
+      {% if is_admin %}<span class="chip tone-neutral">{{ p.nav.role | role_label }}</span>{% endif %}
       {% if p.nav.approval %}<span class="chip tone-attention"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.approval }} plan{{ "s" if p.nav.approval != 1 }} to approve</span>{% endif %}
       {% if p.nav.blockers %}<span class="chip tone-bad"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.blockers }} blocker{{ "s" if p.nav.blockers != 1 }}</span>{% endif %}
       {% if p.nav.live_runs %}<span class="chip tone-info"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.live_runs }} running</span>{% endif %}
@@ -32,9 +32,9 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="empty"><p>You are not a member of any project yet. An owner or admin invites you from the project's Settings.</p></div>
+<div class="empty"><p>You are not a member of any project yet. A Project Manager or admin invites you from the project's Settings.</p></div>
 {% endif %}
-{% if is_admin %}
+{% if can_create %}
 <details class="card" id="create"{% if error %} open{% endif %}>
 <summary><strong>Create a project</strong></summary>
 <form method="post" action="{{ url_for('projects.project_create') }}" class="stack">
@@ -45,6 +45,10 @@
     (the repository's name; <code>owner-repo</code> when that slug is taken).</p>
   <label>Slug (optional) <input type="text" name="slug" value="{{ form.slug }}" pattern="[a-z0-9-]+" maxlength="64"></label>
   <label>Name (optional) <input type="text" name="name" value="{{ form.name }}" maxlength="200"></label>
+  <label>Department <select name="department_id"{% if not is_admin %} required{% endif %}>
+    {% if is_admin %}<option value="">No department</option>{% endif %}
+    {% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
+  </select></label>
   <button type="submit" class="btn primary">Create project</button>
 </form>
 </details>

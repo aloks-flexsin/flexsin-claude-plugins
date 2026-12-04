@@ -1,8 +1,11 @@
 """Projects, their members and the access model.
 
-- A project has a slug (lower-case letters, digits and dashes) and a name. Only admins create projects.
+- A project has a slug (lower-case letters, digits and dashes) and a name. Admins create projects, and Delivery
+  Managers in their own departments (org.py).
 - Members hold one role: owner > manager > developer > viewer. A role includes everything the roles below it may do.
-- Admins see and manage every project as if they were its owner, without being a member.
+  The owner role is shown as "Project Manager" (`ROLE_LABELS`).
+- Admins see and manage every project as if they were its owner, without being a member. A Delivery Manager does the
+  same for the projects of the departments they manage.
 - Anyone else who is not a member with at least the needed role gets 404, never 403, so a project's existence is
   not revealed to people outside it.
 - Owners and admins manage members. The last owner of a project cannot be removed or demoted.
@@ -16,11 +19,12 @@ import re
 import secrets
 from urllib.parse import unquote, urlsplit
 
-from . import accounts
+from . import accounts, org
 
 MEMBER_ROLES = ("viewer", "developer", "manager", "owner")
 RANK = {role: rank for rank, role in enumerate(MEMBER_ROLES)}
 ADMIN = "admin"
+ROLE_LABELS = {"viewer": "Viewer", "developer": "Developer", "manager": "Manager", "owner": "Project Manager"}
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 MAX_NAME = 200
 MAX_REPO_URL = 500
@@ -151,7 +155,7 @@ def _refuse_taken_repo(db, key, project_id=None):
         raise ProjectError('this repository already belongs to project "%s": one project per repository' % other["slug"])
 
 
-def create(db, slug, name, now, repo_url):
+def create(db, slug, name, now, repo_url, department_id=None):
     """Create and commit a project; return its row. One project per repository: a repository that another project
     already has (in any URL form) is refused. An empty slug is filled in from the repository (slug_from_repo, or
     '<owner>-<repo>' when taken) and an empty name with the repository's name."""
@@ -169,8 +173,25 @@ def create(db, slug, name, now, repo_url):
     project_id = secrets.token_hex(16)
     db.execute("INSERT INTO project (id, slug, name, repo_url, repo_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                (project_id, slug, name, repo_url, key, now))
+    if department_id:
+        db.execute("UPDATE project SET department_id = ? WHERE id = ?", (department_id, project_id))
     db.commit()
     return get_by_slug(db, slug)
+
+
+def can_create(db, account, department_id):
+    """May the account create a project in `department_id` (None: in no department)? Admins anywhere; a Delivery
+    Manager only in a department they manage."""
+    if not accounts.is_enabled(account):
+        return False
+    if account["role"] == ADMIN:
+        return True
+    return bool(department_id) and department_id in org.managed_departments(db, account)
+
+
+def creates_projects(db, account):
+    """Does the account see the "New project" form at all?"""
+    return accounts.is_enabled(account) and (account["role"] == ADMIN or bool(org.managed_departments(db, account)))
 
 
 def set_repo_url(db, project_id, repo_url):
@@ -212,13 +233,22 @@ def get_by_slug(db, slug):
 
 
 def visible_to(db, account):
-    """The projects an account may see: all for an enabled admin, else the ones it is a member of."""
+    """The projects an account may see: all for an enabled admin, else the ones it is a member of, plus for a Delivery
+    Manager every project of the departments they manage."""
     if not accounts.is_enabled(account):
         return []
     if account["role"] == ADMIN:
         return db.query("SELECT * FROM project ORDER BY slug")
-    return db.query("SELECT p.*, m.role AS member_role FROM project p JOIN member m ON m.project_id = p.id"
+    rows = db.query("SELECT p.*, m.role AS member_role FROM project p JOIN member m ON m.project_id = p.id"
                     " WHERE m.account_id = ? ORDER BY p.slug", (account["id"],))
+    managed = org.managed_departments(db, account)
+    if managed:
+        seen = {r["id"] for r in rows}
+        marks = ", ".join("?" for _ in managed)
+        rows = rows + [r for r in db.query("SELECT * FROM project WHERE department_id IN (%s) ORDER BY slug" % marks,
+                                           tuple(sorted(managed))) if r["id"] not in seen]
+        rows.sort(key=lambda r: r["slug"])
+    return rows
 
 
 def member_role(db, project_id, account_id):
@@ -227,11 +257,14 @@ def member_role(db, project_id, account_id):
 
 
 def effective_role(db, project, account):
-    """'admin' for an enabled admin, the member role for a member, else None."""
+    """'admin' for an enabled admin; 'owner' (Project Manager) for a Delivery Manager of the project's department; the
+    member role for a member; else None."""
     if project is None or not accounts.is_enabled(account):
         return None
     if account["role"] == ADMIN:
         return ADMIN
+    if org.in_managed_department(db, project, account):
+        return "owner"
     return member_role(db, project["id"], account["id"])
 
 

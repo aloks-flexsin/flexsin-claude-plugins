@@ -15,10 +15,14 @@ def member_roles(conn, team):
 
 def test_members_are_listed_for_every_member(team, conn, app):
     out = ok(app, token(conn, 'viewer'), 'list_members', project='alpha')
-    assert out['your_role'] == 'viewer'
-    assert {(m['email'], m['role']) for m in out['members']} == {
-        ('owner@example.com', 'owner'), ('manager@example.com', 'manager'), ('viewer@example.com', 'viewer'),
-        ('dev@example.com', 'developer')}
+    assert out['can_manage_members'] is False and 'roles' not in out
+    assert {m['email'] for m in out['members']} == {'owner@example.com', 'manager@example.com', 'viewer@example.com',
+                                                    'dev@example.com'}
+    assert all('role' not in m for m in out['members'])                    # roles stay internal (org.py)
+    owner = ok(app, token(conn, 'owner'), 'list_members', project='alpha')
+    assert owner['can_manage_members'] is True and {(m['email'], m['role']) for m in owner['members']} == {
+        ('owner@example.com', 'Project Manager'), ('manager@example.com', 'Manager'), ('viewer@example.com', 'Viewer'),
+        ('dev@example.com', 'Developer')}
 
 
 def test_only_owners_and_admins_manage_members(team, conn, app):

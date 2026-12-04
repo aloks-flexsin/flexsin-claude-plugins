@@ -344,11 +344,17 @@ def theme():
     return "dark" if request.cookies.get("theme") == "dark" else "light"
 
 
+def role_label(role):
+    """A role's name as people read it: "owner" -> "Project Manager", "delivery_manager" -> "Delivery Manager"."""
+    from . import accounts, projects
+    return projects.ROLE_LABELS.get(role) or accounts.ROLE_LABELS.get(role) or (role or "")
+
+
 def init_app(app):
     from markupsafe import Markup
     app.context_processor(lambda: {"theme": theme()})
     env = app.jinja_env
     env.filters.update(ago=ago, when_abs=when_abs, iso=iso, reason_text=reason_text, next_step=next_step,
                        runner_label=runner_label, display_name=display_name, initials=initials, pr_label=pr_label,
-                       md=lambda t: Markup(md(t)))
+                       role_label=role_label, md=lambda t: Markup(md(t)))
     env.globals.update(ui_status=status, ui_duration=duration)
