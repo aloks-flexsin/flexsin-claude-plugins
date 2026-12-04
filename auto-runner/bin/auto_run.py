@@ -945,15 +945,25 @@ def _is_test_path(rel):
     return bool(TEST_FILE.search(rel)) or 'tests' in rel.split('/')[:-1]
 
 
+NOT_RUNNABLE = ('.md', '.txt', '.rst', '.json', '.yml', '.yaml', '.toml', '.csv', '.snap', '.html', '.css', '.svg', '.png',
+                '.jpg', '.ini', '.cfg', '.lock', '.sql')
+
+
+def _runnable_test(rel):
+    """A test file a test runner can be handed: a test path (`_is_test_path`) that is not a doc, data or fixture file."""
+    return _is_test_path(rel) and not rel.lower().endswith(NOT_RUNNABLE)
+
+
 def item_tests(wt, block, commits):
-    """-> sorted worktree-relative paths of one item's own tests: files named on its `*Acceptance:*` line that exist in the
-    worktree, plus test files changed by `commits` (SHAs). Never a path outside the worktree."""
+    """-> sorted worktree-relative paths of one item's own tests: test files named on its `*Acceptance:*` line that exist in
+    the worktree, plus test files changed by `commits` (SHAs). Only `_runnable_test` paths: a doc, data or source file named
+    on the line (for example `docs/x.md`) is never handed to the test runner. Never a path outside the worktree."""
     root = Path(wt).resolve()
     found = set()
 
     def add(raw):
         p = (root / raw.strip().replace('\\', '/')).resolve()
-        if p.is_file() and root in p.parents:
+        if p.is_file() and root in p.parents and _runnable_test(p.relative_to(root).as_posix()):
             found.add(p.relative_to(root).as_posix())
 
     for line in block.splitlines():
@@ -964,7 +974,7 @@ def item_tests(wt, block, commits):
     for sha in commits:
         for name in git(wt, 'show', '--name-only', '--format=', sha, check=False).splitlines():
             name = name.strip().replace('\\', '/')
-            if name and _is_test_path(name):
+            if name:
                 add(name)
     return sorted(found)
 
