@@ -232,6 +232,17 @@ def get_by_slug(db, slug):
     return db.query_one("SELECT * FROM project WHERE slug = ?", ((slug or "").lower(),))
 
 
+def delete(db, project_id):
+    """Delete a project for good, with everything in it: the schema's ON DELETE CASCADE removes its members, tokens,
+    tasks, plans, blockers, runners, events and files. Accounts stay; audit rows stay without their project; people's
+    own to-dos stay, no longer tied to a task of it; a friction whose drafted task goes is watched again. Return True
+    when a project was deleted. The caller commits."""
+    db.execute("UPDATE todo SET task_number = NULL WHERE project_id = ?", (project_id,))
+    db.execute("UPDATE friction_signature SET state = 'watching', task_number = NULL"
+               " WHERE task_project_id = ? AND state = 'drafted'", (project_id,))
+    return db.execute("DELETE FROM project WHERE id = ?", (project_id,)).rowcount > 0
+
+
 def visible_to(db, account):
     """The projects an account may see: all for an enabled admin, else the ones it is a member of, plus for a Delivery
     Manager every project of the departments they manage."""

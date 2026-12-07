@@ -674,7 +674,11 @@ Delivery words for real pushes are **unverified** until push is tried live.
   Recent activity | History and Runners | Runs (`shell.board_lower`). Every other project page has a breadcrumb back to
   the board and its own heading. Counts come from `shell.project_nav`, injected into every page that has `g.project`.
 - **Settings**: Members (`/settings/members`), Repository (`/settings/repository`), Machine tokens (`/settings/tokens`;
-  `/projects/<slug>/tokens` redirects). The projects list is cards with what waits in each.
+  `/projects/<slug>/tokens` redirects). At the end of Repository, site admins get **Delete project**
+  (`POST /projects/<slug>/delete`, audited `project.delete`, 404 for anyone else): type the slug, then confirm. The
+  project goes for every member with its tasks, plans, blockers, runs, screenshots, timesheet and machine tokens, and
+  cannot be brought back; accounts, audit rows, people's own to-dos and the git repository stay. Tests:
+  `tests/central/test_project_delete.py`. The projects list is cards with what waits in each.
 
 ## People and access (UX audit PR 5)
 
@@ -866,7 +870,7 @@ exactly the rights they have there, and no more.
   - site admins: `create_project`, `create_account`, `set_account_role`, `set_account_disabled`, `set_account_name`,
     `account_link`, `revoke_account_tokens` (also the account's MCP tokens), `mute_friction`, `unmute_friction`;
   - everyone: `set_my_name`.
-- **Nothing deletes a to-do, task, file or account.** Deleting stays on the web, and so do signing in and out,
+- **Nothing deletes a project, to-do, task, file or account.** Deleting stays on the web, and so do signing in and out,
   passwords, project machine tokens, client links, push subscriptions and file uploads. An invite or reset link (the way
   a person sets a password) comes back once, as the page shows it.
 - **Audit.** Every change writes the page's own audit row with `via: mcp` (the board's activity says "through

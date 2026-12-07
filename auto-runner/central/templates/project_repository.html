@@ -85,4 +85,15 @@
   </form>
   {% endif %}
 </section>
+{% if can_delete %}
+<section class="card">
+  <h2>Delete project</h2>
+  <p class="muted">{{ delete_detail }}</p>
+  <form method="post" action="{{ url_for('projects.project_delete', slug=project.slug) }}" class="stack" data-confirm="Delete {{ project.name }}?" data-confirm-detail="{{ delete_detail }}" data-confirm-action="Delete project">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Type <code>{{ project.slug }}</code> to delete it <input type="text" name="typed_slug" maxlength="64" required autocomplete="off"></label>
+    <button type="submit" class="btn danger">Delete project</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}
