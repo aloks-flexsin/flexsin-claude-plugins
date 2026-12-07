@@ -11,6 +11,7 @@ All notable changes to this project are written here (Keep a Changelog).
 - Central: site admins can delete a project for every member (Settings › Repository › Delete project: type its slug, then confirm). It cannot be undone; accounts stay.
 - Central: the Flexsin logo as the site icon and as the MCP connector's icon (`serverInfo.icons`), with `python -m central brand --logo` to remake it, and `python -m central mcp-smoke --url` to check a deployed `/mcp` end to end with a real token.
 - `/auto-runner:init` sets `autoCompactWindow` to 400000 in the project's `.claude/settings.json`, so every session there compacts near 400k tokens (a value already there is kept); `/auto-runner:doctor` reports projects without it. In a project connected to central that does not have it, the prompt hook asks the session to offer `/auto-runner:init`, so projects set up earlier are picked up by themselves.
+- `/auto-runner:init` writes the plugin's own entries (`extraKnownMarketplaces`, `enabledPlugins`) into the project's `.claude/settings.json`, so anyone who clones a set-up project loads the auto-runner there without installing it by hand. Entries already there are kept, and `--remove` takes away only what init wrote.
 
 ## [0.38.0] - 2026-12-04
 ### Added

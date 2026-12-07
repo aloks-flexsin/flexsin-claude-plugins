@@ -12,7 +12,9 @@ What it does, and only this:
   * `.claude/settings.json`: appends the deny rules the preflight demands (git remote/reset --hard/clean, checkout of the base
     branch, reading .env; git tag too when `changelog.enabled`). `git push` is blocked by the runner itself for every agent it
     starts, so no rule is added for it (an existing one is kept). Existing rules, other keys and the order are kept; duplicates are skipped; nothing is removed or overwritten.
-    Also `"autoCompactWindow": 400000` when the key is absent (sessions compact near 400k tokens; another value is kept).
+    Also `"autoCompactWindow": 400000` when the key is absent (sessions compact near 400k tokens; another value is kept),
+    and `extraKnownMarketplaces` and `enabledPlugins` for the auto-runner plugin when they are absent, so cloning this
+    project brings the plugin with it; an entry already there (another source, or the plugin turned off) is kept.
   * `.claude/auto.json`: created only if absent, with the detected test command (pytest, npm test, dotnet test, go test, cargo test),
     `env_files: [".env"]` when a gitignored `.env` exists (copied into each run's worktree, values redacted), and with
     --allow-env-read `"safety": {"allow_env_read": true}` (then the .env read deny rules are not written).
@@ -363,7 +365,7 @@ def _read_manifest(project):
 
 
 def _empty_manifest():
-    return {'files': {}, 'settings_created': False, 'settings_rules': [], 'gitignore_lines': []}
+    return {'files': {}, 'settings_created': False, 'settings_rules': [], 'settings_plugin': [], 'gitignore_lines': []}
 
 
 CENTRAL_REQUIRED = ('The central service is the default: pass --central-url (the service\'s address; the project is read from '
@@ -492,6 +494,7 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
     rules = [r for r in autosafe.required_rules(base, changelog_on, env_read) if r not in have]
     settings_exists = (project / autosafe.SETTINGS_PATH).exists()
     auto_compact = None if autosafe.AUTO_COMPACT_KEY in settings else autosafe.AUTO_COMPACT_TOKENS
+    plugin_keys = autosafe.missing_plugin_keys(settings) if not problems else {}
 
     cmd, why = detect_test_command(project)
     auto_json = project / autocfg.CONFIG_PATH
@@ -575,7 +578,7 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
         found.append('.claude/commands/auto.md (project `auto` command)')
     for f in sorted((project / 'scripts').glob('auto_run*')) if (project / 'scripts').is_dir() else []:
         found.append(f'scripts/{f.name}')
-    return {'project': project, 'base': base, 'rules': rules, 'auto_compact': auto_compact, 'settings_exists': settings_exists, 'new_cfg': new_cfg,
+    return {'project': project, 'base': base, 'rules': rules, 'auto_compact': auto_compact, 'plugin_keys': plugin_keys, 'settings_exists': settings_exists, 'new_cfg': new_cfg,
             'test_cmd': cmd, 'rules_file': rules_file, 'queue_path': queue_path if not queue_path.exists() else None,
             'gitignore_add': gi_add, 'existing': found, 'notes': notes, 'problems': problems,
             'central_add': central_add if new_cfg is None else None, 'central_notes': central_notes,
@@ -601,6 +604,10 @@ def describe(plan):
     if plan['auto_compact']:
         lines.append(f'.claude/settings.json: add "{autosafe.AUTO_COMPACT_KEY}": {plan["auto_compact"]} (sessions here compact '
                      'near that many tokens)')
+    if plan['plugin_keys']:
+        lines.append(f'.claude/settings.json: add {", ".join(sorted(plan["plugin_keys"]))} for the plugin '
+                     f'{autosafe.PLUGIN_ID} (from {autosafe.MARKETPLACE_REPO}), so anyone who clones this project '
+                     'loads it here')
     if plan['new_cfg'] is not None:
         lines.append(f'.claude/auto.json: create {json.dumps(plan["new_cfg"])}')
     elif plan['central_add'] is not None:
@@ -652,7 +659,7 @@ def apply(plan, with_rules=False):
         if not rel.startswith('.auto/') and rel not in written:
             written.append(rel)
 
-    if plan['rules'] or plan['auto_compact']:
+    if plan['rules'] or plan['auto_compact'] or plan['plugin_keys']:
         settings, _ = autosafe.load_settings(project)
         if not (project / autosafe.SETTINGS_PATH).exists():
             man['settings_created'] = True
@@ -667,6 +674,10 @@ def apply(plan, with_rules=False):
         if plan['auto_compact']:
             settings[autosafe.AUTO_COMPACT_KEY] = man['auto_compact'] = plan['auto_compact']
             changed.append(f'settings.json: {autosafe.AUTO_COMPACT_KEY} {plan["auto_compact"]}')
+        if plan['plugin_keys']:
+            autosafe.add_plugin_keys(settings, plan['plugin_keys'])
+            man['settings_plugin'] = sorted(plan['plugin_keys'])
+            changed.append(f'settings.json: {autosafe.PLUGIN_ID} ({", ".join(sorted(plan["plugin_keys"]))})')
         _write(project / autosafe.SETTINGS_PATH, json.dumps(settings, indent=2) + '\n')
         wrote(autosafe.SETTINGS_PATH)
 
@@ -736,7 +747,7 @@ SETUP_MESSAGE = 'chore: set up auto-runner'
 def planned_paths(plan, with_rules=False):
     """The repo-relative paths apply() may write for this plan (not .auto/ files): checked for local edits before it runs."""
     project, out = plan['project'], []
-    if plan['rules'] or plan['auto_compact']:
+    if plan['rules'] or plan['auto_compact'] or plan['plugin_keys']:
         out.append(autosafe.SETTINGS_PATH)
     if plan['new_cfg'] is not None or plan['central_add'] is not None:
         out.append(autocfg.CONFIG_PATH)
@@ -844,6 +855,11 @@ def remove_plan(project):
             actions.append(('rule', r))
     if man.get('auto_compact') and settings.get(autosafe.AUTO_COMPACT_KEY) == man['auto_compact']:
         actions.append(('compact', f'"{autosafe.AUTO_COMPACT_KEY}" in .claude/settings.json'))
+    for key in man.get('settings_plugin', []):
+        inner = autosafe.MARKETPLACE if key == 'extraKnownMarketplaces' else autosafe.PLUGIN_ID
+        want = autosafe.MARKETPLACE_ENTRY if key == 'extraKnownMarketplaces' else True
+        if (settings.get(key) or {}).get(inner) == want:
+            actions.append(('plugin', f'{key} for {autosafe.PLUGIN_ID} in .claude/settings.json'))
     added = man.get('auto_json_central')
     if added is not None and _raw_config(project).get('central') == added:
         actions.append(('central', '"central" in .claude/auto.json'))
@@ -878,10 +894,15 @@ def remove(project):
     done = []
     rules = {d for k, d in actions if k == 'rule'}
     compact = any(k == 'compact' for k, _ in actions)
-    if rules or compact:
+    plugin = [d for k, d in actions if k == 'plugin']
+    if rules or compact or plugin:
         settings, _ = autosafe.load_settings(project)
         if compact:
             settings.pop(autosafe.AUTO_COMPACT_KEY)
+        for key in (d.split(' ')[0] for d in plugin):
+            settings.get(key, {}).pop(autosafe.MARKETPLACE if key == 'extraKnownMarketplaces' else autosafe.PLUGIN_ID, None)
+            if not settings.get(key):
+                settings.pop(key, None)
         if rules:
             settings['permissions']['deny'] = [r for r in settings['permissions']['deny'] if r not in rules]
         path = project / autosafe.SETTINGS_PATH
@@ -895,6 +916,8 @@ def remove(project):
                 done.append('removed deny rules: ' + ', '.join(sorted(rules)))
             if compact:
                 done.append(f'removed "{autosafe.AUTO_COMPACT_KEY}" from .claude/settings.json')
+            if plugin:
+                done.append(f'removed {autosafe.PLUGIN_ID} from .claude/settings.json')
     if any(k == 'central' for k, _ in actions):
         path = project / autocfg.CONFIG_PATH
         data = json.loads(path.read_text(encoding='utf-8'))
@@ -948,7 +971,7 @@ def main(argv=None):
             return 0
         for kind, detail in actions:
             print({'rule': 'remove deny rule', 'file': 'remove file', 'ignore': 'remove .gitignore line',
-                   'routing': 'remove the auto-runner routing rule from', 'central': 'remove', 'compact': 'remove',
+                   'routing': 'remove the auto-runner routing rule from', 'central': 'remove', 'compact': 'remove', 'plugin': 'remove',
                    'keep': 'KEEP (edited since init)'}[kind] + f': {detail}')
         if a.apply:
             for line in remove(project):

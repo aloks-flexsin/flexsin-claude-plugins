@@ -93,6 +93,75 @@ def test_second_apply_changes_nothing(tmp_path, capsys):
     assert snap == after
 
 
+PLUGIN_KEYS = {'enabledPlugins': {'auto-runner@flexsin-claude-plugins': True},
+               'extraKnownMarketplaces': {'flexsin-claude-plugins':
+                                          {'source': {'source': 'github', 'repo': 'aloks-flexsin/flexsin-claude-plugins'}}}}
+
+
+def test_init_makes_the_project_load_the_plugin_and_remove_takes_it_back(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local'])
+    out = capsys.readouterr().out
+    assert 'auto-runner@flexsin-claude-plugins' in out and 'aloks-flexsin/flexsin-claude-plugins' in out
+    ai.main(['--project', str(p), '--local', '--apply'])
+    s = settings_of(p)
+    assert s['enabledPlugins'] == PLUGIN_KEYS['enabledPlugins']
+    assert s['extraKnownMarketplaces'] == PLUGIN_KEYS['extraKnownMarketplaces']
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert not (p / '.claude' / 'settings.json').exists()
+
+
+def test_other_plugins_and_marketplaces_are_kept(tmp_path):
+    p = make_repo(tmp_path)
+    (p / '.claude').mkdir()
+    mine = {'extraKnownMarketplaces': {'acme': {'source': {'source': 'github', 'repo': 'acme/plugins'}}},
+            'enabledPlugins': {'linter@acme': True}}
+    (p / '.claude' / 'settings.json').write_text(json.dumps(mine), encoding='utf-8')
+    ai.main(['--project', str(p), '--local', '--apply'])
+    s = settings_of(p)
+    assert s['extraKnownMarketplaces'] == {**mine['extraKnownMarketplaces'], **PLUGIN_KEYS['extraKnownMarketplaces']}
+    assert s['enabledPlugins'] == {'linter@acme': True, 'auto-runner@flexsin-claude-plugins': True}
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert settings_of(p)['extraKnownMarketplaces'] == mine['extraKnownMarketplaces']
+    assert settings_of(p)['enabledPlugins'] == {'linter@acme': True}
+
+
+def test_a_plugin_turned_off_on_purpose_is_left_alone(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    (p / '.claude').mkdir()
+    off = {'enabledPlugins': {'auto-runner@flexsin-claude-plugins': False},
+           'extraKnownMarketplaces': {'flexsin-claude-plugins': {'source': {'source': 'github', 'repo': 'other/fork'}}}}
+    (p / '.claude' / 'settings.json').write_text(json.dumps(off), encoding='utf-8')
+    ai.main(['--project', str(p), '--local', '--apply'])
+    assert 'enabledPlugins' not in capsys.readouterr().out
+    assert settings_of(p)['enabledPlugins'] == off['enabledPlugins']
+    assert settings_of(p)['extraKnownMarketplaces'] == off['extraKnownMarketplaces']
+
+
+def test_only_the_missing_plugin_key_is_written(tmp_path):
+    p = make_repo(tmp_path)
+    (p / '.claude').mkdir()
+    (p / '.claude' / 'settings.json').write_text(json.dumps(PLUGIN_KEYS['extraKnownMarketplaces'] and
+                                                            {'extraKnownMarketplaces': PLUGIN_KEYS['extraKnownMarketplaces']}),
+                                                 encoding='utf-8')
+    plan = ai.make_plan(p, {'local': True})
+    assert list(plan['plugin_keys']) == ['enabledPlugins']
+    ai.apply(plan)
+    ai.remove(p)
+    assert settings_of(p)['extraKnownMarketplaces'] == PLUGIN_KEYS['extraKnownMarketplaces']   # init did not write it
+    assert 'enabledPlugins' not in settings_of(p)
+
+
+def test_an_entry_changed_after_init_survives_remove(tmp_path):
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local', '--apply'])
+    s = settings_of(p)
+    s['enabledPlugins']['auto-runner@flexsin-claude-plugins'] = False
+    (p / '.claude' / 'settings.json').write_text(json.dumps(s), encoding='utf-8')
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert settings_of(p)['enabledPlugins'] == {'auto-runner@flexsin-claude-plugins': False}
+
+
 def test_init_sets_the_auto_compact_limit_and_remove_takes_it_away(tmp_path, capsys):
     p = make_repo(tmp_path)
     ai.main(['--project', str(p), '--local'])
@@ -108,9 +177,10 @@ def test_a_project_set_up_earlier_gets_the_limit_on_the_next_init(tmp_path):
     ready(p)
     before = settings_of(p)
     plan = ai.make_plan(p, {'local': True})
-    plan['rules'] = []                                        # only the limit is missing
+    plan['rules'] = []                                        # the rules are there; the limit and the plugin are not
     ai.apply(plan)
-    assert settings_of(p) == dict(before, autoCompactWindow=400000) and '.claude/settings.json' in plan['written']
+    assert settings_of(p) == dict(before, autoCompactWindow=400000, **PLUGIN_KEYS)
+    assert '.claude/settings.json' in plan['written']
     ai.remove(p)
     assert settings_of(p) == before
 

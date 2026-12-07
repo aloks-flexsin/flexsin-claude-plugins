@@ -47,6 +47,11 @@ from pathlib import Path
 
 SETTINGS_PATH = Path('.claude') / 'settings.json'
 AUTO_COMPACT_KEY, AUTO_COMPACT_TOKENS = 'autoCompactWindow', 400_000     # what init writes; autosetup.py has the same
+# The plugin itself, so cloning a set-up project brings it (init writes these two keys when they are absent).
+PLUGIN_NAME, MARKETPLACE = 'auto-runner', 'flexsin-claude-plugins'
+MARKETPLACE_REPO = 'aloks-flexsin/flexsin-claude-plugins'
+PLUGIN_ID = f'{PLUGIN_NAME}@{MARKETPLACE}'
+MARKETPLACE_ENTRY = {'source': {'source': 'github', 'repo': MARKETPLACE_REPO}}
 NO_TESTS = 'unverified: no tests'
 SETUP_HINT = 'run /auto-runner:setup'
 BROWSER_NEEDS = ('browser', 'playwright', 'mail_sink', 'accounts_ignore')
@@ -301,6 +306,29 @@ def missing_rules(settings, base, changelog=False, env_read=False):
     if changelog and not (_denies(deny, 'git tag') and _denies(deny, 'git tag', exact=True)):
         out.append('git tag')
     return out
+
+
+def missing_plugin_keys(settings):
+    """What `settings` needs for Claude Code to load the plugin in this project -> {key: value to add}, empty when both
+    are there. An entry someone already wrote (another source, or the plugin turned off on purpose) is never changed."""
+    out = {}
+    known = settings.get('extraKnownMarketplaces') if isinstance(settings, dict) else None
+    if isinstance(known, dict) and MARKETPLACE in known:
+        pass
+    elif known is None or isinstance(known, dict):
+        out['extraKnownMarketplaces'] = {MARKETPLACE: MARKETPLACE_ENTRY}
+    enabled = settings.get('enabledPlugins') if isinstance(settings, dict) else None
+    if isinstance(enabled, dict) and PLUGIN_ID in enabled:
+        return out
+    if enabled is None or isinstance(enabled, dict):
+        out['enabledPlugins'] = {PLUGIN_ID: True}
+    return out
+
+
+def add_plugin_keys(settings, missing):
+    """Write `missing` into `settings` in place, keeping any other marketplace or plugin already listed."""
+    for key, value in missing.items():
+        settings.setdefault(key, {}).update(value)
 
 
 def worktree_main(project):
