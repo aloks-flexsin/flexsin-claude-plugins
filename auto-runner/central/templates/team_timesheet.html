@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Team timesheet{% endblock %}
+{% block content %}
+<h1>Team timesheet</h1>
+{% if not t %}
+<p class="alert">The timesheet is not ready yet: an administrator runs <code>python -m central init-db</code>.</p>
+{% else %}
+<p class="muted">What each member finished in the period, from their own timesheets (to-dos and project tasks, added by
+  themselves). Open a member to see their items; only they can correct their hours.</p>
+<form method="get" class="ts-range" data-range>
+  <label>From <input type="date" name="from" value="{{ t.from }}" required></label>
+  <label>To <input type="date" name="to" value="{{ t.to }}" required></label>
+  <button type="submit" class="btn">Show</button>
+  <a class="btn" href="{{ url_for('mytime.team_csv', **{'from': t.from, 'to': t.to}) }}">Download CSV</a>
+</form>
+<p data-total><strong>{{ hours_text(t.total) or "0 h" }}</strong> on {{ t.count }} finished item{{ "s" if t.count != 1 }}
+  across {{ t.people | selectattr("sheet.count") | list | length }} of {{ t.people | length }} members{% if t.without %} <span class="muted">({{ t.without }} with no hours yet)</span>{% endif %}</p>
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Member</th><th>Hours</th><th>Finished</th><th>No hours</th><th>Projects</th></tr></thead>
+  <tbody>
+  {% for p in t.people %}
+  <tr data-member="{{ p.account.id }}"{% if not p.sheet.count %} class="muted"{% endif %}>
+    <td><a href="{{ url_for('mytime.member_page', account_id=p.account.id, **{'from': t.from, 'to': t.to}) }}">{{ label(p.account) }}</a>{% if p.account.name %} <span class="muted">{{ p.account.email }}</span>{% endif %}{% if p.account.disabled %} <span class="muted">(disabled)</span>{% endif %}</td>
+    <td>{{ hours_text(p.sheet.total) or "—" }}</td>
+    <td>{{ p.sheet.count }}</td>
+    <td>{{ p.sheet.without or "" }}</td>
+    <td class="muted">{% for name, minutes in p.sheet.projects %}{{ name }}{% if minutes %} {{ hours_text(minutes) }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

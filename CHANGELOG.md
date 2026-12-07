@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: site admins get a **Team timesheet** (Admin > Team timesheet): every member's finished work and hours for a date range, busiest first, each member's sheet read only, a CSV of everyone's entries and the MCP tool `team_timesheet`. Opening a member's sheet is audited.
 
 ## [0.39.1] - 2026-12-07
 ### Fixed

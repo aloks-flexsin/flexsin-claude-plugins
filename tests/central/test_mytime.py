@@ -233,3 +233,78 @@ def test_mcp_reads_and_corrects_only_your_own(app, team, conn):
     refused(app, mine, 'set_timesheet_hours', id=e['id'], hours='soon')
     assert ok(app, mine, 'set_timesheet_hours', id=e['id'], hours='2.5')['hours'] == 2.5
     refused(app, mine, 'my_timesheet', **{'from': 'x'})
+
+
+# ---------- the team timesheet (site admins) ----------
+
+def test_only_admins_see_the_team_timesheet(team, conn):
+    for who in ('dev', 'owner', 'manager'):
+        c = team['clients'][who]
+        assert c.get('/admin/timesheets').status_code == 404
+        assert c.get('/admin/timesheets.csv').status_code == 404
+        assert c.get('/admin/timesheets/%s' % acct(conn, 'admin')['id']).status_code == 404
+        assert 'Team timesheet' not in text(c, '/timesheet')
+    assert 'Team timesheet' in text(team['clients']['admin'], '/timesheet')
+
+
+def test_the_team_timesheet_lists_every_member_busiest_first(team, conn):
+    done(conn, 'Demo', est=90)
+    done(conn, 'Call', who='owner', est=30)
+    done(conn, 'Notes', who='owner')
+    page = text(team['clients']['admin'], '/admin/timesheets')
+    dev, owner = acct(conn, 'dev')['id'], acct(conn, 'owner')['id']
+    assert page.index('data-member="%s"' % dev) < page.index('data-member="%s"' % owner)
+    assert 'data-member="%s"' % acct(conn, 'viewer')['id'] in page       # no work yet: still listed
+    assert '2 h' in page and 'on 3 finished items' in page and '1 with no hours yet' in page
+
+
+def test_the_team_timesheet_catches_up_finished_work(team, conn):
+    done(conn, 'Demo', est=60)
+    conn.execute('DELETE FROM time_entry')
+    conn.commit()
+    assert '1 h' in text(team['clients']['admin'], '/admin/timesheets')
+    assert brief(conn) == [('todo', 'Demo', 60, 'estimate')]
+
+
+def test_an_admin_reads_a_member_sheet_but_cannot_correct_it(team, conn):
+    done(conn, 'Demo', est=90)
+    dev = acct(conn, 'dev')
+    page = text(team['clients']['admin'], '/admin/timesheets/%s' % dev['id'])
+    assert 'Demo' in page and '1 h 30 min' in page and 'Read only' in page and 'name="hours"' not in page
+    eid = entries(conn)[0]['id']
+    post(team['clients']['admin'], '/timesheet/%s/hours' % eid, hours='9')
+    assert brief(conn) == [('todo', 'Demo', 90, 'estimate')]
+    seen = conn.query("SELECT * FROM audit WHERE action = 'timesheet.view'")
+    assert len(seen) == 1 and seen[0]['account_id'] == acct(conn, 'admin')['id'] and dev['id'] in seen[0]['detail']
+    assert team['clients']['admin'].get('/admin/timesheets/nobody').status_code == 404
+    assert team['clients']['admin'].get('/admin/timesheets?from=x').status_code == 400
+
+
+def test_the_team_csv_has_a_person_column(team, conn):
+    done(conn, 'Demo', est=90)
+    done(conn, '=cmd()', who='owner', est=30)
+    resp = team['clients']['admin'].get('/admin/timesheets.csv')
+    rows = resp.get_data(as_text=True).split('\r\n')
+    assert resp.headers['Content-Type'].startswith('text/csv') and 'team-timesheet-' in resp.headers['Content-Disposition']
+    assert rows[0].startswith('Person,Email,Date,Kind')
+    assert any('dev@example.com' in r and 'Demo' in r and '1.50' in r for r in rows)
+    assert any("'=cmd()" in r for r in rows)
+    assert rows[-2].endswith('Total,,2.00,')
+
+
+def test_the_team_timesheet_before_init_db(team, conn):
+    drop_table(conn)
+    assert 'init-db' in text(team['clients']['admin'], '/admin/timesheets')
+    assert team['clients']['admin'].get('/admin/timesheets.csv').status_code == 404
+
+
+def test_mcp_team_timesheet_is_for_admins(app, team, conn):
+    done(conn, 'Demo', est=60)
+    refused(app, token(conn, 'owner'), 'team_timesheet')
+    admin = token(conn, 'admin')
+    out = ok(app, admin, 'team_timesheet')
+    assert out['total_hours'] == 1 and out['people'][0]['email'] == 'dev@example.com' and out['people'][0]['hours'] == 1
+    one = ok(app, admin, 'team_timesheet', email='dev@example.com')
+    assert one['email'] == 'dev@example.com' and one['days'][0]['entries'][0]['title'] == 'Demo'
+    refused(app, admin, 'team_timesheet', email='ghost@example.com')
+    refused(app, admin, 'team_timesheet', **{'from': 'x'})
