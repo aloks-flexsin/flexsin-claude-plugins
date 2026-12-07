@@ -76,6 +76,7 @@ WEB_ONLY = {
     "personal.device_decide": "a computer's sign-in is approved by a person in the browser",
     "personal.device_lookup": "part of a computer's sign-in in the browser",
     "personal.token_revoke": "computer sign-ins are managed on the page (admins: revoke_account_tokens)",
+    "projects.project_delete": "deletes stay on the web",
     "projects.token_create": "project machine tokens are secrets shown once on the page",
     "projects.token_revoke": "project machine tokens are managed on the page",
     "projects.token_rotate": "project machine tokens are secrets shown once on the page",

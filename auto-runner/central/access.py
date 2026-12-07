@@ -8,6 +8,7 @@
   members), `/settings/repository` (the repository URL; owners and admins change it with `POST /projects/<slug>/repo`,
   audited as `project.repo_url`, and "Share runner frictions with the auto-runner project", on by default, switched by
   owners and admins with `POST /projects/<slug>/share-frictions`, audited as `project.share_frictions`) and `/settings/tokens` (machine tokens, below; `/projects/<slug>/tokens` redirects).
+- `POST /projects/<slug>/delete` (site admins; the slug typed by hand, then a confirm step) deletes a project for good.
 - The guard answers 404 to anyone signed out, to non-members and to members below `min_role`: never 403.
 - Project creation and every membership change (and refusal) write an audit row with the project's id.
 - `/projects/<slug>/tokens` (managers, owners and admins) creates, revokes and rotates API tokens (see tokens.py);
@@ -23,6 +24,9 @@ from . import accounts, audit, auth, frictions, identities, invites, org, projec
 from .db import get_db
 
 bp = Blueprint("projects", __name__)
+
+DELETE_DETAIL = ("Its tasks, plans, blockers, runs, screenshots, timesheet and machine tokens are removed for every member. "
+                 "People's accounts and the git repository are not affected. This cannot be undone.")
 
 
 def _at():
@@ -149,6 +153,7 @@ def _repository_page(error=None, status=200):
     return render_template("project_repository.html", project=g.project, error=error,
                            shares_frictions=frictions.shares(g.project), autonomy=projects.autonomy(g.project),
                            can_manage=projects.allows(g.project_role, "owner"),
+                           can_delete=g.account["role"] == projects.ADMIN, delete_detail=DELETE_DETAIL,
                            departments=_department_choices(db),
                            department=org.department(db, g.project.get("department_id"))), status
 
@@ -213,6 +218,30 @@ def autonomy_set(slug):
         return _repository_page(error=str(exc), status=400)
     _record(db, "project.autonomy", {"from": before, "to": value})
     return redirect(url_for("projects.repository_page", slug=slug))
+
+
+@bp.post("/projects/<slug>/delete")
+@project_access("owner")
+def project_delete(slug):
+    """Delete the project for everyone, for good (projects.delete): site admins only, 404 for anyone else. The form
+    carries the project's slug typed by hand, then asks once more. Audited as `project.delete`."""
+    if g.account["role"] != projects.ADMIN:
+        abort(404)
+    if request.form.get("typed_slug", "").strip() != g.project["slug"]:
+        return _repository_page(error="Type the project's slug, %s, to delete it." % g.project["slug"], status=400)
+    if not ui.confirmed():
+        return ui.confirm_page("Delete %s?" % g.project["name"], DELETE_DETAIL, "Delete project",
+                               url_for("projects.repository_page", slug=slug))
+    db = get_db()
+    detail = {"project_id": g.project["id"], "slug": g.project["slug"], "name": g.project["name"],
+              "repo_url": g.project["repo_url"],
+              "members": [m["email"] for m in projects.members(db, g.project["id"])]}
+    if not projects.delete(db, g.project["id"]):
+        abort(404)                                        # someone else just deleted it
+    # No project_id: the row it would point to is gone, so the detail says which project it was.
+    audit.record(db, "project.delete", _at(), account_id=g.account["id"], detail=detail)
+    db.commit()
+    return redirect(url_for("projects.projects_page"))
 
 
 @bp.get("/api/v1/project")
