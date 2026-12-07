@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.39.0] - 2026-12-07
 ### Fixed
 - Central: rate limits now hold across every server instance (counted in the new `rate_hit` table), database connections work through the Supabase transaction pooler (`prepare_threshold=None`), and every dependency is pinned to an exact version. Run `python -m central init-db` for `rate_hit`, and point `DATABASE_URL` at the pooler (port 6543).
 ### Added
