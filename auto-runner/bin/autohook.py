@@ -9,6 +9,9 @@
 UserPromptSubmit hook's stdout to the conversation) that new work is planned with `/auto-runner:auto` and sent for
 approval with `autotasks.py propose`. Prints nothing for other projects, for prompts that start with `/` (slash commands),
 and when the config or the hook input cannot be read. A hook never stops the person's prompt: it always exits 0.
+A second line asks the session to offer `/auto-runner:init` when `.claude/settings.json` does not set `autoCompactWindow`
+(`autosafe.AUTO_COMPACT_KEY`), so a project onboarded before that setting existed still gets it; an unreadable settings
+file says nothing.
 A prompt that is `/auto-runner:allow-edits` instead calls `allow` for the hook input's `session_id` and prints one line.
 
 `guard` (opt-in with `"enforce_runner": true` in `.claude/auto.json`): blocks an edit of a path inside the main checkout
@@ -40,6 +43,10 @@ HERE = Path(__file__).resolve().parent
 
 REMINDER = ('auto-runner: this project is connected to the central service. Do not build a new request in this '
             'checkout: plan it with /auto-runner:auto, then send the plan for approval with autotasks.py propose.')
+
+COMPACT_REMINDER = ('auto-runner: this project does not set autoCompactWindow in .claude/settings.json, so sessions '
+                    'here keep the person\'s own limit. Offer to run /auto-runner:init, which adds 400000 (sessions '
+                    'compact near 400k tokens); it is committed with the project.')
 
 ALLOW_COMMAND = '/auto-runner:allow-edits'
 MANUAL_COMMAND = '/auto-runner:manual'       # `/auto-runner:manual edits` is the new name of allow-edits (Phase 7)
@@ -90,7 +97,20 @@ def prompt_reminder(hook_input, env=None):
     text = hook_input.get('prompt')
     if isinstance(text, str) and text.lstrip().startswith('/'):
         return ''
-    return REMINDER if central_enabled(project_dir(hook_input, env)) else ''
+    project = project_dir(hook_input, env)
+    if not central_enabled(project):
+        return ''
+    return REMINDER + ('' if auto_compact_set(project) else '\n' + COMPACT_REMINDER)
+
+
+def auto_compact_set(project):
+    """True when `.claude/settings.json` sets the auto-compact limit; any error -> True (say nothing when unsure)."""
+    try:
+        safe = _load('autorunner_safe_hook', 'autosafe.py')
+        settings, err = safe.load_settings(project)
+        return bool(err) or safe.AUTO_COMPACT_KEY in settings
+    except Exception:
+        return True
 
 
 def _session_id(hook_input):

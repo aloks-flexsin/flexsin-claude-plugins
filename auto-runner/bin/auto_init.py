@@ -12,6 +12,7 @@ What it does, and only this:
   * `.claude/settings.json`: appends the deny rules the preflight demands (git remote/reset --hard/clean, checkout of the base
     branch, reading .env; git tag too when `changelog.enabled`). `git push` is blocked by the runner itself for every agent it
     starts, so no rule is added for it (an existing one is kept). Existing rules, other keys and the order are kept; duplicates are skipped; nothing is removed or overwritten.
+    Also `"autoCompactWindow": 400000` when the key is absent (sessions compact near 400k tokens; another value is kept).
   * `.claude/auto.json`: created only if absent, with the detected test command (pytest, npm test, dotnet test, go test, cargo test),
     `env_files: [".env"]` when a gitignored `.env` exists (copied into each run's worktree, values redacted), and with
     --allow-env-read `"safety": {"allow_env_read": true}` (then the .env read deny rules are not written).
@@ -490,6 +491,7 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
     changelog_on = autosafe.changelog_enabled(cfg) or not auto_json_exists     # a new auto.json turns it on
     rules = [r for r in autosafe.required_rules(base, changelog_on, env_read) if r not in have]
     settings_exists = (project / autosafe.SETTINGS_PATH).exists()
+    auto_compact = None if autosafe.AUTO_COMPACT_KEY in settings else autosafe.AUTO_COMPACT_TOKENS
 
     cmd, why = detect_test_command(project)
     auto_json = project / autocfg.CONFIG_PATH
@@ -573,7 +575,7 @@ def make_plan(project, central=None, env=None, send=None, allow_env_read=False):
         found.append('.claude/commands/auto.md (project `auto` command)')
     for f in sorted((project / 'scripts').glob('auto_run*')) if (project / 'scripts').is_dir() else []:
         found.append(f'scripts/{f.name}')
-    return {'project': project, 'base': base, 'rules': rules, 'settings_exists': settings_exists, 'new_cfg': new_cfg,
+    return {'project': project, 'base': base, 'rules': rules, 'auto_compact': auto_compact, 'settings_exists': settings_exists, 'new_cfg': new_cfg,
             'test_cmd': cmd, 'rules_file': rules_file, 'queue_path': queue_path if not queue_path.exists() else None,
             'gitignore_add': gi_add, 'existing': found, 'notes': notes, 'problems': problems,
             'central_add': central_add if new_cfg is None else None, 'central_notes': central_notes,
@@ -596,6 +598,9 @@ def describe(plan):
     lines.append(f'Base branch: {plan["base"] or "unknown"}')
     s = 'create' if not plan['settings_exists'] else 'append to'
     lines.append(f'.claude/settings.json: {s} deny rules: ' + (', '.join(plan['rules']) if plan['rules'] else 'none missing'))
+    if plan['auto_compact']:
+        lines.append(f'.claude/settings.json: add "{autosafe.AUTO_COMPACT_KEY}": {plan["auto_compact"]} (sessions here compact '
+                     'near that many tokens)')
     if plan['new_cfg'] is not None:
         lines.append(f'.claude/auto.json: create {json.dumps(plan["new_cfg"])}')
     elif plan['central_add'] is not None:
@@ -647,20 +652,23 @@ def apply(plan, with_rules=False):
         if not rel.startswith('.auto/') and rel not in written:
             written.append(rel)
 
-    if plan['rules']:
+    if plan['rules'] or plan['auto_compact']:
         settings, _ = autosafe.load_settings(project)
         if not (project / autosafe.SETTINGS_PATH).exists():
             man['settings_created'] = True
-        perms = settings.setdefault('permissions', {})
-        deny = perms.setdefault('deny', [])
-        for r in plan['rules']:
-            if r not in deny:
-                deny.append(r)
-                if r not in man['settings_rules']:
-                    man['settings_rules'].append(r)
+        if plan['rules']:
+            deny = settings.setdefault('permissions', {}).setdefault('deny', [])
+            for r in plan['rules']:
+                if r not in deny:
+                    deny.append(r)
+                    if r not in man['settings_rules']:
+                        man['settings_rules'].append(r)
+            changed.append('settings.json: ' + ', '.join(plan['rules']))
+        if plan['auto_compact']:
+            settings[autosafe.AUTO_COMPACT_KEY] = man['auto_compact'] = plan['auto_compact']
+            changed.append(f'settings.json: {autosafe.AUTO_COMPACT_KEY} {plan["auto_compact"]}')
         _write(project / autosafe.SETTINGS_PATH, json.dumps(settings, indent=2) + '\n')
         wrote(autosafe.SETTINGS_PATH)
-        changed.append('settings.json: ' + ', '.join(plan['rules']))
 
     def create(path, text):
         _write(path, text)
@@ -728,7 +736,7 @@ SETUP_MESSAGE = 'chore: set up auto-runner'
 def planned_paths(plan, with_rules=False):
     """The repo-relative paths apply() may write for this plan (not .auto/ files): checked for local edits before it runs."""
     project, out = plan['project'], []
-    if plan['rules']:
+    if plan['rules'] or plan['auto_compact']:
         out.append(autosafe.SETTINGS_PATH)
     if plan['new_cfg'] is not None or plan['central_add'] is not None:
         out.append(autocfg.CONFIG_PATH)
@@ -834,6 +842,8 @@ def remove_plan(project):
     for r in man.get('settings_rules', []):
         if r in present:
             actions.append(('rule', r))
+    if man.get('auto_compact') and settings.get(autosafe.AUTO_COMPACT_KEY) == man['auto_compact']:
+        actions.append(('compact', f'"{autosafe.AUTO_COMPACT_KEY}" in .claude/settings.json'))
     added = man.get('auto_json_central')
     if added is not None and _raw_config(project).get('central') == added:
         actions.append(('central', '"central" in .claude/auto.json'))
@@ -867,17 +877,24 @@ def remove(project):
     actions, man = remove_plan(project)
     done = []
     rules = {d for k, d in actions if k == 'rule'}
-    if rules:
+    compact = any(k == 'compact' for k, _ in actions)
+    if rules or compact:
         settings, _ = autosafe.load_settings(project)
-        settings['permissions']['deny'] = [r for r in settings['permissions']['deny'] if r not in rules]
+        if compact:
+            settings.pop(autosafe.AUTO_COMPACT_KEY)
+        if rules:
+            settings['permissions']['deny'] = [r for r in settings['permissions']['deny'] if r not in rules]
         path = project / autosafe.SETTINGS_PATH
-        empty = not settings['permissions']['deny'] and list(settings) == ['permissions'] and list(settings['permissions']) == ['deny']
+        empty = settings in ({}, {'permissions': {'deny': []}})
         if man.get('settings_created') and empty:
             path.unlink()
             done.append('removed .claude/settings.json (init created it and nothing else is in it)')
         else:
             _write(path, json.dumps(settings, indent=2) + '\n')
-            done.append('removed deny rules: ' + ', '.join(sorted(rules)))
+            if rules:
+                done.append('removed deny rules: ' + ', '.join(sorted(rules)))
+            if compact:
+                done.append(f'removed "{autosafe.AUTO_COMPACT_KEY}" from .claude/settings.json')
     if any(k == 'central' for k, _ in actions):
         path = project / autocfg.CONFIG_PATH
         data = json.loads(path.read_text(encoding='utf-8'))
@@ -931,7 +948,7 @@ def main(argv=None):
             return 0
         for kind, detail in actions:
             print({'rule': 'remove deny rule', 'file': 'remove file', 'ignore': 'remove .gitignore line',
-                   'routing': 'remove the auto-runner routing rule from', 'central': 'remove',
+                   'routing': 'remove the auto-runner routing rule from', 'central': 'remove', 'compact': 'remove',
                    'keep': 'KEEP (edited since init)'}[kind] + f': {detail}')
         if a.apply:
             for line in remove(project):

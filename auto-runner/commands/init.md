@@ -16,7 +16,7 @@ Set up the auto-runner for this project. The central service is the default: blo
    `python "${CLAUDE_PLUGIN_ROOT}/bin/auto_init.py" --project "${CLAUDE_PROJECT_DIR}" <the central options or --local> $ARGUMENTS`
 
 3. Show the user the preview in plain words: the test command it detected (or that none was found, which means every result will be
-   marked "unverified: no tests"), the deny rules it would add to `.claude/settings.json`, the files it would create, the `central`
+   marked "unverified: no tests"), the deny rules and the auto-compact limit (`autoCompactWindow`) it would add to `.claude/settings.json`, the files it would create, the `central`
    section, and anything it found and will leave alone. For the token, people sign in with `/auto-runner:central` (a
    personal token; nothing to copy); the project-token variable it names (default `AUTO_RUNNER_TOKEN_<SLUG>`) is only for
    machines nobody signs in on.

@@ -46,6 +46,7 @@ import sys
 from pathlib import Path
 
 SETTINGS_PATH = Path('.claude') / 'settings.json'
+AUTO_COMPACT_KEY, AUTO_COMPACT_TOKENS = 'autoCompactWindow', 400_000     # what init writes; autosetup.py has the same
 NO_TESTS = 'unverified: no tests'
 SETUP_HINT = 'run /auto-runner:setup'
 BROWSER_NEEDS = ('browser', 'playwright', 'mail_sink', 'accounts_ignore')

@@ -91,7 +91,7 @@ def test_plan_lists_every_step_with_diffs_and_download(project):
     probe = Probe(project, installed={MAIL})
     plan = su.make_plan(project, probe)
     steps = {s['id']: s for s in plan['steps']}
-    assert set(steps) == {'browser', 'playwright', 'accounts_ignore', 'changelog', 'doc_map', 'deny_rules'}
+    assert set(steps) == {'browser', 'playwright', 'accounts_ignore', 'changelog', 'doc_map', 'auto_compact', 'deny_rules'}
     assert steps['playwright']['action'] == 'edit' and '+    "@playwright/test": "^1.48.0"' in steps['playwright']['diff']
     assert steps['accounts_ignore']['diff'].rstrip().endswith('+.auto/run/')
     assert steps['changelog']['action'] == 'create' and '+## [Unreleased]' in steps['changelog']['diff']
@@ -134,6 +134,7 @@ def test_apply_performs_only_planned_steps_and_verifies(project):
     assert su.failed(su.doctor(probe)) == []
     settings = json.loads((project / '.claude' / 'settings.json').read_text(encoding='utf-8'))
     assert settings['permissions']['deny'] == ['Bash(git push:*)', 'Read(./.env)', su.DENY_ACCOUNTS]   # only appended
+    assert settings['autoCompactWindow'] == su.AutoCompact.tokens == safe.AUTO_COMPACT_TOKENS
     assert settings['model'] == 'x' and settings['permissions']['allow'] == ['Bash(ls)']
 
 
@@ -164,6 +165,16 @@ def test_file_changed_since_preview_is_not_overwritten(project):
     rows = by_id(su.apply(plan, FakeInstaller(probe), probe))
     assert rows['accounts_ignore']['status'] == 'failed' and 'changed since the preview' in rows['accounts_ignore']['detail']
     assert (project / '.gitignore').read_text(encoding='utf-8') == 'dist\n'
+
+
+def test_an_unreadable_settings_file_is_left_for_a_person(project):
+    path = project / '.claude' / 'settings.json'
+    path.write_text('{oops', encoding='utf-8')
+    probe = Probe(project, installed={MAIL, EDGE})
+    plan = su.make_plan(project, probe)
+    assert next(s for s in plan['steps'] if s['id'] == 'auto_compact')['action'] == 'manual'
+    su.apply(plan, FakeInstaller(probe), probe)
+    assert path.read_text(encoding='utf-8') == '{oops'
 
 
 def test_admin_and_manual_steps_are_shown_never_run(project):
@@ -221,7 +232,7 @@ def test_python_project_gets_requirements_line(tmp_path):
     steps = {s['id']: s for s in su.make_plan(tmp_path, probe)['steps']}
     assert steps['playwright']['after'] == 'pytest\nplaywright\n'
     assert steps['browser']['argv'][1:] == ['-m', 'playwright', 'install', 'chromium']
-    assert steps['deny_rules']['action'] == 'create'
+    assert steps['auto_compact']['action'] == 'create' and steps['deny_rules']['action'] == 'edit'    # the same file
 
 
 def test_unusable_settings_file_is_never_rewritten(project):
