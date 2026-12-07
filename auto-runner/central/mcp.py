@@ -460,10 +460,15 @@ TODO_FIELDS = {
       "#sales @CBPP': ! priority, ~ hours, # label, @ project, a date and time) or a `title` with fields.",
       dict(TODO_FIELDS, text={"type": "string", "description": "a quick-add line; use this or title"},
            title={"type": "string"},
-           status={"type": "string", "enum": ["todo", "doing", "waiting"], "description": "default todo"}), level="write")
+           status={"type": "string", "enum": ["todo", "doing", "waiting"], "description": "default todo"},
+           **{"for": {"type": "string", "description": "site admins: another person's email, to add it to their list "
+                      "(read with their projects and time zone; its notes say you added it; you cannot see it after)"}}),
+      level="write")
 def t_add_todo(ctx, args):
     if ("text" in args) == ("title" in args):
         raise ToolError("give either text (a quick-add line) or title, not both")
+    if args.get("for") and args["for"].strip().lower() != ctx.account["email"].lower():
+        return _add_todo_for(ctx, args)
     if "text" in args:
         row = _todo_call(todos.quick_add, ctx.db, ctx.account, args["text"], ctx.moment, ctx.offset)
         if args.get("notes"):
@@ -475,6 +480,19 @@ def t_add_todo(ctx, args):
                          est=args.get("est"), status=args.get("status", "todo"))
     _audit(ctx, "add_todo", number=row["number"])
     return _full_todo(ctx, row["number"])
+
+
+def _add_todo_for(ctx, args):
+    owner = accounts.find_by_email(ctx.db, args["for"].strip().lower())
+    fields = {k: args[k] for k in ("title", "notes", "priority", "labels", "due_on", "due_time", "project", "est",
+                                   "status") if args.get(k) is not None}
+    row = _todo_call(todos.add_for, ctx.db, ctx.account, owner, ctx.moment, text=args.get("text"), **fields)
+    if args.get("text") and args.get("notes"):
+        row = _todo_call(todos.update, ctx.db, owner, row["number"],
+                         {"notes": todos.added_by_note(ctx.account) + "\n\n" + args["notes"]}, ctx.moment)
+    _audit(ctx, "add_todo", number=row["number"], **{"for": owner["email"]})
+    return {"for": owner["email"], "number": row["number"], "title": row["title"], "due_on": row["due_on"],
+            "note": "added to their list; only they see and change it"}
 
 
 @tool("update_todo", "Change a to-do's title, notes, priority, labels, due date or time, estimate or project. Send only "

@@ -2,6 +2,9 @@
 prospect, a demo to the CEO, R&D, a project not on central yet).
 
 Private: every query is scoped by the signed-in account; anyone else (an admin and the supervisor included) gets 404.
+One exception, for adding only: a site admin can add a to-do to any enabled person's list (`add_for`; the quick-add
+line's "For" choice, or MCP `add_todo` with `for`). Its notes say who added it, the audit row is `todo.add_for`, and the
+admin still cannot open, change or list that person's to-dos.
 Statuses: todo, doing (In progress), waiting, done and dropped. The board shows To do, In progress and Waiting in
 `pos` order and Done for the last ARCHIVE_DAYS; older done and every dropped to-do are under Archive.
 Due dates are the owner's local date (`due_on`) and optional time (`due_time`); `tz_offset` (minutes east of UTC, sent
@@ -11,7 +14,7 @@ after today when it had none), with the checklist unticked and no outputs.
 
 Pages (signed in; every form posts the CSRF token; the script's JSON moves send it in X-CSRF-Token):
 - `GET /todos` (board; `?view=list` with `sort`, `priority`, `label`, `project`, `due` today|week|overdue and `q`),
-  `POST /todos` (quick add, `todoparse`), `GET /todos/archive`.
+  `POST /todos` (quick add, `todoparse`; an admin may send `for`, another person's account id), `GET /todos/archive`.
 - `GET|POST /todos/<n>`: the to-do page and its edit form; `POST /todos/<n>/move` (form `dir` up|down|left|right, or
   JSON `{status, position}`), `/done`, `/reopen`, `/drop` (a reason), `/delete` (confirmed).
 - Checklist: `POST /todos/<n>/checks`, `/checks/<id>/toggle|up|down|delete`.
@@ -27,7 +30,7 @@ import secrets
 
 from flask import Blueprint, Response, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
-from . import attachments, auth, projects, sessions, tasks, todofiles, todoparse, ui
+from . import accounts, attachments, audit, auth, projects, sessions, tasks, todofiles, todoparse, ui
 from .db import get_db
 
 bp = Blueprint("todos", __name__)
@@ -397,6 +400,45 @@ def quick_add(db, account, text, moment, tz_offset=None):
     return create(db, account, got["title"], moment, priority=got["priority"], labels=got["labels"],
                   due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset, project=got["project"],
                   repeat_days=got.get("repeat_days"), est=got.get("est"))
+
+
+def adds_for_others(account):
+    """May `account` add to-dos to other people's lists? Enabled site admins only."""
+    return bool(account) and account["role"] == projects.ADMIN and accounts.is_enabled(account)
+
+
+def people(db, account):
+    """Whom an admin can add a to-do for: every other enabled person (agents keep no to-dos), by name."""
+    rows = [a for a in accounts.list_all(db) if a["id"] != account["id"] and accounts.is_enabled(a) and not accounts.is_agent(a)]
+    return sorted(rows, key=lambda a: (a["name"] or a["email"]).lower())
+
+
+def added_by_note(by):
+    return "Added by %s." % (by["name"] or by["email"])
+
+
+def add_for(db, by, owner, moment, text=None, **fields):
+    """A site admin adds a to-do to `owner`'s list, from a quick-add line (`text`, read with the owner's own offset and
+    projects) or from `create`'s fields (`title` and the rest). Its notes start with who added it; audited
+    `todo.add_for`. Commits -> the new row (the owner's). For oneself it is a plain add."""
+    if owner is not None and owner["id"] == by["id"]:
+        return quick_add(db, by, text, moment) if text is not None else create(db, by, fields.pop("title", None), moment, **fields)
+    if not adds_for_others(by):
+        raise TodoError("only a site admin adds a to-do for someone else", 403)
+    if owner is None or not accounts.is_enabled(owner) or accounts.is_agent(owner):
+        raise TodoError("no such person to add a to-do for")
+    if text is not None:
+        got = todoparse.parse(text, local_now(last_offset(db, owner), moment).date())
+        fields = dict(priority=got["priority"], labels=got["labels"], due_on=got["due_on"], due_time=got["due_time"],
+                      project=got["project"], repeat_days=got.get("repeat_days"), est=got.get("est"), title=got["title"])
+    fields.setdefault("tz_offset", last_offset(db, owner))
+    notes = fields.pop("notes", "") or ""
+    fields["notes"] = added_by_note(by) + ("\n\n" + notes if notes else "")
+    row = create(db, owner, fields.pop("title", None), moment, commit=False, **fields)
+    audit.record(db, "todo.add_for", _at(moment), account_id=by["id"],
+                 detail={"target_id": owner["id"], "email": owner["email"], "number": row["number"]})
+    db.commit()
+    return row
 
 
 def update(db, account, number, fields, moment):
@@ -943,16 +985,24 @@ def todos_page():
                            labels=labels, project_names=project_names, error=request.args.get("error"),
                            archived=sum(1 for r in rows if r["archived"]), names=NAMES,
                            any_todos=any(not r["archived"] for r in rows),
-                           load=load(rows, moment, last_offset(db, g.account)))
+                           load=load(rows, moment, last_offset(db, g.account)),
+                           people=people(db, g.account) if adds_for_others(g.account) else [],
+                           added_for=(request.args.get("added_for") or "")[:200])
 
 
 @bp.post("/todos")
 @auth.login_required
 def todo_add():
+    db, owner_id = get_db(), request.form.get("for") or ""
+    back = url_for("todos.todos_page", view=request.form.get("view") or None)
     try:
-        quick_add(get_db(), g.account, request.form.get("text", ""), auth.now(), request.form.get("tz_offset"))
+        if owner_id and owner_id != g.account["id"]:
+            owner = accounts.get(db, owner_id)
+            add_for(db, g.account, owner, auth.now(), text=request.form.get("text", ""))
+            return redirect(url_for("todos.todos_page", added_for=owner["name"] or owner["email"]))
+        quick_add(db, g.account, request.form.get("text", ""), auth.now(), request.form.get("tz_offset"))
     except TodoError as exc:
-        return _fail(exc, url_for("todos.todos_page", view=request.form.get("view") or None))
+        return _fail(exc, back)
     return redirect(_back(url_for("todos.todos_page")))
 
 
