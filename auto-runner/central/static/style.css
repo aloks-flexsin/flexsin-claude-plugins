@@ -511,6 +511,7 @@ a.col-add:hover{background:var(--brand-soft);border-color:var(--brand);text-deco
 
 /* Design pass: task page. Title as the heading with its status on the right; facts, activity and runs in the side. */
 .task-head h1{margin:0 0 4px}
+.task-head>.grow{flex:1 1 280px;min-width:min(100%,280px)}  /* the title keeps a readable width; the status and actions wrap below it */
 .task-head .head-actions{align-items:center}
 .task-side .side-card{padding:14px 16px;margin:0}
 .task-side .side-card h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 6px}
@@ -708,6 +709,7 @@ html[data-theme="dark"]{--td-p1:#f87171;--td-p1-bg:#4a1416;--td-p2:#ef4444;--td-
 .todo-panel .task-layout{display:block}
 .todo-panel .task-side{position:static;margin-top:12px}
 .todo-panel .task-head .head-actions{flex-wrap:wrap}
+.todo-panel .task-head>.grow{flex-basis:100%}
 .todo-panel [data-task-panel-body]:focus{outline:none}
 .board-card.is-open,.list-row.is-open{box-shadow:0 0 0 2px var(--brand)}
 .workload{margin:0 0 14px}
