@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: the task side panel's title no longer collapses to one letter per line.
 
 ## [0.39.1] - 2026-12-07
 ### Fixed
