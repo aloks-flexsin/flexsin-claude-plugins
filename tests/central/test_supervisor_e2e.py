@@ -588,6 +588,17 @@ def test_the_daily_window_counts_from_the_last_merged_release(app, team, conn, s
     assert sup_mod.release_step('alpha', http, short, 'origin/main', soon)[0]['task']
 
 
+@pytest.mark.parametrize('ended', ['closed', 'done_elsewhere', 'rejected'])
+def test_an_ended_release_task_does_not_block_the_next_release(app, team, conn, sup, ended):
+    http = http_for(app, sup)
+    [first] = sup_mod.release_step('alpha', http, release_reader(), 'origin/main')
+    assert sup_mod.release_step('alpha', http, release_reader(), 'origin/main') == []        # still open: it blocks
+    conn.execute("UPDATE project_task SET status = ? WHERE number = ?", (ended, first['task']))
+    conn.commit()
+    [again] = sup_mod.release_step('alpha', http, release_reader(), 'origin/main')
+    assert again['error'] is None and again['task'] not in (None, first['task'])
+
+
 def test_the_version_comes_from_the_base_files_when_there_is_no_heading(app, team, conn, sup):
     http = http_for(app, sup)
     [out] = sup_mod.release_step('alpha', http, release_reader(package='0.1.0'), 'origin/main')

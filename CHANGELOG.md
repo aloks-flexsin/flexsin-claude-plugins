@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Fixed
+- The Supervisor makes automatic releases again after a release task was closed or done elsewhere; before, such a task blocked every later release.
 - Central: rate limits now hold across every server instance (counted in the new `rate_hit` table), database connections work through the Supabase transaction pooler (`prepare_threshold=None`), and every dependency is pinned to an exact version. Run `python -m central init-db` for `rate_hit`, and point `DATABASE_URL` at the pooler (port 6543).
 ### Added
 - Central: everyone gets **My timesheet**, a private record of the to-dos and project tasks they finished, filled in automatically, with hours they can correct, a date range, CSV and the MCP tools `my_timesheet` and `set_timesheet_hours`. Run `python -m central init-db` for the new `time_entry` table.
