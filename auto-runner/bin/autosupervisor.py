@@ -270,6 +270,7 @@ def deploy_step(project, http, read, base_ref, deployer, probe=None):
 
 
 RELEASE_PREFIX = 'Release '
+FINISHED = ('done', 'done_elsewhere', 'closed', 'rejected')      # as central's tasks.FINISHED: no longer open
 RELEASE_ACCEPTANCE = ('one commit "Release {v}" holding the changelog and the version files it bumps, with the '
                       'Auto-Runner-Done trailer; nothing under .auto/')
 
@@ -320,7 +321,7 @@ def release_step(project, http, read, base_ref, now=None):
     if part is None:
         return []
     releases = [t for t in state.get('tasks', []) if (t.get('title') or '').startswith(RELEASE_PREFIX)]
-    if any(t.get('status') not in ('done', 'rejected') for t in releases):
+    if any(t.get('status') not in FINISHED for t in releases):
         return []
     merged = [m for m in (_iso_time(t.get('merged_at')) for t in releases) if m]
     if merged and max(merged) > now - timedelta(hours=rel['every_hours']):

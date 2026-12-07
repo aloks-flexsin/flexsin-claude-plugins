@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- The Supervisor makes automatic releases again after a release task was closed or done elsewhere; before, such a task blocked every later release.
 
 ## [0.39.0] - 2026-12-07
 ### Fixed
