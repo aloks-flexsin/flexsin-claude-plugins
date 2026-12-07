@@ -9,7 +9,8 @@ Read (any member): `list_members`. Project owners and admins: `add_member`, `rei
 Managers (in their departments): `create_project`. Site admins: `set_member_role`, `list_accounts`, `watcher_retirement`, `create_account`,
 `set_account_role`, `set_account_disabled`, `set_account_name`, `account_link`, `revoke_account_tokens`, `list_frictions`,
 `mute_friction`, `unmute_friction`, and the organisation (org.py): `list_org`, `save_department`,
-`set_department_managers`, `save_designation`, `set_account_designation`. Everyone: `set_my_name`.
+`set_department_managers`, `save_designation`, `set_account_designation`, and the team timesheet (mytime.py):
+`team_timesheet`. Everyone: `set_my_name`.
 
 Roles stay internal (org.py): only site admins see or choose them. `list_members` shows everyone's designation (and
 roles to admins); `add_member` from a Project or Delivery Manager adds the person as a developer.
@@ -554,3 +555,27 @@ def t_set_project_department(ctx, args):
     _rec(ctx, project, "project.department", to=dept["id"] if dept else None, **{"from": before})
     _audit(ctx, "set_project_department", project=project)
     return {"project": project["slug"], "department": dept["name"] if dept else None}
+
+
+@tool("team_timesheet", "The team timesheet (site admins): what every member finished between two dates (your local days, "
+      "default this month so far), with each member's hours, items and items with no hours, busiest first. Give `email` "
+      "for that member's full sheet, by day (read only: only they correct their hours).",
+      {"from": {"type": "string", "description": "YYYY-MM-DD"}, "to": {"type": "string", "description": "YYYY-MM-DD"},
+       "email": {"type": "string", "description": "one member's sheet"}})
+def t_team_timesheet(ctx, args):
+    from . import mytime, timesheet, todos
+    from .mcp_work import _need_mytime
+    _need_admin(ctx)
+    _need_mytime(ctx)
+    try:
+        first, last = timesheet.parse_range(args.get("from"), args.get("to"), todos.local_now(ctx.offset, ctx.moment))
+    except ValueError as e:
+        raise ToolError("dates are YYYY-MM-DD (%s)" % e)
+    if not args.get("email"):
+        return mytime.team_json(mytime.team(ctx.db, first, last, ctx.offset))
+    person = _account(ctx, args["email"])
+    mytime.catch_up(ctx.db, person)
+    _rec(ctx, None, "timesheet.view", target_id=person["id"], email=person["email"], **{"from": first.isoformat(),
+                                                                                       "to": last.isoformat()})
+    return {"email": person["email"], "name": person["name"],
+            **mytime.as_json(mytime.sheet(ctx.db, person, first, last, ctx.offset))}
