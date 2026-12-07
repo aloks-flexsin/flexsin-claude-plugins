@@ -10,6 +10,7 @@
 </div>
 <p class="lead">Your own to-dos, outside any project: only you see them.</p>
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+{% if added_for %}<p class="alert" role="status" data-added-for>Added to the to-dos of {{ added_for }}. Only they see and change it.</p>{% endif %}
 <form method="post" action="{{ url_for('todos.todo_add') }}" class="todo-quick">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="tz_offset" value="" data-tz-offset>
@@ -17,6 +18,11 @@
   <label for="todo-text" class="sr-only">Add a to-do</label>
   <input id="todo-text" name="text" type="text" maxlength="400" required autocomplete="off"
          placeholder="Add a to-do: Demo to CEO fri 3pm !1 #sales @CBPP">
+  {% if people %}<label class="sr-only" for="todo-for">For</label>
+  <select id="todo-for" name="for" data-todo-for title="Add this to-do to someone else's list (admins)">
+    <option value="">For me</option>
+    {% for p in people %}<option value="{{ p.id }}">For {{ p.name or p.email }}</option>{% endfor %}
+  </select>{% endif %}
   <button type="submit" class="btn primary">Add</button>
 </form>
 <p class="muted todo-hint"><code>!1</code>–<code>!4</code> priority · <code>#label</code> · <code>@project</code> · today, tomorrow, fri, next week, 12/03, 2026-12-31 · 3pm, 15:00 · <code>~2h</code> estimate · <code>every day</code>, <code>every weekday</code>, <code>every mon wed fri</code></p>

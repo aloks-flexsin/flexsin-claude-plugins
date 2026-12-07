@@ -773,6 +773,11 @@ today or overdue.
 
 - **Private.** Every query is scoped by the signed-in account. Another person, an admin and the supervisor get 404 on
   every to-do route.
+- **Admins add for others.** A site admin's quick-add line has a **For** choice (every other enabled person; agents keep
+  no to-dos): the to-do goes on that person's board, read with their own projects and time zone, its notes start with
+  "Added by <admin>.", and the audit row is `todo.add_for`. The admin sees a confirmation but still cannot open, change
+  or list it. MCP: `add_todo` with `for` (an email). Others sending `for` are refused. (Adding tasks for members of any
+  project was already open to admins: New task's "For".)
 - **Statuses:** To do (`todo`), In progress (`doing`), Waiting (`waiting`), Done (`done`) and Dropped (`dropped`, with
   a reason). The board shows the first four columns. Done keeps 30 days (`ARCHIVE_DAYS`); older done to-dos and every
   dropped one are under **Archive** (`/todos/archive`) and can be reopened from their page.
@@ -883,7 +888,8 @@ exactly the rights they have there, and no more.
   for them across projects), `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
   `project_report`, `client_summary`, `list_members`, and for site admins `list_accounts` and `list_frictions`.
 - **Write tools (full access):**
-  - to-dos (always the person's own): `add_todo` (a quick-add line or fields), `update_todo`, `set_todo_status`,
+  - to-dos (always the person's own; a site admin may `add_todo` with `for` to add to someone else's list): `add_todo`
+    (a quick-add line or fields), `update_todo`, `set_todo_status`,
     `add_todo_step`, `tick_todo_step`, `add_todo_link`, `split_todo`;
   - tasks: `add_task` (developer and above; `assignee`, an email or `pool`, for Project Managers, Delivery Managers and admins), `edit_task`, `decide_plan` (approve, ask for changes or reject: the
     assignee, or manager and above), `close_task`, `release_task` (release, reassign or back to the pool),
