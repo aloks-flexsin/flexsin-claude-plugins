@@ -1,18 +1,28 @@
 {% extends "base.html" %}
-{% block title %}My timesheet{% endblock %}
+{% block title %}{% if person %}Timesheet of {{ label }}{% else %}My timesheet{% endif %}{% endblock %}
 {% block content %}
+{% if person %}
+<p><a href="{{ url_for('mytime.team_page', **({'from': s.from, 'to': s.to} if s else {})) }}">&larr; Team timesheet</a></p>
+<h1>Timesheet of {{ label }}{% if person.disabled %} <span class="muted">(disabled)</span>{% endif %}</h1>
+{% else %}
 <h1>My timesheet</h1>
+{% endif %}
 {% if not s %}
 <p class="alert">The timesheet is not ready yet: an administrator runs <code>python -m central init-db</code>.</p>
 {% else %}
-<p class="muted">Every to-do and task you finish is added here by itself. Only you see this page. Hours start as the
-  estimate, or Claude's recorded time on a task; correct them where they differ.</p>
+{% if person %}
+<p class="muted">{{ person.email }}. Read only: only {{ label }} can correct these hours. Hours start as the estimate, or
+  Claude's recorded time on a task.</p>
+{% else %}
+<p class="muted">Every to-do and task you finish is added here by itself. Only you and the site admins see this page.
+  Hours start as the estimate, or Claude's recorded time on a task; correct them where they differ.</p>
+{% endif %}
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 <form method="get" class="ts-range" data-range>
   <label>From <input type="date" name="from" value="{{ s.from }}" required></label>
   <label>To <input type="date" name="to" value="{{ s.to }}" required></label>
   <button type="submit" class="btn">Show</button>
-  <a class="btn" href="{{ url_for('mytime.page_csv', **{'from': s.from, 'to': s.to}) }}">Download CSV</a>
+  {% if not person %}<a class="btn" href="{{ url_for('mytime.page_csv', **{'from': s.from, 'to': s.to}) }}">Download CSV</a>{% endif %}
 </form>
 <p data-total><strong>{{ hours_text(s.total) or "0 h" }}</strong> on {{ s.count }} finished item{{ "s" if s.count != 1 }}{% if s.without %} <span class="muted">({{ s.without }} with no hours yet)</span>{% endif %}</p>
 {% if s.total and s.projects | length > 1 %}<p class="muted" data-projects>{% for name, minutes in s.projects if minutes %}{{ name }}: {{ hours_text(minutes) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
@@ -26,12 +36,12 @@
     {% for r in d.rows %}
     <tr data-entry="{{ r.id }}">
       <td><span class="muted">{{ "To-do" if r.kind == "todo" else "Task" }} #{{ r.number }}</span> {% if r.kind == "task" and r.slug %}<a href="{{ url_for('tasks.task_page', slug=r.slug, number=r.number) }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.project_name %} <span class="muted">· {{ r.project_name }}</span>{% endif %}</td>
-      <td class="ts-hours"><form method="post" class="inline" action="{{ url_for('mytime.hours_post', entry_id=r.id) }}">
+      <td class="ts-hours">{% if person %}{{ hours_text(r.minutes) or "—" }}{% else %}<form method="post" class="inline" action="{{ url_for('mytime.hours_post', entry_id=r.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="next" value="{{ url_for('mytime.page', **{'from': s.from, 'to': s.to}) }}">
         <input type="text" name="hours" value="{{ r.hours_input }}" size="6" maxlength="20" placeholder="1h30m" aria-label="Hours for {{ r.title }}">
         <button type="submit" class="btn">Save</button>
-      </form>{% if r.basis_text %} <span class="muted">{{ r.basis_text }}</span>{% endif %}</td>
+      </form>{% endif %}{% if r.basis_text %} <span class="muted">{{ r.basis_text }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>

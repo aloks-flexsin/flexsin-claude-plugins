@@ -155,7 +155,7 @@ Three internal levels of control, plus a designation that is all most people see
   choice as `assignee` (a member's email, or `pool`).
 - **MCP tools:** `create_project` (admins; Delivery Managers with `department`), `set_project_department` (admins, and
   the project's Delivery Managers within theirs), and for admins `list_org`, `save_department`,
-  `set_department_managers`, `save_designation`, `set_account_designation`.
+  `set_department_managers`, `save_designation`, `set_account_designation` (and `team_timesheet`, see My timesheet).
 - **Audited:** `department.save`, `department.managers`, `designation.save`, `account.designation`, `project.department`,
   and `project.create` with its `department_id`.
 - **Database:** tables `department`, `designation`, `department_manager`; columns `project.department_id`,
@@ -1051,7 +1051,8 @@ deprecated for one release, then removed. This release only warns and measures; 
 Everyone's own record of the work they finished (T-56), kept with no one typing it in.
 
 - **Page:** `GET /timesheet?from=YYYY-MM-DD&to=YYYY-MM-DD` ("My timesheet" in the sidebar; default this month so far), by
-  local day with totals per day and project; `GET /timesheet.csv` downloads it. Private: each person sees only their own.
+  local day with totals per day and project; `GET /timesheet.csv` downloads it. Private: each person sees only their own,
+  and site admins can read it (never change it) on the team timesheet.
 - **What is recorded:** a to-do when it is done (reopening or dropping it takes it off again), and a project task when it
   is reported done, merged or marked done elsewhere, for its assignee (a pool task: whoever marked it done elsewhere).
   A row keeps its own title and project name, so it outlives a deleted to-do or project. Finished work with no row yet,
@@ -1059,6 +1060,13 @@ Everyone's own record of the work they finished (T-56), kept with no one typing 
 - **Hours:** the estimate, else Claude's recorded time on a task, else empty; the person corrects them on the page
   (`POST /timesheet/<id>/hours`). A to-do sent to a project and its task are two rows.
 - **MCP:** `my_timesheet` (read) and `set_timesheet_hours`.
+- **Team timesheet (site admins):** `GET /admin/timesheets` ("Team timesheet" under Admin in the sidebar; same `from`/`to`)
+  lists every account with its hours, finished items, items with no hours and hours per project, busiest first; members
+  with nothing in the period are still listed. Each member's missed work is caught up first. `GET /admin/timesheets.csv`
+  is every member's entries with Person and Email columns and a total per person; `GET /admin/timesheets/<account_id>`
+  is one member's sheet, read only (only they correct their hours), and writes the audit row `timesheet.view`. Days are
+  the admin's local days. Anyone else gets 404. MCP: `team_timesheet` (site admins; `email` for one member's sheet,
+  audited the same way).
 - **Data:** table `time_entry`: run `python -m central init-db`. Until then nothing is recorded, everything else works and
   the page says so; the first visit afterwards fills in what was missed.
 - **Tests:** `tests/central/test_mytime.py`.

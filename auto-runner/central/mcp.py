@@ -704,7 +704,8 @@ TOOLSETS = {
     "site_admin": ("set_member_role", "list_accounts", "list_agents", "create_agent", "watcher_retirement",
                    "create_account", "set_account_role", "set_account_disabled", "set_account_name", "account_link",
                    "revoke_account_tokens", "list_frictions", "mute_friction", "unmute_friction",
-                   "list_org", "save_department", "set_department_managers", "save_designation", "set_account_designation"),
+                   "list_org", "save_department", "set_department_managers", "save_designation", "set_account_designation",
+                   "team_timesheet"),
 }
 
 

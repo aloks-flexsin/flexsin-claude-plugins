@@ -7,12 +7,17 @@ done to-do takes its row away. Work that was finished with no row yet (before th
 when the person opens the sheet (`catch_up`).
 
 Minutes: the estimate, else (a task) Claude's recorded time, else none; the person may correct them (`set_hours`).
-Private, as to-dos are: every query is scoped by the signed-in account. Days are the viewer's local days.
+Private, as to-dos are: every query is scoped by the signed-in account, except that site admins can read (never change)
+every member's sheet on the team timesheet. Days are the viewer's local days.
 
 Until `python -m central init-db` adds the table the hooks are skipped (`persontime._guarded`) and the page says so.
 
 - `GET /timesheet?from=YYYY-MM-DD&to=YYYY-MM-DD` (default this month so far), `GET /timesheet.csv` (same range);
   `POST /timesheet/<id>/hours` (form `hours`).
+- Team timesheet (site admins only; 404 for anyone else, so it does not reveal itself), same `from`/`to`:
+  `GET /admin/timesheets` (each member's hours, items and items with no hours, busiest first), `GET /admin/timesheets.csv`
+  (every member's entries, with a Person column), `GET /admin/timesheets/<account_id>` (one member's sheet, read only).
+  Opening one member's sheet writes an audit row `timesheet.view`. The MCP tool is `team_timesheet`.
 """
 import csv
 import datetime
@@ -21,7 +26,7 @@ import secrets
 
 from flask import Blueprint, abort, g, make_response, redirect, render_template, request, url_for
 
-from . import auth, projects, sessions, summary, taskplan, tasks, timesheet, todos, ui
+from . import accounts, audit, auth, projects, sessions, summary, taskplan, tasks, timesheet, todos, ui
 from .db import get_db
 from .persontime import _guarded
 
@@ -129,6 +134,24 @@ def sheet(db, account, first, last, offset):
             "projects": sorted(per.items(), key=lambda x: (-x[1], x[0])), "from": first.isoformat(), "to": last.isoformat()}
 
 
+def members(db):
+    """The accounts a team timesheet covers: every account, agents included (their finished tasks count too)."""
+    return accounts.list_all(db)
+
+
+def team(db, first, last, offset):
+    """Every member's sheet from `first` to `last` (days at `offset`), after catching each one up ->
+    {"people": [{account, sheet}] busiest first (then by name), "total": minutes, "count", "without", "from", "to"}."""
+    people = []
+    for account in members(db):
+        catch_up(db, account)
+        people.append({"account": account, "sheet": sheet(db, account, first, last, offset)})
+    people.sort(key=lambda p: (-p["sheet"]["total"], -p["sheet"]["count"], (p["account"]["name"] or p["account"]["email"]).lower()))
+    return {"people": people, "total": sum(p["sheet"]["total"] for p in people),
+            "count": sum(p["sheet"]["count"] for p in people), "without": sum(p["sheet"]["without"] for p in people),
+            "from": first.isoformat(), "to": last.isoformat()}
+
+
 def entry(db, account, entry_id):
     return db.query_one("SELECT * FROM time_entry WHERE id = ? AND account_id = ?", (entry_id, account["id"]))
 
@@ -149,6 +172,12 @@ def set_hours(db, account, entry_id, value):
 
 
 # ---------- pages ----------
+
+def _require_admin():
+    account = g.get("account")
+    if account is None or account["role"] != projects.ADMIN or not accounts.is_enabled(account):
+        abort(404)
+
 
 def _range(db):
     offset = taskplan.viewer_offset(db, g.account)
@@ -184,17 +213,53 @@ def hours_post(entry_id):
     return redirect(back)
 
 
+def _csv_rows(s, person=None):
+    for d in reversed(s["days"]):
+        for r in reversed(d["rows"]):
+            yield [timesheet._cell(v) for v in ((person,) if person is not None else ()) + (
+                r["date"], "To-do" if r["kind"] == "todo" else "Task", r["number"], r["title"], r["project_name"],
+                timesheet.hours(r["minutes"] * 60 if r["minutes"] else None), r["basis_text"])]
+
+
+HEADER = ["Date", "Kind", "Number", "Title", "Project", "Hours", "Hours from"]
+
+
 def csv_text(s):
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\r\n")
-    w.writerow(["Date", "Kind", "Number", "Title", "Project", "Hours", "Hours from"])
-    for d in reversed(s["days"]):
-        for r in reversed(d["rows"]):
-            w.writerow([timesheet._cell(v) for v in (
-                r["date"], "To-do" if r["kind"] == "todo" else "Task", r["number"], r["title"], r["project_name"],
-                timesheet.hours(r["minutes"] * 60 if r["minutes"] else None), r["basis_text"])])
+    w.writerow(HEADER)
+    w.writerows(_csv_rows(s))
     w.writerow(["", "", "", "Total", "", timesheet.hours(s["total"] * 60), ""])
     return out.getvalue()
+
+
+def person_label(account):
+    return account["name"] or account["email"]
+
+
+def team_csv_text(t):
+    """Every member's entries, oldest first per person, with a Person column, and each person's total."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\r\n")
+    w.writerow(["Person", "Email"] + HEADER)
+    for p in t["people"]:
+        label, email = timesheet._cell(person_label(p["account"])), timesheet._cell(p["account"]["email"])
+        for row in _csv_rows(p["sheet"], label):
+            w.writerow(row[:1] + [email] + row[1:])
+    for p in t["people"]:
+        if p["sheet"]["count"]:
+            w.writerow([timesheet._cell(person_label(p["account"])), timesheet._cell(p["account"]["email"]), "", "", "",
+                        "Total", "", timesheet.hours(p["sheet"]["total"] * 60), ""])
+    w.writerow(["", "", "", "", "", "Total", "", timesheet.hours(t["total"] * 60), ""])
+    return out.getvalue()
+
+
+def _csv_response(text, filename):
+    response = make_response(text)
+    response.headers["Content-Type"] = "text/csv; charset=utf-8"
+    response.headers["Content-Disposition"] = 'attachment; filename="%s"' % filename
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.get("/timesheet.csv")
@@ -203,11 +268,59 @@ def page_csv():
     db = get_db()
     first, last, offset = _range(db)
     catch_up(db, g.account)
-    response = make_response(csv_text(sheet(db, g.account, first, last, offset)))
-    response.headers["Content-Type"] = "text/csv; charset=utf-8"
-    response.headers["Content-Disposition"] = 'attachment; filename="my-timesheet-%s-%s.csv"' % (first, last)
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    return _csv_response(csv_text(sheet(db, g.account, first, last, offset)), "my-timesheet-%s-%s.csv" % (first, last))
+
+
+# ---------- the team timesheet (site admins) ----------
+
+@bp.get("/admin/timesheets")
+def team_page():
+    _require_admin()
+    db = get_db()
+    first, last, offset = _range(db)
+    if not available(db):
+        return render_template("team_timesheet.html", t=None)
+    return render_template("team_timesheet.html", t=team(db, first, last, offset), hours_text=todos.hours_text,
+                           label=person_label)
+
+
+@bp.get("/admin/timesheets.csv")
+def team_csv():
+    _require_admin()
+    db = get_db()
+    first, last, offset = _range(db)
+    if not available(db):
+        abort(404)
+    return _csv_response(team_csv_text(team(db, first, last, offset)), "team-timesheet-%s-%s.csv" % (first, last))
+
+
+@bp.get("/admin/timesheets/<account_id>")
+def member_page(account_id):
+    _require_admin()
+    db = get_db()
+    person = accounts.get(db, account_id)
+    if person is None:
+        abort(404)
+    first, last, offset = _range(db)
+    if not available(db):
+        return render_template("my_timesheet.html", s=None)
+    catch_up(db, person)
+    audit.record(db, "timesheet.view", sessions.iso(auth.now()), account_id=g.account["id"],
+                 detail={"target_id": person["id"], "email": person["email"], "from": first.isoformat(), "to": last.isoformat()})
+    db.commit()
+    return render_template("my_timesheet.html", s=sheet(db, person, first, last, offset), hours_text=todos.hours_text,
+                           person=person, label=person_label(person))
+
+
+def team_json(t):
+    """The team sheet for the MCP tool: each member's totals, busiest first."""
+    return {"from": t["from"], "to": t["to"], "total_hours": round(t["total"] / 60, 2), "finished": t["count"],
+            "without_hours": t["without"],
+            "people": [{"email": p["account"]["email"], "name": p["account"]["name"],
+                        "disabled": bool(p["account"]["disabled"]), "hours": round(p["sheet"]["total"] / 60, 2),
+                        "finished": p["sheet"]["count"], "without_hours": p["sheet"]["without"],
+                        "projects": [{"project": n, "hours": round(m / 60, 2)} for n, m in p["sheet"]["projects"]]}
+                       for p in t["people"]]}
 
 
 def as_json(s):
