@@ -81,7 +81,7 @@ def create_app(config=None):
 
     app.teardown_appcontext(db.close_db)
 
-    from . import (access, admin, attachments, auth, blockers, deliveries, frictions, ingest, invites, mcp, mywork,
+    from . import (access, admin, attachments, auth, blockers, deliveries, frictions, ingest, invites, mcp, mytime, mywork,
                    notifications, oauth, personal, push, reports, runners, runs, shell, supervisor, tasks, timesheet, todos, ui)
     attachments.init_app(app)                           # MAX_CONTENT_LENGTH and the 413 page
     auth.init_app(app)
@@ -108,6 +108,7 @@ def create_app(config=None):
     app.register_blueprint(mcp.bp)
     app.register_blueprint(oauth.bp)
     app.register_blueprint(timesheet.bp)
+    app.register_blueprint(mytime.bp)
     from . import brand
     app.register_blueprint(brand.bp)
 

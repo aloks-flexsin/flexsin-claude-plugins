@@ -502,6 +502,23 @@ CREATE TABLE IF NOT EXISTS person_time (
     seconds INTEGER
 );
 
+-- Each person's own timesheet (mytime.py): one row per to-do or project task they finished, with its own copy of the title
+-- and project name and no foreign key to them, so the record outlives a deleted to-do or project.
+CREATE TABLE IF NOT EXISTS time_entry (
+    id VARCHAR(64) PRIMARY KEY,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    kind VARCHAR(8) NOT NULL,            -- todo or task
+    source_id VARCHAR(64) NOT NULL,      -- todo.id or project_task.id
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    project_id VARCHAR(64),
+    project_name VARCHAR(200),
+    done_at VARCHAR(32) NOT NULL,
+    minutes INTEGER,
+    basis VARCHAR(16),                   -- where the minutes came from: estimate, claude or set (by the person)
+    UNIQUE (account_id, kind, source_id)
+);
+
 -- The organisation (org.py): departments group projects; a Delivery Manager manages one or more departments; a
 -- designation (Intern, SDE, ...) is what people see of each other instead of roles.
 CREATE TABLE IF NOT EXISTS department (

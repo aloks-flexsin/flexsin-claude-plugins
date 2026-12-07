@@ -1046,6 +1046,23 @@ deprecated for one release, then removed. This release only warns and measures; 
   the last 14 days. The gate is met when there is at least one active developer and all are ready.
 - **Tests:** `tests/central/test_retirement.py`. Unverified against the live service.
 
+## My timesheet (`mytime.py`)
+
+Everyone's own record of the work they finished (T-56), kept with no one typing it in.
+
+- **Page:** `GET /timesheet?from=YYYY-MM-DD&to=YYYY-MM-DD` ("My timesheet" in the sidebar; default this month so far), by
+  local day with totals per day and project; `GET /timesheet.csv` downloads it. Private: each person sees only their own.
+- **What is recorded:** a to-do when it is done (reopening or dropping it takes it off again), and a project task when it
+  is reported done, merged or marked done elsewhere, for its assignee (a pool task: whoever marked it done elsewhere).
+  A row keeps its own title and project name, so it outlives a deleted to-do or project. Finished work with no row yet,
+  from before this existed, is added when the person opens the sheet.
+- **Hours:** the estimate, else Claude's recorded time on a task, else empty; the person corrects them on the page
+  (`POST /timesheet/<id>/hours`). A to-do sent to a project and its task are two rows.
+- **MCP:** `my_timesheet` (read) and `set_timesheet_hours`.
+- **Data:** table `time_entry`: run `python -m central init-db`. Until then nothing is recorded, everything else works and
+  the page says so; the first visit afterwards fills in what was missed.
+- **Tests:** `tests/central/test_mytime.py`.
+
 ## Timesheet (`timesheet.py`, `persontime.py`)
 
 A work log with real hours, kept with no one typing anything in, that a manager can send to the client.

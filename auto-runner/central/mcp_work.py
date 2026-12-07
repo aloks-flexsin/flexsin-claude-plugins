@@ -164,6 +164,42 @@ def t_project_timesheet(ctx, args):
     return {"project": project["slug"], **timesheet.as_json(timesheet.sheet(ctx.db, project, first, last))}
 
 
+@tool("my_timesheet", "The person's own timesheet: the to-dos and project tasks they finished between two dates (their "
+      "local days, default this month so far), by day, with hours and totals.",
+      {"from": {"type": "string", "description": "YYYY-MM-DD"}, "to": {"type": "string", "description": "YYYY-MM-DD"}})
+def t_my_timesheet(ctx, args):
+    from . import mytime, timesheet, todos
+    _need_mytime(ctx)
+    offset = ctx.offset
+    try:
+        first, last = timesheet.parse_range(args.get("from"), args.get("to"), todos.local_now(offset, ctx.moment))
+    except ValueError as e:
+        raise ToolError("dates are YYYY-MM-DD (%s)" % e)
+    mytime.catch_up(ctx.db, ctx.account)
+    return mytime.as_json(mytime.sheet(ctx.db, ctx.account, first, last, offset))
+
+
+@tool("set_timesheet_hours", "Correct the hours of an entry of the person's own timesheet (its id is in my_timesheet).",
+      {"id": {"type": "string"}, "hours": {"type": "string", "description": "like 1.5, 2h or 1h30m; empty for none"}},
+      ["id", "hours"], level="write")
+def t_set_timesheet_hours(ctx, args):
+    from . import mytime, todos
+    _need_mytime(ctx)
+    try:
+        mytime.set_hours(ctx.db, ctx.account, args["id"], args["hours"])
+    except todos.TodoError as e:
+        raise ToolError(str(e))
+    _audit(ctx, "set_timesheet_hours", id=args["id"])
+    row = mytime.entry(ctx.db, ctx.account, args["id"])
+    return {"id": row["id"], "title": row["title"], "hours": round(row["minutes"] / 60, 2) if row["minutes"] else None}
+
+
+def _need_mytime(ctx):
+    from . import mytime
+    if not mytime.available(ctx.db):
+        raise ToolError("the timesheet is not ready yet: an administrator runs python -m central init-db")
+
+
 @tool("client_summary", "A finished task's summary for the client, in plain markdown (no internals).",
       {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1}}, ["project", "number"])
 def t_client_summary(ctx, args):

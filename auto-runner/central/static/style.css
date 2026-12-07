@@ -715,3 +715,16 @@ html[data-theme="dark"]{--td-p1:#f87171;--td-p1-bg:#4a1416;--td-p2:#ef4444;--td-
 .workload .todo-load{margin:8px 0}
 .todo-quick select{max-width:180px}
 .todo-filters select{width:auto;max-width:160px}
+
+/* My timesheet (mytime.py) */
+.ts-range{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:0 0 16px}
+.ts-range label{margin:0}
+.ts-day{margin:20px 0}
+main .ts-day h2{margin-top:0}
+.ts-day h2 .muted{font-weight:400}
+.ts-day td,.ts-day th{white-space:normal}
+.ts-day .table{min-width:0;width:100%}
+.ts-hours{width:210px}
+main .ts-day .ts-hours form.inline{display:flex;flex-flow:row nowrap;gap:6px;align-items:center}
+main .ts-day .ts-hours input[type=text]{width:84px;min-width:0;margin:0}
+@media (max-width:640px){.ts-hours{width:170px}main .ts-day .ts-hours input[type=text]{width:64px}}

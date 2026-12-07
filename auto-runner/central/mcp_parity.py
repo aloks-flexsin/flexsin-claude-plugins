@@ -21,6 +21,7 @@ TOOL_FOR = {
     "blockers.blocker_answer": "answer_blocker",
     "frictions.mute_post": "mute_friction",
     "frictions.unmute_post": "unmute_friction",
+    "mytime.hours_post": "set_timesheet_hours",
     "notifications.notification_open": "mark_notifications_read",
     "notifications.notifications_read_all": "mark_notifications_read",
     "projects.autonomy_set": "set_project_autonomy",

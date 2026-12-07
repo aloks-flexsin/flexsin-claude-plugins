@@ -700,6 +700,7 @@ def report(db, project, number, claim, result, branch, pr_url, note, moment, fac
     _store_facts(db, row, facts)
     if result == "done":
         frictions.task_ended(db, project, row, "done", row["assignee_id"], _at(moment))   # a drafted friction is fixed
+        _record_time(db, project, row, None, moment)
     db.commit()
     return get(db, project["id"], number)
 
@@ -804,6 +805,8 @@ def close(db, project, row, account, reason, moment, as_="closed", pr_url=None):
         notifications.resolve(db, notifications.task_key(project, row["number"], kind), moment)
     # a drafted friction: done elsewhere is fixed, closed is muted (R9)
     frictions.task_ended(db, project, row, "done" if as_ == "done_elsewhere" else "rejected", account["id"], at)
+    if as_ == "done_elsewhere":
+        _record_time(db, project, row, account["id"], moment)
     return reason
 
 
@@ -924,6 +927,12 @@ def take(db, project, row, account, moment):
     return get(db, project["id"], row["number"])
 
 
+def _record_time(db, project, row, by, moment):
+    """The task is done: add it to its assignee's timesheet (T-56; a pool task's to account id `by`)."""
+    from . import mytime                                # it imports this module
+    mytime.task_done(db, project, row["id"], by, moment)
+
+
 def mark_done(db, project, row, by, moment):
     """The task's pull request is merged (the supervisor's `merge.done`): the task is done and its claim ends. Does not
     commit. A task already done or rejected is left as it is -> True when it changed."""
@@ -935,6 +944,7 @@ def mark_done(db, project, row, by, moment):
     for kind in ("plan", "changes"):
         notifications.resolve(db, notifications.task_key(project, row["number"], kind), moment)
     frictions.task_ended(db, project, row, "done", by, at)        # a drafted friction is fixed
+    _record_time(db, project, row, None, moment)
     return True
 
 
