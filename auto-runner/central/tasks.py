@@ -38,7 +38,7 @@ from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_
 
 from . import accounts, audit, auth, frictions, identities, notifications, org, projects, sessions, tokens, ui
 from .access import project_access
-from .db import get_db
+from .db import get_db, schema_missing
 
 bp = Blueprint("tasks", __name__)
 
@@ -275,10 +275,12 @@ def can_assign(db, project, account):
 
 
 def create(db, project, by, assignee, title, description, moment, status="open", plan="", items="", runner=None,
-           priority=None, depends_on=None, source=None, as_stage=False, follow_up_of=None, duplicate_of=None):
+           priority=None, depends_on=None, source=None, as_stage=False, follow_up_of=None, duplicate_of=None,
+           due_on=None, labels=None, est=None):
     """Add a task and commit -> its row. People add tasks for themselves; Project Managers, the project's Delivery
     Managers and admins (ASSIGNER_ROLE) also for any member who can run runners.
-    `priority` (an integer, lower is more urgent) and `depends_on` (task numbers of this project) are optional.
+    `priority` (an integer, lower is more urgent) and `depends_on` (task numbers of this project) are optional, and so are
+    `due_on`, `labels` and `est` (taskplan.py).
     A supervisor (decision record 0010, 6a) adds tasks for a member who can run runners, and only with `source`: what
     the task traces to (a review, a plan's "Needs a person", a failing check, a person's request). It never invents scope.
     `assignee` None puts the task in the project's pool: the first runner of a developer or above takes it (take_next).
@@ -303,6 +305,9 @@ def create(db, project, by, assignee, title, description, moment, status="open",
     if assignee is None and runner:
         raise TaskError("a task a runner holds has an assignee")
     priority, depends = parse_priority(priority), parse_depends(depends_on)
+    from . import taskplan                                 # it imports this module
+    planned = {k: taskplan.stored(k, v) for k, v in
+               taskplan.clean({"due_on": due_on, "labels": labels, "est": est}).items() if v}
     follow_up, duplicate = parse_link(follow_up_of, "follow_up_of"), parse_link(duplicate_of, "duplicate_of")
     if duplicate is not None and (status != "open" or runner):
         raise TaskError("only an open task is added as a duplicate")
@@ -322,8 +327,13 @@ def create(db, project, by, assignee, title, description, moment, status="open",
                         "closed" if duplicate is not None else status, plan or None, items or None, claim, runner,
                         at if runner else None, at, at,
                         priority, json.dumps(depends) if depends else None, follow_up, duplicate, note))
-        except Exception:
+            if planned:                                    # only when given, so adding works before init-db
+                db.execute("UPDATE project_task SET %s WHERE project_id = ? AND number = ?"
+                           % ", ".join("%s = ?" % k for k in planned), tuple(planned.values()) + (project["id"], number))
+        except Exception as exc:
             db.rollback()
+            if schema_missing(exc):
+                raise
             continue
         if duplicate is not None:
             audit.record(db, "task.close", at, account_id=by["id"], project_id=project["id"],
@@ -811,11 +821,13 @@ def can_manage(db, project, row, account):
 
 KEEP = object()                                            # edit: a field that was not given stays as it is
 LINKS = ("follow_up_of", "duplicate_of", "depends_on")
+PLANNING = ("priority", "due_on", "labels", "est")         # edit's planning values (taskplan.py)
 
 
-def edit(db, project, row, account, title, description, moment, follow_up_of=KEEP, duplicate_of=KEEP, depends_on=KEEP):
-    """Change a task's title, description and links (None leaves title and description alone; KEEP leaves a link alone,
-    an empty link value clears it) -> {"fields", "from", "to"} of what changed. Allowed by `can_manage`. Setting
+def edit(db, project, row, account, title, description, moment, follow_up_of=KEEP, duplicate_of=KEEP, depends_on=KEEP,
+         **planning):
+    """Change a task's title, description, links and planning values (PLANNING). None leaves title and description alone;
+    KEEP leaves a link alone, a planning value not given stays, an empty link or planning value clears it -> {"fields", "from", "to"} of what changed. Allowed by `can_manage`. Setting
     `duplicate_of` also closes the task as "closed" with the reason "Duplicate of T-N" (the change then has a "closed"
     key). Does not commit."""
     if not can_manage(db, project, row, account):
@@ -833,7 +845,11 @@ def edit(db, project, row, account, title, description, moment, follow_up_of=KEE
         new["duplicate_of"] = parse_link(duplicate_of, "duplicate_of")
     if depends_on is not KEEP:
         new["depends_on"] = parse_depends(depends_on)
-    changed = [f for f in ("title", "description") + LINKS if f in new and new[f] != old[f]]
+    from . import taskplan
+    old.update(taskplan.of(row))
+    new.update(taskplan.clean(planning))
+    changed = [f for f in ("title", "description") + LINKS + ("priority", "due_on", "labels", "est_minutes")
+               if f in new and new[f] != old[f]]
     if not changed:
         raise TaskError("nothing to change")
     check_links(db, project, row["number"], new.get("follow_up_of"), new.get("duplicate_of") if "duplicate_of" in changed else None,
@@ -841,7 +857,7 @@ def edit(db, project, row, account, title, description, moment, follow_up_of=KEE
     sets, values = [], []
     for f in changed:
         sets.append("%s = ?" % f)
-        values.append((json.dumps(new[f]) if new[f] else None) if f == "depends_on" else new[f])
+        values.append((json.dumps(new[f]) if new[f] else None) if f == "depends_on" else taskplan.stored(f, new[f]))
     change = {"fields": changed, "from": {f: old[f] for f in changed}, "to": {f: new[f] for f in changed}}
     if new.get("duplicate_of") is not None and "duplicate_of" in changed:
         change["closed"] = close(db, project, row, account, duplicate_note(new["duplicate_of"]), moment)
@@ -929,6 +945,8 @@ def public(row, moment, full=False):
            "pr_url": row["pr_url"], "updated_at": row["updated_at"], "priority": row["priority"],
            "depends_on": depends_of(row), "rank": row["rank"], "manual": manual(row), "progress": progress_of(row),
            "follow_up_of": row["follow_up_of"], "duplicate_of": row["duplicate_of"]}
+    from . import taskplan
+    out.update(taskplan.of(row))
     if full:
         out.update(description=row["description"] or "", plan=row["plan"] or "", items=row["items"] or "",
                    comment=row["decision_comment"] or "", note=row["note"] or "", facts=facts_of(row))
@@ -1050,7 +1068,7 @@ def api_record():
 @bp.patch("/api/v1/tasks/<int:number>")
 @tokens.bearer_token("pull")
 def api_edit(number):
-    """`{"title": ..., "description": ...}` (either): edit as on the task page (can_manage; 403 for others).
+    """`{"title": ..., "description": ...}` (either), links, `priority`, `due_on`, `labels`, `est`: edit as on the task page (can_manage; 403 for others).
     Audited as `task.edit` (via api)."""
     account, body = _api_account(), _body()
 
@@ -1059,7 +1077,7 @@ def api_edit(number):
         row = get(db, g.token_project["id"], number)
         if row is None:
             raise TaskError("no such task", 404)
-        links = {k: body[k] for k in LINKS if k in body}
+        links = {k: body[k] for k in LINKS + PLANNING if k in body}
         change = edit(db, g.token_project, row, account, body.get("title"), body.get("description"), moment, **links)
         _audit_edit(db, g.token_project, account, number, change, moment, via="api")
         db.commit()
@@ -1211,13 +1229,17 @@ def _can_add(db):
     return _can_run(db, g.project, g.account) or g.account["role"] == projects.ADMIN
 
 
-def _list_page():
-    """The Tasks tab: state tabs with counts, "Mine only" and a title search, all plain links (`?state=`, `?mine=1`,
-    `?q=`). With no state chosen it opens on the first tab that has tasks."""
+def _list_page(error=None, status=200, quick_text=""):
+    """The Tasks tab: state tabs with counts, "Mine only", a search of titles and descriptions and the filters
+    (taskplan.filters), all plain links (`?state=`, `?mine=1`, `?q=`, `?priority=`, `?label=`, `?due=`, `?sort=`).
+    `error` and `quick_text` show a refused quick add again. With no state chosen it opens on the first tab that has tasks."""
     db, moment = get_db(), auth.now()
-    mine, q = request.args.get("mine") == "1", (request.args.get("q") or "").strip()[:MAX_TITLE]
-    rows = [dict(r, live=claim_live(r, moment)) for r in for_project(db, g.project["id"])]
-    rows = [r for r in rows if (not mine or r["assignee_id"] == g.account["id"]) and (not q or q.lower() in r["title"].lower())]
+    from . import taskplan
+    offset = taskplan.viewer_offset(db, g.account)
+    mine, f = request.args.get("mine") == "1", taskplan.filters(request.args)
+    every = [taskplan.shaped(dict(r, live=claim_live(r, moment)), moment, offset) for r in for_project(db, g.project["id"])]
+    rows = [r for r in every if not mine or r["assignee_id"] == g.account["id"]]
+    rows = taskplan.ordered(taskplan.filtered(rows, f), f["sort"])
     tabs = [{"key": k, "label": label, "rows": [r for r in rows if r["status"] in statuses]} for k, label, statuses in STATES]
     state = request.args.get("state")
     chosen = request.args.get("view")
@@ -1228,7 +1250,7 @@ def _list_page():
     columns = None
     if view == "board":
         columns = [{"key": k, "label": label,
-                    "rows": sorted((r for r in rows if r["status"] in statuses), key=lambda r: r["updated_at"], reverse=True)}
+                    "rows": taskplan.ordered([r for r in rows if r["status"] in statuses], f["sort"] or "updated")}
                    for k, label, statuses in BOARD_COLUMNS]
         for c in columns:
             c["total"] = len(c["rows"])
@@ -1254,8 +1276,8 @@ def _list_page():
     lower = None
     if view == "board":
         from . import shell as _shell          # the board's lower panels: activity or history, runners or runs
-        from . import runners as _runners
-        _runners.notify_silent(db, g.project, moment)          # opening the board is a contact (task #31)
+        from . import runners as _presence
+        _presence.notify_silent(db, g.project, moment)          # opening the board is a contact (task #31)
         lower = _shell.board_lower(db, g.project, g.account, moment)
         lower["done"] = done
         lower["feed"] = "history" if request.args.get("feed") == "history" else "activity"
@@ -1264,8 +1286,11 @@ def _list_page():
             from . import runs as _runs
             lower["runs"] = _runs.summarise(_runs.project_events(db, g.project["id"]), moment)[:RECENT_RUNS]
     response = make_response(render_template("tasks.html", project=g.project, tabs=tabs, state=state, tasks=shown,
-                                             mine=mine, q=q, view=view, columns=columns, lower=lower,
-                                             any_tasks=bool(for_project(db, g.project["id"])), can_add=_can_add(db)))
+                                             mine=mine, f=f, choices=taskplan.choices(every), view=view,
+                                             columns=columns, lower=lower, error=error, quick_text=quick_text,
+                                             workload=taskplan.workload(db, g.project, g.account, moment, offset),
+                                             assignees=_runners(db, g.project) if can_assign(db, g.project, g.account) else [],
+                                             any_tasks=bool(every), can_add=_can_add(db)), status)
     if chosen in ("board", "list"):
         response.set_cookie("task_view", chosen, max_age=TASK_VIEW_MAX_AGE, path="/", secure=True, httponly=True,
                             samesite="Lax")
@@ -1278,8 +1303,9 @@ def _new_page(error=None, status=200, form=None):
         abort(403)
     is_admin = g.account["role"] == projects.ADMIN
     assigns = can_assign(db, g.project, g.account)
-    from . import attachments as _att
-    return render_template("task_new.html", project=g.project, error=error, form=form or {}, is_admin=is_admin,
+    from . import attachments as _att, taskplan
+    loads = taskplan.loads(db, g.account, auth.now(), taskplan.viewer_offset(db, g.account)) if assigns else {}
+    return render_template("task_new.html", project=g.project, error=error, form=form or {}, is_admin=is_admin, loads=loads,
                            assignees=_runners(db, g.project) if assigns else [],
                            can_upload=projects.allows(g.project_role, _att.UPLOAD_ROLE),
                            shot_limits={"size": _att.LIMIT_TEXT, "count": _att.MAX_PER_TASK, "bytes": _att.MAX_SIZE}), status
@@ -1305,23 +1331,57 @@ def with_done_when(description, done_when):
     return (description + "\n\n" if description else "") + "Done when:\n" + done_when
 
 
+def _form_assignee(db):
+    """The form's "For" -> (the account, or None for the pool; the value as posted)."""
+    chosen = (request.form.get("assignee") or "").strip()
+    if chosen == "pool":
+        return None, chosen
+    if not chosen or chosen == g.account["id"]:
+        return g.account, chosen
+    return accounts.get(db, chosen) or abort(404), chosen
+
+
+def _added(db, row, moment):
+    """After a page added a task: its audit row and the assignee's notification. Commits."""
+    audit.record(db, "task.create", _at(moment), account_id=g.account["id"], project_id=g.project["id"],
+                 detail={"number": row["number"], "assignee": row["assignee_email"]})
+    if row["assignee_id"] not in (None, g.account["id"]):
+        notify_assigned(db, g.project, row, moment)
+    db.commit()
+
+
+@bp.post("/projects/<slug>/tasks/quick")
+@project_access("viewer")
+def task_quick_add(slug):
+    """Quick add: one line, `Fix the login page fri !1 #bug ~2h` (taskplan.quick); back to the page it was typed on."""
+    from . import taskplan, todos
+    db, moment = get_db(), auth.now()
+    if not _can_add(db):
+        abort(403)
+    assignee, _ = _form_assignee(db)
+    offset = todos.clean_offset(request.form.get("tz_offset"), None)
+    title, planned = taskplan.quick(request.form.get("text"), moment,
+                                    taskplan.viewer_offset(db, g.account) if offset is None else offset)
+    try:
+        row = create(db, g.project, g.account, assignee, title, "", moment, **planned)
+    except TaskError as e:
+        return _list_page(error=str(e)[:1].upper() + str(e)[1:] + ".", status=e.status,
+                          quick_text=(request.form.get("text") or "")[:taskplan.MAX_QUICK])
+    _added(db, row, moment)
+    return redirect(ui.safe_next(request.form.get("next")) or url_for("tasks.tasks_page", slug=slug))
+
+
 @bp.post("/projects/<slug>/tasks")
 @project_access("viewer")
 def task_add(slug):
     db, moment = get_db(), auth.now()
-    assignee = g.account
-    chosen = (request.form.get("assignee") or "").strip()
-    if chosen == "pool":
-        assignee = None
-    elif chosen and chosen != g.account["id"]:
-        assignee = accounts.get(db, chosen)
-        if assignee is None:
-            abort(404)
+    assignee, chosen = _form_assignee(db)
     description = with_done_when(request.form.get("description"), request.form.get("done_when"))
     try:
         row = create(db, g.project, g.account, assignee, request.form.get("title"), description, moment,
                      priority=request.form.get("priority"), depends_on=request.form.get("depends_on"),
-                     follow_up_of=request.form.get("follow_up_of"), duplicate_of=request.form.get("duplicate_of"))
+                     follow_up_of=request.form.get("follow_up_of"), duplicate_of=request.form.get("duplicate_of"),
+                     due_on=request.form.get("due_on"), labels=request.form.get("labels"), est=request.form.get("est"))
     except TaskError as e:
         return _new_page(error=str(e), status=e.status,
                          form={"follow_up_of": (request.form.get("follow_up_of") or "")[:20],
@@ -1329,12 +1389,10 @@ def task_add(slug):
                                "description": (request.form.get("description") or "")[:MAX_TEXT],
                                "done_when": (request.form.get("done_when") or "")[:MAX_TEXT], "assignee": chosen,
                                "priority": (request.form.get("priority") or "")[:20],
+                               "due_on": (request.form.get("due_on") or "")[:10], "est": (request.form.get("est") or "")[:20],
+                               "labels": (request.form.get("labels") or "")[:400],
                                "depends_on": (request.form.get("depends_on") or "")[:200]})
-    audit.record(db, "task.create", _at(moment), account_id=g.account["id"], project_id=g.project["id"],
-                 detail={"number": row["number"], "assignee": row["assignee_email"]})
-    if row["assignee_id"] not in (None, g.account["id"]):
-        notify_assigned(db, g.project, row, moment)
-    db.commit()
+    _added(db, row, moment)
     # Screenshots chosen on the form are stored after the task exists, so a refused file never loses the task; the
     # task page names each refused file and why.
     from . import attachments as _att
@@ -1457,7 +1515,8 @@ def _detail(number, error=None, status=200, warnings=None):
     row = get(db, g.project["id"], number)
     if row is None:
         abort(404)
-    from . import runs as _runs
+    from . import runs as _runs, taskplan
+    row = taskplan.shaped(row, moment, taskplan.viewer_offset(db, g.account))
     task_runs, live_ctx = _live(db, row, moment)
     progress = live_ctx["progress"]
     states = (progress or {}).get("states", {})
@@ -1549,7 +1608,7 @@ def task_edit(slug, number):
     if row is None or not can_manage(db, g.project, row, g.account):
         abort(404)
     try:
-        links = {k: request.form[k] for k in LINKS if k in request.form}
+        links = {k: request.form[k] for k in LINKS + PLANNING if k in request.form}
         change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment, **links)
     except TaskError as e:
         return _detail(number, error=str(e), status=e.status)

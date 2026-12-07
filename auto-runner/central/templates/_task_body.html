@@ -1,0 +1,286 @@
+{#- One task: the task page, and the board's side panel. -#}
+{% import "_ui.html" as ui %}
+<div class="page-head task-head">
+  <div class="grow">
+    <h1 class="page-title">T-{{ task.number }} {{ task.title }}</h1>
+    <div class="project-meta"><span>For <strong>{{ (task.assignee_email | display_name) if task.assignee_id else "the pool" }}</strong></span>
+      {% if task.claim_runner %}<span aria-hidden="true">·</span><span>{{ "built" if task.status in ("building", "done") else "planned" }} by {{ ui.runner(task.claim_runner) }}</span>{% endif %}
+      <span aria-hidden="true">·</span><span>updated {{ ui.when(task.updated_at) }}</span></div>
+  </div>
+  <div class="head-actions">
+    {{ ui.status("task", task.status) }}
+    {{ ui.estimate(estimate) }}
+    {% if can_close %}
+    <details class="pop" id="close">
+      <summary class="btn">Close task…</summary>
+      <form method="post" action="{{ url_for('tasks.task_close', slug=project.slug, number=task.number) }}" class="pop-body"
+            data-confirm="Close task T-{{ task.number }} {{ task.title }}?" data-confirm-detail="The task is closed as not done, with your reason, and no runner will take it." data-confirm-action="Close task">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="as" value="closed">
+        <label for="close-reason">Why is it closed?</label>
+        <textarea id="close-reason" name="reason" rows="3" maxlength="500" required></textarea>
+        <button type="submit" class="btn danger">Closed, not done</button>
+      </form>
+    </details>
+    <details class="pop" id="done-elsewhere">
+      <summary class="btn">Done elsewhere…</summary>
+      <form method="post" action="{{ url_for('tasks.task_close', slug=project.slug, number=task.number) }}" class="pop-body"
+            data-confirm="Mark task T-{{ task.number }} {{ task.title }} done elsewhere?" data-confirm-detail="The task is closed as done, with the pull request link, and no runner will take it." data-confirm-action="Mark done elsewhere">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="as" value="done_elsewhere">
+        <label for="done-pr">Pull request link</label>
+        <input id="done-pr" name="pr_url" type="url" placeholder="https://github.com/…/pull/1" maxlength="500" required>
+        <label for="done-note">Note (optional)</label>
+        <textarea id="done-note" name="reason" rows="2" maxlength="500"></textarea>
+        <button type="submit" class="btn">Done elsewhere</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+
+{% if task.status == "rejected" %}
+<p class="muted">This task was rejected and is closed.</p>
+{% elif task.status == "closed" %}
+<p class="muted">This task was closed, not done.</p>
+{% elif task.status == "done_elsewhere" %}
+<p class="muted">This task was done elsewhere.</p>
+{% else %}
+<ol class="steps" aria-label="Where this task is">
+  {% for key, label in steps %}
+  <li class="{{ 'done' if step is not none and loop.index0 < step else ('current' if loop.index0 == step else '') }}"{% if loop.index0 == step %} aria-current="step"{% endif %}><span class="step-dot" aria-hidden="true"></span>{{ label }}</li>
+  {% endfor %}
+</ol>
+{% if cost %}<p class="muted cost-line" data-cost>What it cost: {{ cost.text }}{% if cost.similar %}<br>{{ cost.similar }}{% endif %}</p>{% endif %}
+{% if summary %}{% include "_summary.html" %}{% endif %}
+{% endif %}
+
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% for w in warnings %}<p class="muted" role="status">Note: {{ w }}.</p>{% endfor %}
+
+
+{% if can_decide %}
+<div class="decision-bar" id="decide">
+  <div><strong>The plan waits for your decision.</strong>
+    <span class="muted">Approve: the runner builds it on its next run. Request changes: it revises the plan with your comment.</span></div>
+  <div class="decision-actions">
+    <form method="post" action="{{ url_for('tasks.task_decide', slug=project.slug, number=task.number) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" name="decision" value="approve" class="btn primary">Approve plan</button>
+    </form>
+    <details class="pop">
+      <summary class="btn">Request changes…</summary>
+      <form method="post" action="{{ url_for('tasks.task_decide', slug=project.slug, number=task.number) }}" class="pop-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="d-comment">What should change?</label>
+        <textarea id="d-comment" name="comment" rows="4" maxlength="20000" required></textarea>
+        <button type="submit" name="decision" value="changes" class="btn primary">Send back with comment</button>
+      </form>
+    </details>
+    <form method="post" action="{{ url_for('tasks.task_decide', slug=project.slug, number=task.number) }}" class="inline"
+          data-confirm="Reject task T-{{ task.number }} {{ task.title }}?" data-confirm-detail="The task closes and its runner lets it go. To change the plan instead, request changes." data-confirm-action="Reject task">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="decision" value="reject">
+      <button type="submit" class="btn danger">Reject…</button>
+    </form>
+  </div>
+</div>
+{% elif task.status == "plan_review" %}
+<div class="decision-bar quiet"><div><strong>The plan waits for approval</strong> <span class="muted">by {{ (task.assignee_email | display_name) if task.assignee_id else "anyone" }} or a manager, owner or admin.</span></div></div>
+{% endif %}
+<div id="task-live" data-live-url="{{ url_for('tasks.task_progress', slug=project.slug, number=task.number) }}"{% if task.status in ("building", "queued") %} data-live-every="8"{% endif %}>{% include "_task_live.html" %}</div>
+
+<div class="task-layout">
+  <div class="task-main">
+    {% if task.description %}
+    <section class="card"><h3>What and why</h3><div class="md">{{ task.description | md }}</div></section>
+    {% endif %}
+
+    {% if task.decision_comment and task.status in ("changes_requested", "planning", "plan_review") %}
+    <section class="card note-card"><h3>Changes asked for</h3><p>{{ task.decision_comment }}</p></section>
+    {% endif %}
+
+
+    {% if task.plan %}
+    <section class="card"><h3>Plan</h3><div class="md">{{ task.plan | md }}</div></section>
+    {% endif %}
+
+    {% if items %}
+    <section class="card">
+      <h3>Items {% if progress %}<span class="muted">· {{ progress.done }} of {{ progress.total }} done</span>{% endif %}</h3>
+      <ul class="checklist">
+        {% for i in items %}
+        <li class="item-{{ i.state }}">
+          <span class="check" aria-hidden="true"></span>
+          <div class="grow">
+            <div><code>{{ i.id }}</code> <strong>{{ i.title }}</strong>{% if i.show_state %} {{ ui.status("item", i.state) }}{% endif %}</div>
+            {% if i.text %}<div class="muted">{{ i.text }}</div>{% endif %}
+            {% if i.acceptance %}<div class="acceptance"><span>Done when</span> {{ i.acceptance }}</div>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% elif task['items'] %}
+    <section class="card"><h3>Queue items</h3><pre class="wrap">{{ task['items'] }}</pre></section>
+    {% endif %}
+
+    <section class="card shots" id="screenshots">
+      <h3>Screenshots {% if shots %}<span class="muted">· {{ shots | length }} of {{ shot_limits.count }}</span>{% endif %}</h3>
+      {% if shots %}
+      <ul class="shot-grid">
+        {% for a in shots %}
+        {% set src = url_for('attachments.attachment_get', slug=project.slug, number=task.number, attachment_id=a.id) %}
+        <li class="shot">
+          <a href="{{ src }}" class="shot-link" target="_blank" rel="noopener"><img src="{{ src }}" alt="{{ a.filename }}" loading="lazy"></a>
+          <div class="shot-meta">
+            <div class="grow">
+              <a href="{{ src }}" class="shot-name" target="_blank" rel="noopener">{{ a.filename }}</a>
+              <div class="muted small">{{ (a.uploader_email | display_name) if a.uploader_email else "unknown" }} · {{ ui.when(a.created_at) }}</div>
+            </div>
+            {% if a.can_delete %}
+            <details class="pop row-menu">
+              <summary class="btn" aria-label="More for {{ a.filename }}">⋯</summary>
+              <div class="pop-body">
+                <form method="post" action="{{ url_for('attachments.attachment_delete', slug=project.slug, number=task.number, attachment_id=a.id) }}" data-confirm="Delete the screenshot {{ a.filename }}?" data-confirm-detail="It is removed from task T-{{ task.number }} for everyone. This cannot be undone." data-confirm-action="Delete screenshot">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn danger">Delete screenshot</button>
+                </form>
+              </div>
+            </details>
+            {% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">No screenshots yet.</p>
+      {% endif %}
+      {% if can_upload %}
+      <form method="post" action="{{ url_for('attachments.attachment_upload', slug=project.slug, number=task.number) }}" enctype="multipart/form-data" class="shot-upload" data-paste-images data-max-bytes="{{ shot_limits.bytes }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="shot-file">Add screenshots</label>
+        <input id="shot-file" type="file" name="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple required>
+        <button type="submit" class="btn">Upload</button>
+        <p class="muted small">PNG, JPEG, GIF or WebP; at most {{ shot_limits.size }} per upload (all files together) and {{ shot_limits.count }} screenshots per task. You can also paste or drop images here.</p>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if task.status == "done_elsewhere" %}
+    <section class="card"><h3>Done elsewhere</h3>{% if task.pr_url %}<p><a href="{{ task.pr_url }}" rel="noopener noreferrer">{{ task.pr_url | pr_label }}</a></p>{% endif %}
+      {% if task.note %}<p>{{ task.note }}</p>{% endif %}
+      {% if closed %}<p class="muted small">{% if closed.by %}Marked by {{ closed.by | display_name }}{% else %}Marked{% endif %} · {{ ui.when(closed.at) }}</p>{% endif %}</section>
+    {% elif task.note and task.status in ("closed", "rejected") %}
+    <section class="card"><h3>Why it was closed</h3><p>{{ task.note }}</p>
+      {% if closed %}<p class="muted small">{% if closed.by %}Closed by {{ closed.by | display_name }}{% else %}Closed{% endif %} · {{ ui.when(closed.at) }}</p>{% endif %}</section>
+    {% elif task.note and task.status != "queued" %}
+    <section class="card"><h3>Runner's last report</h3><p>{{ task.note }}</p></section>
+    {% endif %}
+
+  </div>
+
+  <aside class="task-side">
+    <section class="card side-card">
+    <dl class="facts">
+      <dt>For</dt><dd>{% if task.assignee_id %}{{ ui.person(task.assignee_email) }}{% else %}<span class="muted">The pool: the next free runner takes it</span>{% endif %}</dd>
+      <dt>Runner</dt><dd>{% if live %}{{ ui.runner(task.claim_runner) }}{% if task.status != "plan_review" %} <span class="muted">· seen {{ ui.when(task.heartbeat_at) }}</span>{% endif %}
+        {% elif quiet %}<span class="warn-line">{{ ui.runner(task.claim_runner) }} quiet for over {{ ttl_hours }} h; the claim expired</span>
+        {% else %}<span class="muted">No runner has taken it yet</span>{% endif %}</dd>
+      {% if task.branch %}<dt>Branch</dt><dd><code>{{ task.branch }}</code></dd>{% endif %}
+      {% if task.merged_at %}<dt>Merged</dt><dd>Merged {{ task.merged_at | when_abs }}</dd>{% endif %}
+      {% if task.pr_url %}<dt>Pull request</dt><dd><a href="{{ task.pr_url }}" rel="noopener noreferrer">{{ task.pr_url | pr_label }}</a></dd>{% endif %}
+      {% for key, label in (("follow_up_of", "Follow-up of"), ("duplicate_of", "Duplicate of"), ("depends_on", "Depends on"), ("follow_ups", "Follow-ups"), ("duplicates", "Duplicates"), ("needed_by", "Needed by")) %}{% if links[key] %}
+      <dt>{{ label }}</dt><dd>{% for l in links[key] %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=l.number) }}">T-{{ l.number }} {{ l.title }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}{% endfor %}
+      {% if task.priority is not none %}<dt>Priority</dt><dd>{{ ui.priority(task) }}</dd>{% endif %}
+      {% if task.due_on %}<dt>Due</dt><dd>{{ ui.due(task) }}</dd>{% endif %}
+      {% if task.est_text %}<dt>Estimate</dt><dd>{{ task.est_text }}</dd>{% endif %}
+      {% if task.labels %}<dt>Labels</dt><dd>{% for l in task.labels %}<a class="todo-label" href="{{ url_for('tasks.tasks_page', slug=project.slug, label=l) }}">#{{ l }}</a> {% endfor %}</dd>{% endif %}
+      <dt>Decided by</dt><dd>{% if task.manual %}A person (this task is manual){% elif project_auto %}The supervisor (auto mode){% else %}A person (the project is in manual mode){% endif %}</dd>
+      <dt>Added</dt><dd>{{ ui.when(task.created_at) }}</dd>
+      <dt>Updated</dt><dd>{{ ui.when(task.updated_at) }}</dd>
+    </dl>
+    </section>
+    {% if can_set_manual %}
+    <form method="post" action="{{ url_for('tasks.task_manual', slug=project.slug, number=task.number) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="manual" value="{% if task.manual %}0{% else %}1{% endif %}">
+      <button type="submit" class="btn">{% if task.manual %}Let the supervisor decide{% else %}Mark manual: a person decides{% endif %}</button>
+    </form>
+    {% endif %}
+    {% if can_take %}
+    <form method="post" action="{{ url_for('tasks.task_take', slug=project.slug, number=task.number) }}"
+          data-confirm="Take task T-{{ task.number }}?" data-confirm-detail="It becomes yours and your runner takes it at its next look for work. Its branch and pull request are kept." data-confirm-action="Take it">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn primary">Take it</button>
+    </form>
+    {% endif %}
+    {% if can_edit %}
+    <details class="more">
+      <summary class="btn">Edit task</summary>
+      <form method="post" action="{{ url_for('tasks.task_edit', slug=project.slug, number=task.number) }}" class="pop-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="e-title">Title</label>
+        <input id="e-title" name="title" value="{{ task.title }}" maxlength="200" required>
+        <label for="e-desc">Description</label>
+        <textarea id="e-desc" name="description" rows="6" maxlength="20000">{{ task.description or "" }}</textarea>
+        <label for="e-prio">Priority <span class="optional">optional; 1 is most urgent</span></label>
+        <input id="e-prio" type="number" name="priority" value="{{ task.priority if task.priority is not none else '' }}" step="1">
+        <label for="e-due">Due date <span class="optional">optional</span></label>
+        <input id="e-due" type="date" name="due_on" value="{{ task.due_on or '' }}">
+        <label for="e-est">Estimated hours <span class="optional">optional</span></label>
+        <input id="e-est" name="est" value="{{ task.est_input }}" maxlength="20" placeholder="1.5, 2h or 1h30m">
+        <label for="e-labels">Labels <span class="optional">optional</span></label>
+        <input id="e-labels" name="labels" value="{{ task.labels | join(', ') }}" maxlength="400" placeholder="bug, frontend">
+        <label for="e-fu">Follow-up of task <span class="optional">optional</span></label>
+        <input id="e-fu" name="follow_up_of" value="{{ task.follow_up_of or '' }}" maxlength="20" placeholder="Task number">
+        <label for="e-dup">Duplicate of task <span class="optional">optional; closes this task</span></label>
+        <input id="e-dup" name="duplicate_of" value="{{ task.duplicate_of or '' }}" maxlength="20" placeholder="Task number">
+        <label for="e-dep">Waits for tasks <span class="optional">optional</span></label>
+        <input id="e-dep" name="depends_on" value="{{ links.depends_on | map(attribute='number') | join(', ') }}" maxlength="200" placeholder="Task numbers, e.g. 3, 4">
+        <button type="submit" class="btn primary">Save</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if can_manage %}
+    <details class="more">
+      <summary class="btn">Reassign or release</summary>
+      <form method="post" action="{{ url_for('tasks.task_release', slug=project.slug, number=task.number) }}" class="pop-body"
+            data-confirm="Change who works on task T-{{ task.number }}?" data-confirm-detail="The runner working on it stops at its next step. Work goes back one step (planning to open, building to approved); branch and pull request are kept." data-confirm-action="Confirm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="r-who">Give it to</label>
+        <select id="r-who" name="assignee">
+          <option value="">{% if task.assignee_id %}{{ task.assignee_email | display_name }} (keep){% else %}The pool (keep){% endif %}</option>
+          {% if task.assignee_id %}<option value="pool">The pool: any runner takes it</option>{% endif %}
+          {% for m in assignees %}{% if m.account_id != task.assignee_id %}<option value="{{ m.account_id }}">{{ m.email | display_name }}{% if m.designation %} ({{ m.designation }}){% endif %}</option>{% endif %}{% endfor %}
+        </select>
+        <button type="submit" class="btn danger">{{ "Take back from runner" if task.claim_id else "Save" }}</button>
+        <p class="muted small">The assignee, a manager or above. Keeping the person and saving releases the runner's claim.</p>
+      </form>
+    </details>
+    {% endif %}
+    <section class="card side-card">
+      <h3>Activity</h3>
+      {% if activity %}
+      <ul class="feed">
+        {% for e in activity %}<li><span>{{ e.text }}</span>{{ ui.when(e.at) }}</li>{% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">Nothing recorded yet.</p>
+      {% endif %}
+    </section>
+    <section class="card side-card">
+      <h3>Runs</h3>
+      {% if runs %}
+      <ul class="feed">
+        {% for r in runs %}
+        <li><span class="grow">{{ ui.status("run", r.state) }}{% if r.reason and r.state == "stopped" %} <span class="muted">{{ r.reason | reason_text }}</span>{% endif %}
+          <span class="sub">{{ r.user or "unknown" }} · {{ r.done }} done{% if r.blocked %}, {{ r.blocked }} blocked{% endif %}{% if r.pr_url %} · <a href="{{ r.pr_url }}" rel="noopener noreferrer">{{ r.pr_label }}</a>{% endif %}</span></span>{{ ui.when(r.started) }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">No run yet.{% if task.status in ("open", "planning", "plan_review", "changes_requested") %} It starts after approval.{% endif %}</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>

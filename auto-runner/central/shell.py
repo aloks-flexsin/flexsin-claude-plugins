@@ -81,7 +81,7 @@ def _sentence(row, project_slug):
         "task.close": lambda: ("%s marked %s done elsewhere" % (who, task) + (": %s" % d["reason"] if d.get("reason") else "")
                        if d.get("as") == "done_elsewhere"
                        else "%s closed %s: %s" % (who, task, d.get("reason") or "no reason given")),
-        "task.edit": lambda: "%s edited the %s of %s" % (who, " and ".join(str(f).replace("_", " ") for f in (d.get("fields") if isinstance(d.get("fields"), list) else None) or ["details"]), task),
+        "task.edit": lambda: "%s edited the %s of %s" % (who, " and ".join({"due_on": "due date", "est_minutes": "estimate"}.get(f, str(f).replace("_", " ")) for f in (d.get("fields") if isinstance(d.get("fields"), list) else None) or ["details"]), task),
         "task.release": lambda: "%s took %s back from its runner" % (who, task),
         "task.reassign": lambda: "%s gave %s to %s" % (who, task, ui.display_name(d.get("to")) if d.get("to") else "the pool"),
         "task.take": lambda: "%s took %s%s" % (who, task, {"unassigned": " from the pool",

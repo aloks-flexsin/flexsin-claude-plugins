@@ -6,6 +6,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ### Fixed
 - Central: rate limits now hold across every server instance (counted in the new `rate_hit` table), database connections work through the Supabase transaction pooler (`prepare_threshold=None`), and every dependency is pinned to an exact version. Run `python -m central init-db` for `rate_hit`, and point `DATABASE_URL` at the pooler (port 6543).
 ### Added
+- Central: project tasks get due dates (due and overdue tasks at the top of My work), labels, estimated hours with each person's daily workload (flagged above 9 h), filters and sorting, one-line quick add, and a side panel that opens a task on the board. Run `python -m central init-db` for the new `project_task` columns.
 - Central: site admins can delete a project for every member (Settings › Repository › Delete project: type its slug, then confirm). It cannot be undone; accounts stay.
 - Central: the Flexsin logo as the site icon and as the MCP connector's icon (`serverInfo.icons`), with `python -m central brand --logo` to remake it, and `python -m central mcp-smoke --url` to check a deployed `/mcp` end to end with a real token.
 

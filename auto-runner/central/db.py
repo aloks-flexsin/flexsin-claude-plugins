@@ -56,6 +56,9 @@ COLUMNS_ADDED = (
     ("todo", "split_of", "INTEGER"),
     ("project", "department_id", "VARCHAR(64)"),
     ("account", "designation_id", "VARCHAR(64)"),
+    ("project_task", "due_on", "VARCHAR(10)"),
+    ("project_task", "labels", "TEXT"),
+    ("project_task", "est_minutes", "INTEGER"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 

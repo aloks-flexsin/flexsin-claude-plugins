@@ -99,9 +99,13 @@ def _time(word):
     return None
 
 
-def parse(text, today):
+TOKENS = ("priority", "label", "project", "date", "time", "estimate", "every")
+
+
+def parse(text, today, only=TOKENS):
     """-> {"title", "priority", "labels", "project", "due_on", "due_time"}; the title keeps every word that is not a
-    token. When nothing but tokens was typed, the title is the whole line as typed."""
+    token. When nothing but tokens was typed, the title is the whole line as typed. `only`: the kinds of token to read;
+    the others stay in the title."""
     words = (text or "").split()
     out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None,
            "repeat_days": None, "est": None}
@@ -110,31 +114,31 @@ def parse(text, today):
     while i < len(words):
         word, low = words[i], words[i].lower()
         nxt = words[i + 1].lower() if i + 1 < len(words) else ""
-        if low == "every" and out["repeat_days"] is None and _every(words, i)[0]:
+        if "every" in only and low == "every" and out["repeat_days"] is None and _every(words, i)[0]:
             out["repeat_days"], used = _every(words, i)
             i += used
             continue
-        if ESTIMATE.match(word) and out["est"] is None:
+        if "estimate" in only and ESTIMATE.match(word) and out["est"] is None:
             out["est"] = word[1:]
             i += 1
             continue
-        if PRIORITY.match(word) and out["priority"] is None:
+        if "priority" in only and PRIORITY.match(word) and out["priority"] is None:
             out["priority"] = int(word[1])
-        elif LABEL.match(word):
+        elif "label" in only and LABEL.match(word):
             label = LABEL.match(word).group(1).lower()
             if label not in out["labels"] and len(out["labels"]) < MAX_LABELS:
                 out["labels"].append(label)
-        elif PROJECT.match(word) and out["project"] is None:
+        elif "project" in only and PROJECT.match(word) and out["project"] is None:
             out["project"] = PROJECT.match(word).group(1)
-        elif low == "next" and nxt == "week" and out["due_on"] is None:
+        elif "date" in only and low == "next" and nxt == "week" and out["due_on"] is None:
             out["due_on"] = (today + datetime.timedelta(days=7 - today.weekday())).isoformat()
             i += 1
-        elif low == "at" and out["due_time"] is None and _time(nxt):
+        elif "time" in only and low == "at" and out["due_time"] is None and _time(nxt):
             out["due_time"] = _time(nxt)
             i += 1
-        elif out["due_on"] is None and _date(word, today):
+        elif "date" in only and out["due_on"] is None and _date(word, today):
             out["due_on"] = _date(word, today).isoformat()
-        elif out["due_time"] is None and _time(word):
+        elif "time" in only and out["due_time"] is None and _time(word):
             out["due_time"] = _time(word)
         else:
             keep.append(word)

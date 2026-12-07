@@ -9,7 +9,7 @@ Read (any member): `my_work`, `list_blockers`, `get_blocker`, `list_runners`, `l
 `mark_notifications_read`.
 """
 from . import accounts, audit, blockers, deliveries, mywork, notifications, projects, runners, runs, sessions, summary, tasks
-from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
+from .mcp import PRECHECKS, TASK_PLANNING, ToolError, _audit, _compact, _visible_project, tool
 
 # ---------- shared ----------
 
@@ -176,15 +176,17 @@ def t_client_summary(ctx, args):
 
 # ---------- write: tasks ----------
 
-@tool("edit_task", "Change a task's title or description (the task's assignee, or a manager, owner or admin).",
+@tool("edit_task", "Change a task's title, description, priority, due date, labels or estimate (the task's assignee, or a manager, owner or admin).",
       {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1}, "title": {"type": "string"},
-       "description": {"type": "string"}}, ["project", "number"], level="write")
+       "description": {"type": "string"}, **TASK_PLANNING}, ["project", "number"], level="write")
 def t_edit_task(ctx, args):
-    if "title" not in args and "description" not in args:
-        raise ToolError("nothing to change: give a title or a description")
+    planning = {k: args[k] for k in TASK_PLANNING if k in args}
+    if "title" not in args and "description" not in args and not planning:
+        raise ToolError("nothing to change: give a title, a description or a planning field")
     project, _ = _visible_project(ctx, args["project"])
     row = _task(ctx, project, args["number"])
-    change = _task_call(tasks.edit, ctx.db, project, row, ctx.account, args.get("title"), args.get("description"), ctx.moment)
+    change = _task_call(tasks.edit, ctx.db, project, row, ctx.account, args.get("title"), args.get("description"), ctx.moment,
+                        **planning)
     tasks._audit_edit(ctx.db, project, ctx.account, args["number"], change, ctx.moment, via="mcp")
     ctx.db.commit()
     _audit(ctx, "edit_task", project=project, number=args["number"])
