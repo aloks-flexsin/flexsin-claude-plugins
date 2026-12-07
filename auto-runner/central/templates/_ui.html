@@ -11,6 +11,21 @@
 <span class="person" title="{{ email }}"><span class="av" aria-hidden="true">{{ shown | initials }}</span><span><span class="person-name">{{ shown }}</span>{% if sub %}<span class="person-sub">{{ sub }}</span>{% endif %}</span></span>
 {%- endmacro %}
 
+{#- A task's planning fields (taskplan.shaped). -#}
+{% macro priority(t) -%}
+{%- if t.priority is not none %}<span class="todo-pri p{{ t.priority if t.priority in (1, 2, 3) else 4 }}" title="Priority {{ t.priority }}">P{{ t.priority }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro due(t) -%}
+{%- if t.due_on %}<span class="todo-due{% if t.due %} {{ t.due }}{% endif %}" title="Due {{ t.due_on }}">{% if t.due == 'overdue' %}Overdue · {% else %}Due {% endif %}{{ t.due_text }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro planning(t) -%}
+{%- if t.est_text or t.due_on or t.labels %}<div class="row-sub todo-meta">
+  {%- if t.est_text %}<span class="todo-est" title="Estimated work">⏱ {{ t.est_text }}</span> {% endif %}{{ due(t) }}
+  {%- for l in t.labels %} <span class="todo-label">#{{ l }}</span>{% endfor %}</div>{% endif -%}
+{%- endmacro %}
+
 {% macro runner(label) -%}
 {%- if label -%}<span class="runner" title="{{ label }}">{{ label | runner_label }}</span>{%- endif -%}
 {%- endmacro %}

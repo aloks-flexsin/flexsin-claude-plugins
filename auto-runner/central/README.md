@@ -33,6 +33,7 @@ and an owner, manager or admin answers it there.
 | `notifications.py` | In-app notifications: `notify` (members only, no duplicates), `resolve`, `unread_count`, `for_account`, `delivery`, `recent`; the Notifications page, open and read-all (the admins' log is in `admin.py`) |
 | `push.py` | Browser push subscriptions: `POST /push/subscribe`, `POST /push/unsubscribe`, the Account page's push section |
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
+| `taskplan.py` | Project tasks' due dates, labels and estimates, the board's filters, quick add and workload (central task T-55) |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
@@ -739,6 +740,30 @@ Delivery words for real pushes are **unverified** until push is tried live.
   every 8 seconds and swaps it in place; the rest of the page (items, activity) reloads every 2 minutes instead of 30 seconds. The tab must be visible; `X-Live: off` stops the
   polling once the task is done, and a failed fetch keeps the last view. Nothing is pushed to the browser: polling suits
   a serverless host.
+
+## Planning tasks (central task T-55; `taskplan.py`)
+
+What My to-dos had first, for project tasks. None of it changes which task a runner takes next.
+
+- **Fields:** `project_task.due_on` (a date), `labels` (a JSON list) and `est_minutes`, beside the existing `priority`;
+  each value follows the to-dos' rules. Set on New task, **Edit task** (the assignee, or a manager or above; audited
+  `task.edit`), `PATCH /api/v1/tasks/<n>` and the MCP tools `add_task` and `edit_task` (`priority`, `due_on`, `labels`,
+  `est`). Cards and the list show them.
+- **Due:** "today" is the viewer's, from the `tz_offset` cookie app.js sets, else their last to-do's. **My work** lists
+  the person's unfinished tasks due today or overdue at the top.
+- **Filters** on the board and the list: `?q=` (titles and descriptions), `priority`, `label`, `due`
+  (today|week|overdue) and `sort` (priority|due|updated).
+- **Quick add** (`POST /projects/<slug>/tasks/quick`): `Fix the login page fri !1 #bug ~2h`, for yourself, the pool or
+  (those who may assign) a member. A time, `@name` and `every ...` stay in the title: a task has no field for them.
+- **Workload:** each member's estimated hours for the next seven days, flagged above 9 h a day, above the board; also
+  beside each name in New task's "For" list, and a warning on My work. It adds up every project the viewer can see, and
+  never anyone's private to-dos.
+- **Side panel:** a task's title opens it over the board or list (`?open=<n>`; Esc closes, Up and Down go to the next
+  card). It shows the task page's `[data-task-body]` (`_task_body.html`), so the forms and rights are the page's own;
+  a form posts with fetch and the board refreshes. Without JavaScript the title opens the page.
+- **Deploying:** run `python -m central init-db` for the three columns. Until then the pages work and the fields read
+  empty; saving one answers the "needs a person" page.
+- **Tests:** `tests/central/test_taskplan.py`.
 
 ## My to-dos (central task T-41; `todos.py`)
 

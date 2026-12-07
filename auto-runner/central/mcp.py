@@ -391,6 +391,20 @@ def t_list_projects(ctx, args):
     return {"projects": out}
 
 
+def _planning(row):
+    """A task's priority, due date, labels and estimate for a result (empty ones left out)."""
+    from . import taskplan
+    plan = taskplan.of(row)
+    return {"priority": plan["priority"], "due_on": plan["due_on"], "labels": plan["labels"] or None,
+            "est_minutes": plan["est_minutes"]}
+
+
+TASK_PLANNING = {"priority": {"type": ["integer", "null"], "description": "1 is the most urgent; null clears it"},
+                 "due_on": {"type": ["string", "null"], "description": "yyyy-mm-dd; null clears it"},
+                 "labels": {"type": "array", "items": {"type": "string"}},
+                 "est": {"type": ["number", "string", "null"], "description": "estimated hours: 1.5, or text like 1h30m"}}
+
+
 @tool("list_tasks", "Tasks of one project the person is a member of, newest first.", {
     "project": {"type": "string", "description": "the project's slug, from list_projects"},
     "status": {"type": "string", "description": "for example open, plan_review, approved, building, done"},
@@ -406,8 +420,8 @@ def t_list_tasks(ctx, args):
     limit = args.get("limit", 30)
     return {"project": project["slug"], "total": len(rows), "shown": min(len(rows), limit),
             "tasks": [_compact({"number": r["number"], "title": r["title"], "status": r["status"],
-                                "assignee": r["assignee_email"], "priority": r["priority"], "pr": r["pr_url"],
-                                "updated_at": r["updated_at"]}) for r in rows[:limit]]}
+                                "assignee": r["assignee_email"], "pr": r["pr_url"],
+                                "updated_at": r["updated_at"], **_planning(r)}) for r in rows[:limit]]}
 
 
 @tool("get_task", "One task of a project the person is a member of: description, plan, status, pull request.",
@@ -423,7 +437,7 @@ def t_get_task(ctx, args):
                "take": tasks.can_take(ctx.db, project, row, ctx.account, ctx.moment)}
     return _compact({"project": project["slug"], "number": row["number"], "title": row["title"], "status": row["status"],
                      "meaning": tasks.DESCRIBE.get(row["status"], row["status"]), "you_can": you_can,
-                     "assignee": row["assignee_email"], "priority": row["priority"], "description": row["description"],
+                     "assignee": row["assignee_email"], **_planning(row), "description": row["description"],
                      "plan": (row["plan"] or "")[:8000], "items": (row["items"] or "")[:8000], "branch": row["branch"],
                      "pr": row["pr_url"], "note": row["note"], "created_at": row["created_at"],
                      "updated_at": row["updated_at"], "merged_at": row["merged_at"]})
@@ -551,7 +565,7 @@ def t_split_todo(ctx, args):
       {"project": {"type": "string", "description": "the project's slug, from list_projects"},
        "title": {"type": "string"}, "description": {"type": "string", "description": "what, why, how we know it is done"},
        "assignee": {"type": "string", "description": "a member's email, or pool (the next free runner takes it); "
-                    "leave out for yourself"}},
+                    "leave out for yourself"}, **TASK_PLANNING},
       ["project", "title"], level="write")
 def t_add_task(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
@@ -567,7 +581,8 @@ def t_add_task(ctx, args):
         if assignee is None or projects.member_role(ctx.db, project["id"], assignee["id"]) is None:
             raise ToolError("%s is not a member of %s" % (chosen, project["slug"]))
     try:
-        row = tasks.create(ctx.db, project, ctx.account, assignee, args["title"], args.get("description") or "", ctx.moment)
+        row = tasks.create(ctx.db, project, ctx.account, assignee, args["title"], args.get("description") or "", ctx.moment,
+                           **{k: args[k] for k in TASK_PLANNING if k in args})
     except tasks.TaskError as exc:
         raise ToolError(str(exc))
     if assignee is not None and assignee["id"] != ctx.account["id"]:

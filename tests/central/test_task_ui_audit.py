@@ -43,7 +43,7 @@ def test_board_card_puts_runner_and_pr_on_own_lines(team, conn):
                  ('alok/bhawish-claude-auto-runner', 'https://github.com/o/r/pull/3', team['alpha']['id'], number))
     conn.commit()
     page = team['clients']['dev'].get(URL + '?view=board').get_data(as_text=True)
-    card = re.search(r'<div class="board-card">(.*?)</div>\s*</section>', page, re.S).group(1)
+    card = re.search(r'<div class="board-card"[^>]*>(.*?)</div>\s*</section>', page, re.S).group(1)
     assert 'bhawish' in card and 'pull/3' in card
     assert not re.search(r'>\s*·', card)
     assert card.count('<div class="row-sub') == 3

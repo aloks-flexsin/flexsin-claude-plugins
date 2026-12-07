@@ -234,6 +234,9 @@ CREATE TABLE IF NOT EXISTS project_task (
     progress TEXT,             -- JSON {item, phase, step, step_at}: the latest live step of its build (task #37)
     progress_at VARCHAR(32),   -- when that progress arrived
     facts TEXT,                -- JSON: what the task cost (cost_usd, duration_s, attempts, window_points add up), size (task #34)
+    due_on VARCHAR(10),        -- the date it is due, yyyy-mm-dd (taskplan.py)
+    labels TEXT,               -- JSON list of labels
+    est_minutes INTEGER,       -- estimated minutes of work, typed by a person
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL,
     UNIQUE (project_id, number)

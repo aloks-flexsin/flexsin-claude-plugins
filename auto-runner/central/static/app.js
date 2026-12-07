@@ -31,7 +31,7 @@
           var f = dialog.form, hidden = document.createElement("input");
           hidden.type = "hidden"; hidden.name = "confirm"; hidden.value = "1";
           f.appendChild(hidden); dialog.close();
-          if (f.closest("[data-todo-panel]")) todoPanelSubmit(f, "1"); else f.submit();   /* T-44: stays in the panel */
+          if (f.closest("[data-todo-panel]")) todoPanelSubmit(f, "1"); else if (f.closest("[data-task-panel]")) taskSubmit(f); else f.submit();   /* T-44: stays in the panel */
         }
       });
     }
@@ -354,6 +354,7 @@
     }, every * 1000);
   }
   /* My to-dos (central task T-41). The page's offset from UTC for quick add and due dates. */
+  document.cookie = "tz_offset=" + (-new Date().getTimezoneOffset()) + "; path=/; max-age=31536000; samesite=lax; secure";   /* what "due today" means here */
   document.querySelectorAll("input[data-tz-offset]").forEach(function (el) { el.value = String(-new Date().getTimezoneOffset()); });
 
   /* Drag and drop on the to-do board: pointer events (mouse, pen and touch, from the card's handle; a mouse may also
@@ -755,6 +756,140 @@
       picker.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - picker.offsetWidth - 8)) + "px";
       var first = picker.querySelector("button, input"); if (first) first.focus();
       picker.addEventListener("keydown", function (k) { if (k.key === "Escape") { closePicker(); chip.focus(); } });
+    });
+  }
+
+  /* Project tasks open in a side panel over the board or list (central task T-55). The panel shows the task page's
+     [data-task-body], so it has the same forms and rights; a form in it posts with fetch, shows the page that comes back
+     and refreshes the board. Without this file, links open the task's page. */
+  var taskPanel = document.querySelector("[data-task-panel]");
+  var taskBox = taskPanel && taskPanel.querySelector("[data-task-panel-body]");
+  var taskCurrent = null, taskFocus = null, taskTimer = null, taskAsk = 0;
+
+  function taskPage(n) { return taskPanel.getAttribute("data-base") + "/" + n; }
+  function taskUrl(n) {
+    var u = new URL(window.location.href);
+    if (u.pathname !== taskPanel.getAttribute("data-base")) u = new URL(taskPanel.getAttribute("data-base"), u);   /* a refused quick add */
+    if (n) u.searchParams.set("open", String(n)); else u.searchParams.delete("open");
+    return u.pathname + u.search;
+  }
+  function taskSay(text) {
+    var m = document.querySelector("[data-task-msg]");
+    if (m) { m.textContent = text || ""; m.hidden = !text; if (text) m.scrollIntoView({ block: "nearest" }); }
+  }
+  function taskMark() {
+    document.querySelectorAll("[data-task].is-open").forEach(function (c) { c.classList.remove("is-open"); });
+    var card = taskCurrent && document.querySelector('[data-task="' + taskCurrent + '"]');
+    if (card) card.classList.add("is-open");
+    return card;
+  }
+  function taskLive() {                              /* the live part of a task being built, as on its page */
+    clearTimeout(taskTimer);
+    var box = taskBox.querySelector("#task-live"), every = box ? parseInt(box.getAttribute("data-live-every") || "0", 10) : 0;
+    if (!every) return;
+    taskTimer = setTimeout(function () {
+      fetch(box.getAttribute("data-live-url"), { credentials: "same-origin" }).then(function (r) {
+        if (r.headers.get("X-Live") === "off") box.removeAttribute("data-live-every");
+        return r.ok ? r.text() : null;
+      }).then(function (html) { if (html !== null && box.isConnected) box.innerHTML = html; taskLive(); }).catch(taskLive);
+    }, every * 1000);
+  }
+  function taskFill(html) {                          /* false: the answer is not a task page (signed out, a confirm page) */
+    var body = new DOMParser().parseFromString(html, "text/html").querySelector("[data-task-body]");
+    if (!body) return false;
+    taskBox.textContent = "";
+    taskBox.appendChild(document.importNode(body, true));
+    taskLive();
+    return true;
+  }
+  function taskShow(n, push) {
+    n = parseInt(n, 10);
+    var ask = ++taskAsk;
+    if (taskPanel.hidden) taskFocus = document.activeElement;
+    fetch(taskPage(n), { credentials: "same-origin" }).then(function (r) {
+      return r.text().then(function (html) {
+        if (ask !== taskAsk) return;                 /* another task was asked for meanwhile */
+        if (!r.ok || !taskFill(html)) { window.location.href = taskPage(n); return; }
+        taskCurrent = n;
+        taskPanel.hidden = false;
+        taskPanel.scrollTop = 0;
+        taskPanel.querySelector("[data-task-page]").href = taskPage(n);
+        document.body.classList.add("todo-panel-open");
+        taskMark();
+        taskSay("");
+        if (push === "replace") history.replaceState({}, "", taskUrl(n));
+        else if (push) history.pushState({}, "", taskUrl(n));
+        taskBox.focus({ preventScroll: true });
+      });
+    }).catch(function () { if (ask === taskAsk) taskSay("The task could not be opened: the connection failed. Try again."); });
+  }
+  function taskClose(push) {
+    taskAsk++;
+    if (taskPanel.hidden) return;
+    var card = taskMark();
+    taskPanel.hidden = true;
+    taskBox.textContent = "";
+    clearTimeout(taskTimer);
+    document.body.classList.remove("todo-panel-open");
+    taskCurrent = null;
+    taskMark();
+    if (push) history.pushState({}, "", taskUrl(null));
+    var back = (card && card.querySelector("[data-task-open]")) || taskFocus;
+    if (back && back.focus) back.focus();
+  }
+  function taskRefreshBoard() {
+    fetch(taskUrl(null), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (html) {
+      var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-task-board]");
+      var here = document.querySelector("[data-task-board]");
+      if (fresh && here) { here.replaceWith(document.importNode(fresh, true)); taskMark(); }
+    }).catch(function () {});
+  }
+  function taskSubmit(form, submitter) {
+    var data = new FormData(form), n = taskCurrent;
+    if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+    if (form.getAttribute("data-sending")) return;   /* one press, one post */
+    form.setAttribute("data-sending", "1");
+    fetch(form.getAttribute("action"), { method: "POST", credentials: "same-origin", body: data }).then(function (r) {
+      return r.text().then(function (html) {
+        if (n !== taskCurrent) { taskRefreshBoard(); return; }
+        if (!taskFill(html)) { window.location.href = taskPage(n); return; }
+        taskPanel.scrollTop = 0;
+        taskRefreshBoard();
+      });
+    }).catch(function () {
+      form.removeAttribute("data-sending");
+      taskSay("Not saved: the connection failed. Try again.");
+    });
+  }
+  if (taskPanel && window.fetch && window.FormData && window.DOMParser) {
+    var taskParam = new URL(window.location.href).searchParams.get("open");
+    if (taskParam && /^\d+$/.test(taskParam)) taskShow(taskParam, false);
+    window.addEventListener("popstate", function () {
+      var n = new URL(window.location.href).searchParams.get("open");
+      if (n && /^\d+$/.test(n)) taskShow(n, false); else taskClose(false);
+    });
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest("[data-task-open]");
+      if (a && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) {
+        e.preventDefault();
+        taskShow(a.getAttribute("data-task-open"), true);
+      } else if (e.target.closest("[data-task-close]")) taskClose(true);
+    });
+    document.addEventListener("submit", function (e) {
+      if (e.defaultPrevented || !e.target.closest("[data-task-panel]") || e.target.method !== "post") return;
+      e.preventDefault();
+      taskSubmit(e.target, e.submitter);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (taskPanel.hidden || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") { e.preventDefault(); taskClose(true); return; }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "") || e.altKey || !/^Arrow(Up|Down)$/.test(e.key)) return;
+      var cards = Array.prototype.slice.call(document.querySelectorAll("[data-task]"));
+      var i = cards.findIndex(function (c) { return c.getAttribute("data-task") === String(taskCurrent); });
+      var next = cards[i + (e.key === "ArrowUp" ? -1 : 1)];
+      if (i < 0 || !next) return;
+      e.preventDefault();
+      taskShow(next.getAttribute("data-task"), "replace");
     });
   }
 })();

@@ -39,6 +39,7 @@ TOOL_FOR = {
     "runners.control_runner": "control_runner",
     "runners.hand_over_runner": "hand_over_runner",
     "tasks.task_add": "add_task",
+    "tasks.task_quick_add": "add_task",
     "tasks.task_close": "close_task",
     "tasks.task_decide": "decide_plan",
     "tasks.task_edit": "edit_task",

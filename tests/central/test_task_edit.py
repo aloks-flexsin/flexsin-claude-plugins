@@ -12,7 +12,7 @@ def test_the_assignee_edits_from_the_page(team, conn):
     row = tasks.get(conn, team['alpha']['id'], n)
     assert (row['title'], row['description']) == ('CSV download', 'New text.')
     page = team['clients']['dev'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
-    assert 'Edit title and description' in page and 'CSV download' in page
+    assert 'Edit task' in page and 'CSV download' in page
 
 
 def test_a_manager_may_edit_and_the_audit_and_activity_exist(team, conn):
@@ -31,7 +31,7 @@ def test_a_manager_may_edit_and_the_audit_and_activity_exist(team, conn):
 def test_a_viewer_gets_404_on_the_page_and_no_form(team, conn):
     n = add(team)
     assert post(team['clients']['viewer'], '/projects/alpha/tasks/%d/edit' % n, title='x').status_code == 404
-    assert 'Edit title and description' not in team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
+    assert 'Edit task' not in team['clients']['viewer'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
     assert tasks.get(conn, team['alpha']['id'], n)['title'] == 'CSV export'
 
 

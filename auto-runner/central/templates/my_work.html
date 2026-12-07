@@ -24,6 +24,22 @@
 {% if todo_today and todo_today.over %}
 <p class="alert todo-over" role="alert"><strong>Today has {{ todo_today.text }} of to-dos planned</strong>, more than 9 h. <a href="{{ url_for('todos.todos_page') }}">Move or split something</a>.</p>
 {% endif %}
+{% if task_today and task_today.over %}
+<p class="alert todo-over" role="alert"><strong>Today has {{ task_today.text }} of project tasks planned</strong>, more than 9 h. Move a due date or ask for help.</p>
+{% endif %}
+{% if due %}
+{#- The person's project tasks due today or overdue (taskplan.py). -#}
+<section class="block todo-due-block">
+  <div class="block-head"><h2>Tasks due <span class="pill attention">{{ due | length }}</span></h2></div>
+  <div class="list">{% for t in due %}
+    <div class="list-row todo-row">{{ ui.priority(t) }}
+      <div class="grow"><a class="row-title" href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}">T-{{ t.number }} {{ t.title }}</a>
+        <div class="row-sub">{{ ui.due(t) }} <span class="muted">· {{ t.project.name }}</span></div></div>
+      {{ ui.status("task", t.status) }}
+    </div>{% endfor %}
+  </div>
+</section>
+{% endif %}
 {% if todo_items %}
 {#- My to-dos due today or overdue (central task T-41). -#}
 <section class="block todo-due-block">
