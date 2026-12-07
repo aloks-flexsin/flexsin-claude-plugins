@@ -93,6 +93,48 @@ def test_second_apply_changes_nothing(tmp_path, capsys):
     assert snap == after
 
 
+def test_init_sets_the_auto_compact_limit_and_remove_takes_it_away(tmp_path, capsys):
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local'])
+    assert 'add "autoCompactWindow": 400000' in capsys.readouterr().out
+    ai.main(['--project', str(p), '--local', '--apply'])
+    assert settings_of(p)['autoCompactWindow'] == 400000
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert not (p / '.claude' / 'settings.json').exists()
+
+
+def test_a_project_set_up_earlier_gets_the_limit_on_the_next_init(tmp_path):
+    p = make_repo(tmp_path)
+    ready(p)
+    before = settings_of(p)
+    plan = ai.make_plan(p, {'local': True})
+    plan['rules'] = []                                        # only the limit is missing
+    ai.apply(plan)
+    assert settings_of(p) == dict(before, autoCompactWindow=400000) and '.claude/settings.json' in plan['written']
+    ai.remove(p)
+    assert settings_of(p) == before
+
+
+@pytest.mark.parametrize('mine', [200000, None])
+def test_a_limit_already_there_is_kept(tmp_path, capsys, mine):
+    p = make_repo(tmp_path)
+    (p / '.claude').mkdir()
+    (p / '.claude' / 'settings.json').write_text(json.dumps({'autoCompactWindow': mine}), encoding='utf-8')
+    ai.main(['--project', str(p), '--local', '--apply'])
+    assert settings_of(p)['autoCompactWindow'] == mine and 'autoCompactWindow' not in capsys.readouterr().out
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert settings_of(p)['autoCompactWindow'] == mine
+
+
+def test_a_limit_changed_after_init_survives_remove(tmp_path):
+    p = make_repo(tmp_path)
+    ai.main(['--project', str(p), '--local', '--apply'])
+    s = settings_of(p)
+    (p / '.claude' / 'settings.json').write_text(json.dumps(dict(s, autoCompactWindow=250000)), encoding='utf-8')
+    ai.main(['--project', str(p), '--remove', '--apply'])
+    assert settings_of(p)['autoCompactWindow'] == 250000
+
+
 def test_apply_creates_config_queue_gitignore_and_detects_tests(tmp_path):
     p = make_repo(tmp_path)
     (p / 'package.json').write_text(json.dumps({'scripts': {'test': 'jest'}}), encoding='utf-8')

@@ -16,9 +16,11 @@ _spec.loader.exec_module(ah)
 CENTRAL = {'central': {'enabled': True, 'url': 'https://central.test', 'project': 'acme-web'}}
 
 
-def project(tmp_path, config=None, raw=None):
+def project(tmp_path, config=None, raw=None, compact=400000):
     p = tmp_path / 'proj'
     (p / '.claude').mkdir(parents=True)
+    if compact is not None:
+        (p / '.claude' / 'settings.json').write_text(json.dumps({'autoCompactWindow': compact}), encoding='utf-8')
     if raw is not None:
         (p / '.claude' / 'auto.json').write_text(raw, encoding='utf-8')
     elif config is not None:
@@ -38,6 +40,33 @@ def test_onboarded_project_gets_one_line_reminder(tmp_path):
     assert code == 0
     assert 'autotasks.py propose' in out and '/auto-runner:auto' in out
     assert out.count('\n') == 1
+
+
+def test_a_project_without_the_auto_compact_limit_is_asked_to_run_init(tmp_path):
+    code, out = run(project(tmp_path, CENTRAL, compact=None))
+    assert code == 0 and out.count('\n') == 2
+    assert '/auto-runner:init' in out and 'autoCompactWindow' in out and '400000' in out
+    assert 'autotasks.py propose' in out                                    # the routing reminder is still there
+
+
+def test_the_limit_is_not_asked_for_again(tmp_path):
+    for value in (400000, 250000, None):                                    # any value counts, even an explicit null
+        _, out = run(project(tmp_path / str(value), CENTRAL, compact=value) if value is not None
+                     else project(tmp_path / 'null', CENTRAL, compact=None))
+        if value is None:
+            continue
+        assert '/auto-runner:init' not in out and out.count('\n') == 1
+
+
+def test_an_unreadable_settings_file_says_nothing_about_the_limit(tmp_path):
+    p = project(tmp_path, CENTRAL, compact=None)
+    (p / '.claude' / 'settings.json').write_text('{oops', encoding='utf-8')
+    _, out = run(p)
+    assert '/auto-runner:init' not in out and out.count('\n') == 1
+
+
+def test_a_project_not_onboarded_is_never_asked(tmp_path):
+    assert run(project(tmp_path, compact=None)) == (0, '')
 
 
 def test_claude_project_dir_wins_over_cwd(tmp_path):

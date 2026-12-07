@@ -13,6 +13,7 @@ Capabilities (the registry `CAPABILITIES`, in this order):
   * accounts_ignore  `.gitignore` keeps `.auto/run/` (where throwaway test accounts are written) out of git.
   * changelog        `CHANGELOG.md` with an `## [Unreleased]` heading.
   * doc_map          `docs/doc-map.json` that parses as a JSON object.
+  * auto_compact     `.claude/settings.json` sets `autoCompactWindow` (any value), so sessions compact early; setup adds 400000.
 
 Each `detect(probe)` returns {id, label, status, reason, repair}: status is `ok`, `missing` or `optional-admin`, the reason is
 plain words and the repair is empty when nothing needs doing. Every look at the machine goes through the probe (file existence,
@@ -265,7 +266,24 @@ class DocMap:
         return _result(self, OK, f'{self.path} present')
 
 
-CAPABILITIES = (Browser(), PlaywrightPackage(), BrowserDeps(), MailSink(), AccountsIgnore(), Changelog(), DocMap())
+class AutoCompact:
+    id, label = 'auto_compact', 'auto-compact limit'
+    path, key, tokens = '.claude/settings.json', 'autoCompactWindow', 400_000     # as autosafe.AUTO_COMPACT_*
+
+    def detect(self, probe):
+        text = probe.read_text(self.path)
+        try:
+            data = json.loads(text) if text is not None else {}
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return _result(self, MISSING, f'{self.path} is not a JSON object', f'fix {self.path}')
+        if self.key in data:
+            return _result(self, OK, f'{self.path} sets {self.key} to {data[self.key]}')
+        return _result(self, MISSING, f'{self.path} does not set {self.key}', f'add `"{self.key}": {self.tokens}` to {self.path}')
+
+
+CAPABILITIES = (Browser(), PlaywrightPackage(), BrowserDeps(), MailSink(), AccountsIgnore(), Changelog(), DocMap(), AutoCompact())
 
 
 def doctor(probe, capabilities=CAPABILITIES):
@@ -381,6 +399,16 @@ def _step_for(r, probe):
         if text is not None:
             return {'id': cap, 'action': 'manual', 'detects': r['reason'], 'repair': r['repair']}
         return _file_step(cap, DocMap.path, None, DOC_MAP_TEMPLATE, r['reason'])
+    if cap == 'auto_compact':
+        text = probe.read_text(AutoCompact.path)
+        try:
+            data = json.loads(text) if text is not None else {}
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return {'id': cap, 'action': 'manual', 'detects': r['reason'], 'repair': r['repair']}
+        data[AutoCompact.key] = AutoCompact.tokens
+        return _file_step(cap, AutoCompact.path, text, json.dumps(data, indent=2) + '\n', r['reason'])
     return {'id': cap, 'action': 'manual', 'detects': r['reason'], 'repair': r['repair']}
 
 
@@ -395,7 +423,8 @@ def make_plan(project, probe=None, size_of=None, capabilities=CAPABILITIES):
             size = size_of(s['argv'])
             if size:
                 s['size'] = f'{size / 1_000_000:.0f} MB (reported by the installer)'
-    text = probe.read_text(SETTINGS.as_posix())
+    # the auto_compact step edits the same file first, so this step starts from what that one leaves
+    text = next((s['after'] for s in steps if s.get('path') == SETTINGS.as_posix()), None) or probe.read_text(SETTINGS.as_posix())
     after = _settings_after(text)
     if after is not None:
         steps.append(_file_step('deny_rules', SETTINGS.as_posix(), text, after,

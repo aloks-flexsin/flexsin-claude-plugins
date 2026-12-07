@@ -47,7 +47,7 @@ def full_probe(**over):
              'package.json': json.dumps({'devDependencies': {'@playwright/test': '^1.48.0'}}),
              '.gitignore': '.auto/*\n!.auto/queue.md\n',
              'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n',
-             'docs/doc-map.json': '{"entries": []}'}
+             'docs/doc-map.json': '{"entries": []}', '.claude/settings.json': '{"autoCompactWindow": 250000}'}
     files.update(over.pop('files', {}))
     return FakeProbe(files={k: v for k, v in files.items() if v is not None}, **over)
 
@@ -59,7 +59,8 @@ def by_id(results):
 def test_registry_ids_unique_and_expected():
     ids = [c.id for c in su.CAPABILITIES]
     assert len(ids) == len(set(ids))
-    assert set(ids) == {'browser', 'playwright', 'browser_deps', 'mail_sink', 'accounts_ignore', 'changelog', 'doc_map'}
+    assert set(ids) == {'browser', 'playwright', 'browser_deps', 'mail_sink', 'accounts_ignore', 'changelog', 'doc_map',
+                        'auto_compact'}
 
 
 def test_everything_present_reports_ok_with_reasons():
@@ -72,7 +73,7 @@ def test_everything_present_reports_ok_with_reasons():
 
 def test_everything_absent_reports_missing_with_reason_and_repair():
     res = by_id(su.doctor(FakeProbe(env={}, platform='win32')))
-    for cid in ('browser', 'playwright', 'mail_sink', 'accounts_ignore', 'changelog', 'doc_map'):
+    for cid in ('browser', 'playwright', 'mail_sink', 'accounts_ignore', 'changelog', 'doc_map', 'auto_compact'):
         assert res[cid]['status'] == su.MISSING, res[cid]
         assert res[cid]['reason'] and res[cid]['repair'], res[cid]
     assert res['browser_deps']['status'] == su.OK                                       # not needed on Windows
@@ -152,7 +153,7 @@ def test_mail_sink_accepts_mailpit_on_path():
 def test_cli_prints_list_and_exit_code(capsys, tmp_path):
     assert su.main(['doctor', '--project', str(tmp_path)], probe=full_probe()) == 0
     out = capsys.readouterr().out
-    assert '[ok] browser:' in out and '7 ok, 0 missing' in out
+    assert '[ok] browser:' in out and '8 ok, 0 missing' in out
     assert su.main(['doctor', '--project', str(tmp_path)], probe=full_probe(files={'CHANGELOG.md': None})) == 1
     out = capsys.readouterr().out
     assert '[missing] changelog: no CHANGELOG.md' in out and 'repair: create CHANGELOG.md' in out
