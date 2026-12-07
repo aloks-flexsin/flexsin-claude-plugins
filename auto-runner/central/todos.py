@@ -577,6 +577,11 @@ def set_status(db, account, number, status, moment, position=0, reason=None):
         _renumber(db, _column(db, account, row["status"]))
     if status == "done" and row["status"] != "done":
         _repeat(db, account, get(db, account, number), moment)
+    from . import mytime                                # the person's timesheet (T-56); it imports this module
+    if status == "done":
+        mytime.todo_done(db, get(db, account, number))
+    elif row["status"] == "done":
+        mytime.todo_undone(db, row)
     db.commit()
     return get(db, account, number)
 
