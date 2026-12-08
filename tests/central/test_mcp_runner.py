@@ -141,12 +141,29 @@ def test_a_plan_naming_a_restricted_path_is_sent_back(team, conn, app):
     assert got['decision'] == 'changes' and 'infra/deploy.sh' in got['reasons'][-1]
 
 
-def test_without_a_policy_a_person_decides(team, conn, app):
+def test_without_a_policy_file_auto_mode_uses_the_default_policy(team, conn, app):
+    """As the Supervisor does (autogates.gate_inputs): no person is needed just because the repository has no policy
+    file; the default still restricts secrets."""
     n = new_task(conn, team)
     raw, out = claimed(app, conn, team)
     got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS)
+    assert got['decision'] == 'approve' and got['reasons'] == [] and row(conn, team, n)['status'] == 'building'
+    detail = audit.rows(conn, 'supervisor.plan.approve')[-1]['detail']
+    assert detail['via'] == 'mcp' and detail['policy_sha'] is None
+    m = new_task(conn, team, title='secrets')
+    raw, out = claimed(app, conn, team, number=m)
+    got = ok(app, raw, 'post_plan', project='alpha', number=m, claim=out['claim'], plan=PLAN,
+             items=ITEMS.replace('app/export.py', 'app/export.py and .env'))
+    assert got['decision'] == 'changes' and '.env' in got['reasons'][-1]
+
+
+def test_an_invalid_policy_file_still_leaves_the_plan_to_a_person(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS,
+             policy='not json')
     assert got['decision'] == 'escalate' and row(conn, team, n)['status'] == 'plan_review'
-    assert 'no .claude/supervisor-policy.json was sent' in got['reasons']
+    assert 'the policy file is not valid JSON' in got['reasons']
     assert audit.rows(conn, 'supervisor.plan.escalate')[-1]['detail']['via'] == 'mcp'
 
 

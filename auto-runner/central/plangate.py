@@ -2,8 +2,8 @@
 so a plan posted by a person's own Claude through MCP is decided on the server in auto mode, with no Supervisor pass
 to wait for.
 
-A copy of the plugin's `bin/autogates.py` (`parse_policy`, `is_restricted`, `named_paths`, `plan_gate`,
-`principles_reasons` and their helpers), because central is deployed on its own and cannot import the plugin;
+A copy of the plugin's `bin/autogates.py` (`parse_policy`, `default_policy`, `is_restricted`, `named_paths`,
+`plan_gate`, `principles_reasons` and their helpers), because central is deployed on its own and cannot import the plugin;
 `tests/central/test_plangate.py` keeps the two equal. Pure: text in, verdict out.
 """
 import json
@@ -24,6 +24,7 @@ PATH_TOKEN = re.compile(r"[A-Za-z0-9_.\-/*]+")
 ITEM = re.compile(r"^- \[( |x)\] \*\*([A-Z]{1,3}\d+)\b")
 HEADING = re.compile(r"^#{1,6} ")
 MAX_POLICY = 20000
+DEFAULT_RESTRICTED = [".env", ".env.*", "*/.env", "*/.env.*", "*.pem", "*.key"]
 
 
 def parse_policy(text):
@@ -61,6 +62,12 @@ def parse_policy(text):
             return None, "`merge.allow_self_merge` must be true or false"
         out["merge"] = dict(merge)
     return out, None
+
+
+def default_policy(base_ref):
+    """The policy an auto-mode project gets when it has no policy file: its base branch, only secrets restricted."""
+    base = (base_ref or "main").split("/", 1)[1] if (base_ref or "").startswith("origin/") else (base_ref or "main")
+    return {"base": base, "restricted_paths": list(DEFAULT_RESTRICTED)}
 
 
 def _norm(path):

@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: in auto mode, a plan posted over MCP from a repository without `.claude/supervisor-policy.json` is now decided by the plan gate with the Supervisor's default policy (only secrets restricted) instead of waiting for a person; an invalid policy file still goes to a person.
 
 ## [0.40.0] - 2026-12-08
 ### Changed
