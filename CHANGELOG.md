@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Added
+- Central: Claude can see a task's screenshots over MCP: `get_task` and `claim_next` list them, and the new read tool `get_attachment` returns one as an image; the work rules ask Claude to look at them before planning.
 - Central: **Live sessions**: every Claude session connected over MCP gets an `Mcp-Session-Id`, and what each is doing (needs you, finished and not merged, working on a task, idle) is shown on My work, on Admin > Live sessions and through the MCP tool `my_sessions`. Run `python -m central init-db` for the new `mcp_session` table; until then nothing is tracked.
 - Central: Claude checks whether a repository is set up to work with central (MCP `whoami` with `repo`) and gets the exact missing pieces (the project, `.mcp.json`, a `CLAUDE.md` rules section, `.claude/settings.json`, a `tests` workflow when there is no CI); `confirm_setup` records it, and `claim_next`, `post_plan` and `finish_task` wait until a repository is set up.
 - Central: site admins can add a to-do to any member's list (the **For** choice on the to-do quick-add line, or MCP `add_todo` with `for`); the to-do says who added it, the action is audited, and the member's to-dos stay private.

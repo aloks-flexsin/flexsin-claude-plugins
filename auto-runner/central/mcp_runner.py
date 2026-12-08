@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 
-from . import audit, ingest, mcp_setup, plangate, projects, sessions, supervisor, tasks
+from . import attachments, audit, ingest, mcp_setup, plangate, projects, sessions, supervisor, tasks
 from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
 
 RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work-rules.md")
@@ -91,12 +91,13 @@ def _mode(project, row, autonomy=None):
     return "auto" if tasks.auto_mode(project, row) and autonomy != "manual" else "manual"
 
 
-def _task_view(row, moment):
+def _task_view(row, moment, db=None):
     t = tasks.public(row, moment, full=True)
     return _compact({"number": t["number"], "title": t["title"], "status": t["status"],
                      "meaning": tasks.DESCRIBE.get(t["status"], t["status"]), "description": t["description"],
                      "plan": t["plan"], "items": t["items"], "comment": t["comment"], "branch": t["branch"],
-                     "pr_url": t["pr_url"], "priority": t["priority"], "depends_on": t["depends_on"]})
+                     "pr_url": t["pr_url"], "priority": t["priority"], "depends_on": t["depends_on"],
+                     "attachments": attachments.listed(db, row["project_id"], row["number"]) if db is not None else None})
 
 
 PROJECT_ARGS = {"project": {"type": "string", "description": "the project's slug"},
@@ -133,7 +134,7 @@ def t_claim_next(ctx, args):
     action = "build" if row["status"] == "building" else "plan"
     nxt = ("build the approved plan's items on a new branch, test, open a pull request, then call finish_task"
            if action == "build" else "write a plan with queue items and call post_plan")
-    return {"project": project["slug"], "task": _task_view(row, ctx.moment), "claim": claim, "action": action,
+    return {"project": project["slug"], "task": _task_view(row, ctx.moment, ctx.db), "claim": claim, "action": action,
             "mode": _mode(project, row), "claim_expires_after_minutes": int(tasks.CLAIM_TTL.total_seconds() // 60),
             "next": nxt + "; call renew_claim at each phase and at least every 30 minutes"}
 
