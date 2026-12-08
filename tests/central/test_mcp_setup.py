@@ -50,7 +50,9 @@ def test_a_project_not_yet_confirmed_lists_every_repository_piece(team, conn, ap
     found = pieces(block)
     assert set(found) == set(ALL) and all(p['status'] == 'check' and p['where'] == 'repo' for p in found.values())
     server = found['mcp_json']['merge']['mcpServers']['flexsin-central']
-    assert server['url'].endswith('/mcp') and server['headers']['Authorization'] == 'Bearer ${CENTRAL_MCP_TOKEN}'
+    assert server == {'type': 'http', 'url': server['url']} and server['url'].endswith('/mcp')       # OAuth: no header
+    assert 'no headers' in found['mcp_json']['check'] and 'turns off the OAuth' in found['mcp_json']['note']
+    assert 'CENTRAL_MCP_TOKEN' not in json.dumps(block) and 'signs in once' in found['claude_md']['append']
     assert mcp_setup.MARKER in found['claude_md']['append'] and '`alpha`' in found['claude_md']['append']
     assert 'arm_' not in json.dumps(block)                                              # never a real token
     settings = found['settings']['merge']
@@ -93,9 +95,9 @@ def test_confirm_makes_the_repository_ready(team, conn, app):
     assert out['confirmed']['by'] == 'dev@example.com' and out['confirmed']['pr_url'].endswith('/pull/3')
     assert 'pieces' not in out and 'nothing to do' in out['next']
     row = audit.rows(conn, mcp_setup.ACTION)[-1]
-    assert row['detail'] == {'version': 1, 'pieces': ALL, 'pr_url': 'https://github.com/example/alpha/pull/3',
+    assert row['detail'] == {'version': mcp_setup.SETUP_VERSION, 'pieces': ALL, 'pr_url': 'https://github.com/example/alpha/pull/3',
                              'repo': 'github.com/example/alpha', 'via': 'mcp'}
-    assert audit.rows(conn, 'mcp.confirm_setup')[-1]['detail']['version'] == 1
+    assert audit.rows(conn, 'mcp.confirm_setup')[-1]['detail']['version'] == mcp_setup.SETUP_VERSION
     assert setup_of(app, token(conn, 'viewer'))['ready'] is True                        # for everyone in the project
 
 
@@ -110,10 +112,19 @@ def test_confirm_needs_every_piece_and_a_developer(team, conn, app):
     assert audit.rows(conn, mcp_setup.ACTION) == []
 
 
+def test_version_2_signs_in_with_oauth_so_a_version_1_confirmation_asks_again(team, conn, app):
+    assert mcp_setup.SETUP_VERSION == 2 and mcp_setup.MARKER == '<!-- flexsin-central setup v2 -->'
+    audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, 'owner')['id'],
+                 project_id=team['alpha']['id'], detail={'version': 1, 'pieces': ALL})
+    conn.commit()
+    block = setup_of(app, token(conn, 'dev'))
+    assert block['ready'] is False and 'replace an older' in pieces(block)['claude_md']['note']
+
+
 def test_an_older_version_does_not_count(team, conn, app, monkeypatch):
     set_up(conn, team['alpha'])
     assert setup_of(app, token(conn, 'dev'))['ready'] is True
-    monkeypatch.setattr(mcp_setup, 'SETUP_VERSION', 2)
+    monkeypatch.setattr(mcp_setup, 'SETUP_VERSION', mcp_setup.SETUP_VERSION + 1)
     assert setup_of(app, token(conn, 'dev'))['ready'] is False
 
 

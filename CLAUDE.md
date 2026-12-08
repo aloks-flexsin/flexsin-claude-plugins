@@ -42,12 +42,12 @@ dashboard will live in `auto-runner/central/`.
   Supervisor, or by the session that opened it, once its `tests` check is green. A project or task in manual mode
   (`"autonomy": "manual"`, or the switch on the central service) waits for a person instead.
 
-<!-- flexsin-central setup v1 -->
+<!-- flexsin-central setup v2 -->
 ## Working with Flexsin central
 
 Tasks for this repository live on Flexsin central (project `flexsin-claude-plugins`), through the `flexsin-central` MCP server in
-`.mcp.json`. Each person puts their own token (Settings > My tokens on central) in the `CENTRAL_MCP_TOKEN` environment
-variable; never commit a token.
+`.mcp.json`. Each person signs in once with their central account when Claude asks (OAuth); no token goes in the
+repository or the environment.
 
 - Branch names: `<user>/<account>-claude-<surface>/<type>/<brief>`, type one of feat, fix, hot-fix, chore, docs,
   refactor, test (surface: browser, desktop or cli).

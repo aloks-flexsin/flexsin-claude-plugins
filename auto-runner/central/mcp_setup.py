@@ -8,12 +8,13 @@ file contents (in the repository). The server cannot see the checkout, so a repo
 confirmed it with `confirm_setup` at the current SETUP_VERSION; until then it is `check`: Claude looks at its checkout
 with the piece's `check` and writes what is missing, on a branch with a pull request, after one yes from the person.
 
-The pieces (SETUP_VERSION 1):
+The pieces (SETUP_VERSION 2; version 1 put an `Authorization: Bearer ${CENTRAL_MCP_TOKEN}` header in `.mcp.json`, which
+turns off the OAuth sign-in and fails wherever the variable is not set):
 
 | id | where | what |
 |---|---|---|
 | project | server | a central project with this repository address (`create_project` / `set_project_repo`) |
-| mcp_json | repo | `.mcp.json` names the `flexsin-central` server; the token comes from `CENTRAL_MCP_TOKEN`, never committed |
+| mcp_json | repo | `.mcp.json` names the `flexsin-central` server by URL only: each person signs in once through central's OAuth (`oauth.py`), so no token or variable is needed |
 | claude_md | repo | a short rules section in `CLAUDE.md` (branch names, pull request flow, the `work` prompt) |
 | settings | repo | `.claude/settings.json` sets `autoCompactWindow` and the deny rules (merged into what is there) |
 | ci | repo | `.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI |
@@ -29,10 +30,9 @@ import json
 from . import audit, projects, sessions, tasks
 from .mcp import ToolError, _audit, _compact, endpoint_url, tool
 
-SETUP_VERSION = 1
+SETUP_VERSION = 2          # 2: .mcp.json signs in through central's OAuth (no token header); 1 had one
 ACTION = "project.setup"
 SERVER = "flexsin-central"
-TOKEN_ENV = "CENTRAL_MCP_TOKEN"
 MARKER = "<!-- flexsin-central setup v%d -->" % SETUP_VERSION
 AUTO_COMPACT = 400_000
 DENY = ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)",
@@ -53,8 +53,8 @@ CLAUDE_MD = MARKER + """
 ## Working with Flexsin central
 
 Tasks for this repository live on Flexsin central (project `{slug}`), through the `flexsin-central` MCP server in
-`.mcp.json`. Each person puts their own token (Settings > My tokens on central) in the `CENTRAL_MCP_TOKEN` environment
-variable; never commit a token.
+`.mcp.json`. Each person signs in once with their central account when Claude asks (OAuth); no token goes in the
+repository or the environment.
 
 - Branch names: `<user>/<account>-claude-<surface>/<type>/<brief>`, type one of feat, fix, hot-fix, chore, docs,
   refactor, test (surface: browser, desktop or cli).
@@ -115,18 +115,18 @@ def _project_piece(ctx, key, url, project):
 
 def _repo_pieces(slug, ok):
     status = "ok" if ok else "check"
-    mcp_json = {"mcpServers": {SERVER: {"type": "http", "url": endpoint_url(),
-                                        "headers": {"Authorization": "Bearer ${%s}" % TOKEN_ENV}}}}
+    mcp_json = {"mcpServers": {SERVER: {"type": "http", "url": endpoint_url()}}}
     return [
         {"id": "mcp_json", "where": "repo", "status": status, "path": ".mcp.json",
-         "check": "the file's mcpServers has %r with this url and an Authorization header that reads ${%s}"
-                  % (SERVER, TOKEN_ENV),
-         "merge": mcp_json, "note": "keep the other servers; never write a real token into the file"},
+         "check": "the file's mcpServers has %r with this url and no headers" % SERVER,
+         "merge": mcp_json,
+         "note": "keep the other servers; remove any headers from %r (an Authorization header turns off the OAuth "
+                 "sign-in); never write a token into the file" % SERVER},
         {"id": "claude_md", "where": "repo", "status": status, "path": "CLAUDE.md",
          "check": "the file contains the line " + MARKER,
          "append": CLAUDE_MD.format(slug=slug or "<project>"),
-         "note": "add the section at the end (create the file if there is none); use the repository's default branch "
-                 "in place of main"},
+         "note": "replace an older '<!-- flexsin-central setup v...' section with this one, or add it at the end "
+                 "(create the file if there is none); use the repository's default branch in place of main"},
         {"id": "settings", "where": "repo", "status": status, "path": ".claude/settings.json",
          "check": "the file sets autoCompactWindow and permissions.deny has every rule below",
          "merge": {"autoCompactWindow": AUTO_COMPACT, "permissions": {"deny": DENY}},
