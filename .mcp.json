@@ -2,10 +2,7 @@
   "mcpServers": {
     "flexsin-central": {
       "type": "http",
-      "url": "https://auto-runner-central.vercel.app/mcp",
-      "headers": {
-        "Authorization": "Bearer ${CENTRAL_MCP_TOKEN}"
-      }
+      "url": "https://auto-runner-central.vercel.app/mcp"
     }
   }
 }

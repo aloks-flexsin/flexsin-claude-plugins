@@ -981,13 +981,15 @@ repository, to call `whoami` with `repo` (the output of `git remote get-url orig
 remote.origin.url` where a deny rule blocks `git remote`).
 
 - **The `setup` block** (`whoami` with `repo`; any token, read ones too): `repo` (the key from `projects.repo_key`),
-  `version` (SETUP_VERSION, 1), `project` (the matched project the person is a member of), `ready`, `missing`, the
+  `version` (SETUP_VERSION, 2), `project` (the matched project the person is a member of), `ready`, `missing`, the
   `confirmed` record, and when something is missing the `steps` and each missing piece: `project` on the server (an
   exact `create_project` call, or whom to ask), and four repository pieces, each with its `path`, a `check` Claude runs
   on its checkout and exact contents (`merge`, `append` or `content`):
-  `mcp_json` (`.mcp.json` names `flexsin-central` with this server's URL and `Authorization: Bearer
-  ${CENTRAL_MCP_TOKEN}`, so no token is committed), `claude_md` (a short rules section in `CLAUDE.md` marked
-  `<!-- flexsin-central setup v1 -->`: branch names, pull request flow, the `work` prompt), `settings`
+  `mcp_json` (`.mcp.json` names `flexsin-central` by this server's URL only, with no `headers`: each person signs in
+  once through central's OAuth, so there is no token in the repository or the environment; version 1 put an
+  `Authorization: Bearer ${CENTRAL_MCP_TOKEN}` header there, which turns off the OAuth sign-in and fails with 401
+  wherever the variable is unset), `claude_md` (a short rules section in `CLAUDE.md` marked
+  `<!-- flexsin-central setup v2 -->`, replacing an older one: branch names, pull request flow, the `work` prompt), `settings`
   (`.claude/settings.json` with `autoCompactWindow` 400000 and deny rules: force pushes, pushing to main, `git reset
   --hard`, `git clean`, changing remotes, reading `.env`; `git remote get-url` stays allowed) and `ci`
   (`.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI).

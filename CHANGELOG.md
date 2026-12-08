@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- Central: the repository setup Claude hands out (setup version 2) puts only central's address in `.mcp.json`, so each person signs in once with their central account instead of setting `CENTRAL_MCP_TOKEN`; repositories set up with version 1 are asked to update.
 ### Added
 - Central: Claude can see a task's screenshots over MCP: `get_task` and `claim_next` list them, and the new read tool `get_attachment` returns one as an image; the work rules ask Claude to look at them before planning.
 - Central: **Live sessions**: every Claude session connected over MCP gets an `Mcp-Session-Id`, and what each is doing (needs you, finished and not merged, working on a task, idle) is shown on My work, on Admin > Live sessions and through the MCP tool `my_sessions`. Run `python -m central init-db` for the new `mcp_session` table; until then nothing is tracked.
