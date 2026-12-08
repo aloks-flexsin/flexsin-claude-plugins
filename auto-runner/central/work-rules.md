@@ -30,7 +30,7 @@ skip them and send `principles: false` to `post_plan`.
    `items`, each `- [ ] **A1 Title.** What changes, in which files.` with an `*Acceptance:*` line that names the tests
    and a `*Slice:*` line. Keep items small (one reviewable change each). Call `post_plan` with the plan, the items, and
    the text of `.claude/supervisor-policy.json` (and the `autonomy` of `.claude/auto.json`) when the repository has
-   them. In auto mode the server's plan gate also sends back a plan with no Reuse check or an item with no Slice line
+   them; without a policy file the server uses its default (only secrets restricted). In auto mode the server's plan gate also sends back a plan with no Reuse check or an item with no Slice line
    (or slices out of order). Follow its `next`: build now (approved), fix the plan and post again (changes), or stop
    (a person decides).
 4. **Build** (when `action` is `build`, or after an approval). Make a branch from the latest base as the repository's

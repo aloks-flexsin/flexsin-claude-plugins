@@ -226,9 +226,10 @@ def _gate(ctx, project, row, args):
     -> (decision: approve | changes | escalate, reasons, converted)."""
     policy_text = args.get("policy")
     if policy_text:
-        policy, error = plangate.parse_policy(policy_text)
+        policy, error = plangate.parse_policy(policy_text)     # an invalid file still stops: a person fixes it
     else:
-        policy, error = None, "no %s was sent" % plangate.POLICY_PATH
+        # no policy file: auto mode uses the Supervisor's default (only secrets restricted) instead of a person
+        policy, error = plangate.default_policy("main"), None
     verdict = plangate.plan_gate(tasks.public(row, ctx.moment, full=True), policy, "auto",
                                  principles=args.get("principles") is not False)
     reasons = ([error] if error else []) + verdict["reasons"]

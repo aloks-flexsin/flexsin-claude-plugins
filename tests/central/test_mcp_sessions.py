@@ -106,7 +106,8 @@ def test_working_then_needs_you_then_finished(team, conn, app, clock):
     claim = call(app, raw, sid, 'claim_next', repo_url=REPO, session='laptop')['claim']
     s = mine(app, raw)[0]
     assert s['state'] == 'working' and s['task']['number'] == n and s['project'] == 'alpha' and s['last_tool'] == 'claim_next'
-    call(app, raw, sid, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS)   # no policy: a person decides
+    call(app, raw, sid, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS,
+         autonomy='manual')                                                  # manual: a person decides
     assert mine(app, raw)[0]['state'] == 'needs_you'
     clock.now = START + datetime.timedelta(hours=3)                              # quiet, but still waiting for a person
     assert mine(app, raw)[0]['state'] == 'needs_you'
@@ -142,7 +143,7 @@ def test_sorted_needs_you_first_and_only_the_persons_own(team, conn, app):
     n = new_task(conn, team)
     sid = connect(app, raw, client='planner')
     claim = call(app, raw, sid, 'claim_next', repo_url=REPO, session='x')['claim']
-    call(app, raw, sid, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS)
+    call(app, raw, sid, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS, autonomy='manual')
     out = call(app, raw, sid, 'my_sessions')['sessions']
     assert [s['state'] for s in out] == ['needs_you', 'idle'] and out[0].get('this') is True and 'id' not in out[0]
     owner = token(conn, 'owner')

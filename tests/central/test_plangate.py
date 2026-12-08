@@ -95,6 +95,11 @@ def test_policies_parse_the_same(text):
     assert plangate.parse_policy(text) == g.parse_policy(text)
 
 
+@pytest.mark.parametrize('base', ['main', 'origin/main', 'origin/develop', '', None])
+def test_the_default_policy_is_the_plugins(base):
+    assert plangate.default_policy(base) == g.default_policy(base)
+
+
 def test_an_oversized_policy_is_refused():
     assert plangate.parse_policy(' ' * (plangate.MAX_POLICY + 1))[0] is None
 

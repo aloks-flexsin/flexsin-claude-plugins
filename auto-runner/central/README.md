@@ -953,7 +953,9 @@ can:
   non-empty `## Reuse check` section, a `*Slice:*` line on every item, slices in order; the session sends
   `principles: false` only when `.claude/auto.json` turns the principles off): approve (the task goes straight to building on the same
   claim), changes (the session fixes and posts again; after 2 rounds the latest plan is approved, as the Supervisor
-  does) or escalate (no policy sent, or not in plan review: a person decides). Audit `supervisor.plan.<decision>` with
+  does) or escalate (an invalid policy file, or not in plan review: a person decides). With no policy file (none
+  sent), auto mode uses `plangate.default_policy`, as the Supervisor does (`autogates.gate_inputs`): only secrets
+  (`.env*`, `*.pem`, `*.key`) are restricted, so a plan never waits for a person just because that file is missing. Audit `supervisor.plan.<decision>` with
   `as: plan gate`, `via: mcp`, the policy's SHA-256 and the reasons. In manual mode a person decides on the page.
 - **`raise_blocker`** stores a blocker as the runner's `blocker` event does (question, why needed, options with
   trade-offs, recommendation); it shows on the Blockers page and notifies the managers. The answer is read with
