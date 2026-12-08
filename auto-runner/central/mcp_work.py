@@ -3,13 +3,16 @@ the notifications, through the same functions and role checks the pages use, so 
 the browser and no more. Each change also writes the page's own audit row, marked `via: mcp` (the board's activity
 says "through Claude"), and the token's `mcp.<tool>` row.
 
-Read (any member): `my_work`, `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
+Read (any member): `my_work`, `get_attachment` (a task's screenshot as an MCP image block), `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
 `project_report`, `client_summary`, `project_timesheet`. Write (a token with full access): `edit_task`, `decide_plan`, `close_task`,
 `release_task`, `set_task_manual`, `take_task`, `answer_blocker`, `control_runner`, `hand_over_runner`,
 `mark_notifications_read`.
 """
-from . import accounts, audit, blockers, deliveries, mywork, notifications, projects, runners, runs, sessions, summary, tasks
-from .mcp import PRECHECKS, TASK_PLANNING, ToolError, _audit, _compact, _visible_project, tool
+import base64
+import json
+
+from . import accounts, attachments, audit, blockers, deliveries, mywork, notifications, projects, runners, runs, sessions, summary, tasks
+from .mcp import PRECHECKS, Blocks, TASK_PLANNING, ToolError, _audit, _compact, _visible_project, tool
 
 # ---------- shared ----------
 
@@ -72,6 +75,24 @@ def t_my_work(ctx, args):
             "your_tasks": [_task_line(t) for t in data["mine"]],
             "runners": [_compact({"project": r["project"]["slug"], "id": r["id"], "label": r["label"], "state": r["text"],
                                   "control": r["control"]}) for r in data["runners"]]}
+
+
+@tool("get_attachment", "One screenshot of a task, as an image you can see (get_task and claim_next list a task's "
+      "screenshots with their ids). Look at every screenshot a task has before you plan or build it.",
+      {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1},
+       "attachment_id": {"type": "string"}}, ["project", "number", "attachment_id"])
+def t_get_attachment(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    row = attachments.get(ctx.db, project["id"], args["number"], args["attachment_id"], with_data=True)
+    if row is None:
+        raise ToolError("no screenshot %r on task T-%d in %s (get_task lists them)"
+                        % (args["attachment_id"], args["number"], project["slug"]))
+    about = {"project": project["slug"], "number": args["number"], "attachment_id": row["id"],
+             "filename": row["filename"], "type": row["content_type"], "size": row["size"],
+             "added_by": row["uploader_email"], "added_at": row["created_at"]}
+    return Blocks([{"type": "text", "text": json.dumps(about, ensure_ascii=False, separators=(",", ":"))},
+                   {"type": "image", "data": base64.b64encode(row["data"]).decode("ascii"),
+                    "mimeType": row["content_type"]}])
 
 
 @tool("list_blockers", "A project's blockers (questions a runner is waiting on), waiting ones first.",

@@ -31,7 +31,7 @@ import urllib.parse
 
 from flask import Blueprint, Response, current_app, g, jsonify, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, db as dbmod, ingest, org, projects, ratelimit, sessions, tasks, todos, ui
+from . import accounts, attachments, audit, auth, db as dbmod, ingest, org, projects, ratelimit, sessions, tasks, todos, ui
 from .db import get_db
 
 bp = Blueprint("mcp", __name__)
@@ -72,6 +72,10 @@ class McpError(ValueError):
 
 class ToolError(ValueError):
     """A refused tool call: the model gets the message as an `isError` result."""
+
+
+class Blocks(list):
+    """A tool result sent as these MCP content blocks as they are (for example an image), not as one JSON text."""
 
 
 # ---------- tokens ----------
@@ -432,7 +436,8 @@ def t_list_tasks(ctx, args):
                                 "updated_at": r["updated_at"], **_planning(r)}) for r in rows[:limit]]}
 
 
-@tool("get_task", "One task of a project the person is a member of: description, plan, status, pull request.",
+@tool("get_task", "One task of a project the person is a member of: description, plan, status, pull request, and its "
+      "screenshots (open each with get_attachment).",
       {"project": {"type": "string"}, "number": {"type": "integer", "minimum": 1}}, ["project", "number"])
 def t_get_task(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
@@ -448,7 +453,8 @@ def t_get_task(ctx, args):
                      "assignee": row["assignee_email"], **_planning(row), "description": row["description"],
                      "plan": (row["plan"] or "")[:8000], "items": (row["items"] or "")[:8000], "branch": row["branch"],
                      "pr": row["pr_url"], "note": row["note"], "created_at": row["created_at"],
-                     "updated_at": row["updated_at"], "merged_at": row["merged_at"]})
+                     "updated_at": row["updated_at"], "merged_at": row["merged_at"],
+                     "attachments": attachments.listed(ctx.db, project["id"], row["number"])})
 
 
 # ---------- edit tools: to-dos ----------
@@ -716,9 +722,9 @@ TOOLSETS = {
     "core": ("whoami", "confirm_setup", "list_projects", "my_work", "my_sessions", "search_tools", "run_tool", "set_my_name"),
     "todos": ("list_todos", "get_todo", "todo_hours", "add_todo", "update_todo", "set_todo_status", "add_todo_step",
               "tick_todo_step", "add_todo_link", "split_todo"),
-    "tasks": ("list_tasks", "get_task", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
+    "tasks": ("list_tasks", "get_task", "get_attachment", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
               "set_task_manual", "take_task"),
-    "work": ("confirm_setup", "claim_next", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
+    "work": ("confirm_setup", "claim_next", "get_attachment", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
              "pending_merges", "get_task", "get_blocker"),
     "blockers": ("list_blockers", "get_blocker", "answer_blocker"),
     "runners": ("list_runners", "list_runs", "control_runner", "hand_over_runner"),
@@ -824,6 +830,8 @@ def call_tool(ctx, params):
     try:
         result = invoke(ctx, name, args)
         mcp_sessions.note_call(ctx, name, args, result)
+        if isinstance(result, Blocks):
+            return {"content": list(result), "isError": False}
         return {"content": [{"type": "text",
                              "text": json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)}],
                 "isError": False}

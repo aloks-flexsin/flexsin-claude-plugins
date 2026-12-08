@@ -886,7 +886,10 @@ exactly the rights they have there, and no more.
   405. A refused tool call answers a normal result with `isError` and the reason, so the model can act on it; a
   malformed call answers a JSON-RPC error (-32700, -32600, -32601, -32602, -32603).
 - **Read tools:** `whoami` (access, site role, today's date and the person's UTC offset; with `repo`, a `setup` block, see below), `list_todos`, `get_todo`,
-  `todo_hours`, `list_projects`, `list_tasks`, `get_task` (with what the person may do to it), `my_work` (what waits
+  `todo_hours`, `list_projects`, `list_tasks`, `get_task` (with what the person may do to it, and its screenshots as
+  `attachments`), `get_attachment` (one screenshot as an MCP `image` content block, with a `text` block naming it;
+  any member, read tokens too; `claim_next` lists a task's screenshots the same way and the work rules say to look
+  at each before planning; uploading and deleting stay on the web), `my_work` (what waits
   for them across projects), `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
   `project_report`, `client_summary`, `list_members`, and for site admins `list_accounts` and `list_frictions`.
 - **Write tools (full access):**

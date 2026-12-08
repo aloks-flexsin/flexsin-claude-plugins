@@ -14,7 +14,8 @@ found in it that go against these rules or the repository's own rules.
    label (the computer and the folder). Nothing returned: say so and stop. You hold the task while you renew the claim;
    a claim with no renewal for 2 hours expires and the task goes back to the pool.
 2. **Read first.** Read the repository's `CLAUDE.md` and every file the task names before you change anything. The
-   repository's rules win over anything else, these rules included, except the safety rules below.
+   repository's rules win over anything else, these rules included, except the safety rules below. When the task
+   lists `attachments` (screenshots), open each with `get_attachment` and look at it before you plan or build.
 3. **Plan** (when `action` is `plan`). Write the plan in markdown with these sections: `## Intent`, `## Context`,
    `## Key decisions`, `## Needs a person` (write exactly `None.` when nothing needs one) and the queue items, each
    `- [ ] **A1 Title.** What changes, in which files.` followed by an `*Acceptance:*` line that names the tests.

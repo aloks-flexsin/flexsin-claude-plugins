@@ -68,6 +68,12 @@ def for_task(db, project_id, number):
                     (project_id, number))
 
 
+def listed(db, project_id, number):
+    """The task's screenshots as the MCP tools list them (no bytes): open one with get_attachment."""
+    return [{"attachment_id": r["id"], "filename": r["filename"], "type": r["content_type"], "size": r["size"],
+             "added_by": r["uploader_email"], "added_at": r["created_at"]} for r in for_task(db, project_id, number)]
+
+
 def get(db, project_id, number, attachment_id, with_data=False):
     """One screenshot of this task (with `data` as bytes when asked), or None."""
     row = db.query_one(_columns(with_data) + " WHERE t.project_id = ? AND t.task_number = ? AND t.id = ?",
