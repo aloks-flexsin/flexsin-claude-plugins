@@ -81,7 +81,9 @@ def my_page():
         only = None                                     # an unknown or hidden project shows like "All"
         data = collect(get_db(), g.account, auth.now())
     items = _todo_items()
-    return render_template("my_work.html", account=g.account, only=only, inline_items=INLINE_ITEMS,
+    from . import mcp_sessions
+    live = mcp_sessions.live(get_db(), auth.now(), g.account["id"])
+    return render_template("my_work.html", account=g.account, only=only, inline_items=INLINE_ITEMS, live_sessions=live,
                            todo_items=items, todo_today=_todo_today() if items is not None else None, task_today=_task_today(), **data)
 
 

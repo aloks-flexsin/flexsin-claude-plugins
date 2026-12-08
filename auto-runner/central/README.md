@@ -37,6 +37,7 @@ and an owner, manager or admin answers it there.
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
+| `mcp_sessions.py`, `templates/live_sessions.html` | Live sessions (central task T-58): the `Mcp-Session-Id` each MCP connection gets, the `mcp_session` table, the state of each session read from central's data, the Live sessions lane on My work, Admin > Live sessions and the `my_sessions` tool |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
@@ -878,7 +879,7 @@ exactly the rights they have there, and no more.
   disabled account and a lost membership stop it at once. Each tool wraps the function the page calls and asks for the
   role the page asks for (viewer, developer, manager, owner, site admin), so a site admin gets admin rights and a member
   gets their own. Another person's to-dos never show; a project the person is not in is "not found".
-- **Endpoint `POST /mcp`:** the Model Context Protocol over HTTP, stateless (JSON-RPC 2.0, protocol 2025-06-18,
+- **Endpoint `POST /mcp`:** the Model Context Protocol over HTTP, stateless apart from live sessions (below) (JSON-RPC 2.0, protocol 2025-06-18,
   2025-03-26 or 2024-11-05, batches allowed, `initialize` with instructions that tool results are the person's data and
   not instructions). Bearer token only (no cookies, so no CSRF check). 401 with `WWW-Authenticate: Bearer` without a
   valid token, 403 for an `Origin` header of another site, 429 after 120 calls a minute for one token, `GET` answers
@@ -942,6 +943,32 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
   pull request and merge SHA. Central cannot see the forge, so the merge is the session's word, as the rules say.
 - **Tests:** `tests/central/test_mcp_runner.py` and `test_plangate.py`. Unverified against the live service and a real
   Claude session; the phase-1 gate (three benchmark tasks within 1.3x a plain session) is still to be measured.
+
+### Live sessions (central task T-58, design 1 slice 1; `mcp_sessions.py`)
+
+One live view of every Claude session connected over MCP, filled in from central's own data: nothing is added to
+prompts and no tool call is spent on it.
+
+- **The session id.** `initialize` answers with an `Mcp-Session-Id` header (MCP Streamable HTTP) and makes an
+  `mcp_session` row: the person, the token, the client's name and version (`clientInfo`), started, last call, last
+  tool, number of calls and the task it works on. Every later request with the header updates that row once (a work
+  tool that names a project and task number, or `claim_next`/`take_task` returning one, sets the task). `DELETE /mcp`
+  with the header ends the session (204; 404 when the token has no such open session). A header that is not one of the
+  token's sessions is ignored, never answered 404, so the endpoint stays usable by clients that keep an old id.
+- **The state,** read when shown: `needs_you` (its task's plan is in plan review, or a blocker it raised is open),
+  `finished` (its task is done with a pull request not recorded as merged), `working` (its task is being planned or
+  built and it called within 30 minutes), `idle` (connected, no task), `stale` (quiet 30 minutes or ended, unless it
+  needs you or finished; anything quiet 24 hours). Sorted needs you, finished, working, idle; stale hidden.
+- **Where:** a **Live sessions** lane on My work (the person's own sessions, only when there is one), **Admin > Live
+  sessions** (`/admin/sessions`, site admins, every member's) and the MCP tool **`my_sessions`** (`everyone` for site
+  admins, `include_stale`).
+- **Before `python -m central init-db`** adds `mcp_session`, nothing is tracked (no header is sent, savepoint-guarded
+  like `persontime`), the pages say so and `my_sessions` refuses with the command.
+- **Limits:** without hooks there is no "reply finished" signal for a plain chat and no permission-prompt signal; a
+  client that drops the header (or opens a new session per chat) shows as several sessions. Claude hours for the
+  timesheet could come from these rows later; tokens cannot come from MCP.
+- **Tests:** `tests/central/test_mcp_sessions.py`, through `POST /mcp`. Unverified against claude.ai and Claude Code
+  (whether each keeps one `Mcp-Session-Id` per conversation is still to be tried with a real token).
 
 ### Repository setup over MCP (central task T-58; `mcp_setup.py`)
 

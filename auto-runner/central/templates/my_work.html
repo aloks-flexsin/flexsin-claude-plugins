@@ -110,6 +110,20 @@
 {% if not waiting %}<p class="note-empty"><span class="dot ok" aria-hidden="true"></span><span><strong>Nothing waiting.</strong> No plan or blocker needs you. New ones appear at the top of this column.</span></p>{% endif %}
 </div>
 <div class="col">
+{% if live_sessions %}
+<section class="block" data-live-sessions>
+  <div class="block-head"><h2>Live sessions <span class="pill info">{{ live_sessions | length }}</span></h2><span class="muted">Your Claude sessions connected to central</span></div>
+  <div class="list">
+    {% for s in live_sessions %}
+    <div class="list-row" data-session-state="{{ s.state }}">
+      <div class="grow"><div>{% if s.task %}<a href="{{ url_for('tasks.task_page', slug=s.project, number=s.task.number) }}">T-{{ s.task.number }} {{ s.task.title }}</a>{% else %}{{ s.client or "Claude" }}{% endif %}</div>
+        <div class="row-sub muted">{{ s.client or "Claude" }}{% if s.token %} · {{ s.token }}{% endif %}{% if s.last_tool %} · last {{ s.last_tool }}{% endif %} · {{ ui.when(s.last_at) }}</div></div>
+      <span class="pill {{ {'needs_you': 'attention', 'finished': 'info', 'working': 'info', 'idle': 'off'}[s.state] }}">{{ s.words }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 <section class="block">
   <div class="block-head"><h2>In progress</h2><span class="muted">Yours first, then the team's</span></div>
   {% if progress %}

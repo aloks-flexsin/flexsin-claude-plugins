@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Live sessions{% endblock %}
+{% block content %}
+<h1>Live sessions</h1>
+{% if not ready %}
+<p class="alert">Live sessions are not ready yet: an administrator runs <code>python -m central init-db</code>.</p>
+{% else %}
+<p class="muted">Every member's Claude sessions connected to central over MCP, read from central's own data: needs you (a
+  plan or blocker waits for a person), finished (a pull request not yet merged), working on a task, or idle. Sessions
+  quiet for 30 minutes or ended are hidden.</p>
+{% if sessions %}
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>Member</th><th>State</th><th>Task</th><th>Client</th><th>Last call</th><th>Calls</th></tr></thead>
+  <tbody>
+  {% for s in sessions %}
+  <tr data-session-state="{{ s.state }}">
+    <td>{{ s.person }}{% if s.person != s.email %} <span class="muted">{{ s.email }}</span>{% endif %}</td>
+    <td><span class="pill {{ {'needs_you': 'attention', 'finished': 'info', 'working': 'info', 'idle': 'off'}[s.state] }}">{{ s.words }}</span></td>
+    <td>{% if s.task %}<a href="{{ url_for('tasks.task_page', slug=s.project, number=s.task.number) }}">{{ s.project }} T-{{ s.task.number }}</a> <span class="muted">{{ s.task.title }}</span>{% endif %}</td>
+    <td>{{ s.client or "—" }}{% if s.client_version %} <span class="muted">{{ s.client_version }}</span>{% endif %}{% if s.token %} <span class="muted">· {{ s.token }}</span>{% endif %}</td>
+    <td>{{ s.last_tool or "" }} <span class="muted">{{ s.last_at }}</span></td>
+    <td>{{ s.calls }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">No session is connected right now.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

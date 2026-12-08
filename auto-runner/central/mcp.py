@@ -9,7 +9,7 @@ site admin's rights for an admin) or `read` (look but never change). Every call 
 again each time: a revoked or expired token, a disabled account and a lost membership take effect at once. A
 supervisor account cannot have one.
 
-**Endpoint** `POST /mcp`: the Model Context Protocol over HTTP, stateless (JSON-RPC 2.0; protocol versions 2025-06-18,
+**Endpoint** `POST /mcp`: the Model Context Protocol over HTTP, stateless apart from live sessions (`mcp_sessions.py`) (JSON-RPC 2.0; protocol versions 2025-06-18,
 2025-03-26 and 2024-11-05; batches allowed). Bearer token only: no cookies, so no CSRF check. 401 with
 `WWW-Authenticate: Bearer` without a valid token, 403 for an `Origin` header of another site, 429 after CALL_LIMIT
 calls a minute for one token. `GET` answers 405 (no server-sent events).
@@ -197,6 +197,9 @@ class Ctx:
         self.db, self.account, self.token, self.moment = db, account, token, moment
         self.toolsets = toolsets            # the toolsets this connection asked for (None: all)
         self.confirmed = None               # the mcp_confirm id of a confirmed destructive call
+        self.session_id = None              # this request's live session (mcp_sessions), when it sent a known header
+        self.new_session = None             # the session `initialize` just made: sent back as the header
+        self.session_tool = self.session_task = None
 
     @property
     def offset(self):
@@ -710,7 +713,7 @@ def use_confirmation(ctx, name, args, code):
 # ---------- toolsets and tool search (MCP pivot, phase 2) ----------
 
 TOOLSETS = {
-    "core": ("whoami", "confirm_setup", "list_projects", "my_work", "search_tools", "run_tool", "set_my_name"),
+    "core": ("whoami", "confirm_setup", "list_projects", "my_work", "my_sessions", "search_tools", "run_tool", "set_my_name"),
     "todos": ("list_todos", "get_todo", "todo_hours", "add_todo", "update_todo", "set_todo_status", "add_todo_step",
               "tick_todo_step", "add_todo_link", "split_todo"),
     "tasks": ("list_tasks", "get_task", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
@@ -817,8 +820,10 @@ def call_tool(ctx, params):
         args = {}
     if not isinstance(args, dict):
         raise McpError("arguments must be an object")
+    ctx.session_tool = name
     try:
         result = invoke(ctx, name, args)
+        mcp_sessions.note_call(ctx, name, args, result)
         return {"content": [{"type": "text",
                              "text": json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)}],
                 "isError": False}
@@ -844,6 +849,7 @@ def handle(message, ctx):
     params = params or {}
     if method == "initialize":
         wanted = params.get("protocolVersion")
+        ctx.new_session = mcp_sessions.start(ctx, params.get("clientInfo"))
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": wanted if wanted in PROTOCOLS else PROTOCOLS[0],
             "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False},
@@ -949,13 +955,37 @@ def mcp_endpoint():
         return _json({"error": str(exc)}, 400)
     touch(db, row, moment)
     ctx = Ctx(db, account, row, moment, toolsets)
+    ctx.session_id = mcp_sessions.known(ctx, request.headers.get(mcp_sessions.HEADER))
     if isinstance(body, list):
         if not body:
             return _json(_rpc_error(None, -32600, "an empty batch"), 400)
         replies = [r for r in (handle(m, ctx) for m in body) if r is not None]
-        return _json(replies) if replies else Response(status=202)
+        return _session(ctx, _json(replies) if replies else Response(status=202))
     reply = handle(body, ctx)
-    return _json(reply) if reply is not None else Response(status=202)
+    return _session(ctx, _json(reply) if reply is not None else Response(status=202))
+
+
+def _session(ctx, response):
+    """Update the live session the request belongs to, and send a new one's id back (MCP Streamable HTTP)."""
+    mcp_sessions.seen(ctx)
+    if ctx.new_session:
+        response.headers[mcp_sessions.HEADER] = ctx.new_session
+    return response
+
+
+@bp.delete("/mcp")
+def mcp_end_session():
+    """A client ends its session (MCP Streamable HTTP): 204, or 404 when the token has no such open session."""
+    moment, db = auth.now(), get_db()
+    if _foreign_origin():
+        return _json({"error": "requests from web pages of other sites are not accepted"}, 403)
+    from .tokens import _bearer
+    row, _ = lookup(db, _bearer() or "", moment)
+    if row is None:
+        return _json({"error": "a valid MCP token is required"}, 401)
+    if mcp_sessions.end(db, row, request.headers.get(mcp_sessions.HEADER), moment):
+        return Response(status=204)
+    return _json({"error": "no such session"}, 404)
 
 
 # ---------- pages (Settings > My tokens) ----------
@@ -1010,4 +1040,4 @@ def mcp_token_revoke(token_id):
     return _back()
 
 
-from . import mcp_admin, mcp_runner, mcp_setup, mcp_work  # noqa: E402,F401  (register the work, runner, setup and administration tools)
+from . import mcp_admin, mcp_runner, mcp_sessions, mcp_setup, mcp_work  # noqa: E402,F401  (register the work, runner, session, setup and administration tools)

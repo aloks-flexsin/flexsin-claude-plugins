@@ -69,6 +69,7 @@
     <div class="side-label">Admin</div>
     <a class="side-item" href="{{ url_for('admin.accounts_page') }}"{% if ep == "admin.accounts_page" %} aria-current="page"{% endif %}>Accounts</a>
     <a class="side-item" href="{{ url_for('mytime.team_page') }}"{% if ep in ("mytime.team_page", "mytime.member_page") %} aria-current="page"{% endif %}>Team timesheet</a>
+    <a class="side-item" href="{{ url_for('mcp_sessions.admin_page') }}"{% if ep == "mcp_sessions.admin_page" %} aria-current="page"{% endif %}>Live sessions</a>
     <a class="side-item" href="{{ url_for('admin.notifications_log') }}"{% if ep == "admin.notifications_log" %} aria-current="page"{% endif %}>Notification log</a>
     <a class="side-item" href="{{ url_for('frictions.frictions_page') }}"{% if ep == "frictions.frictions_page" %} aria-current="page"{% endif %}>Runner frictions</a>
     <a class="side-item" href="{{ url_for('admin.agents_page') }}"{% if ep == "admin.agents_page" %} aria-current="page"{% endif %}>Agents</a>
