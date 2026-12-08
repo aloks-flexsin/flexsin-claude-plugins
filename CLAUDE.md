@@ -41,3 +41,19 @@ dashboard will live in `auto-runner/central/`.
 - Never push to `main`, never force-push. Autonomy is the default (decision record 0012): a pull request is merged by the
   Supervisor, or by the session that opened it, once its `tests` check is green. A project or task in manual mode
   (`"autonomy": "manual"`, or the switch on the central service) waits for a person instead.
+
+<!-- flexsin-central setup v1 -->
+## Working with Flexsin central
+
+Tasks for this repository live on Flexsin central (project `flexsin-claude-plugins`), through the `flexsin-central` MCP server in
+`.mcp.json`. Each person puts their own token (Settings > My tokens on central) in the `CENTRAL_MCP_TOKEN` environment
+variable; never commit a token.
+
+- Branch names: `<user>/<account>-claude-<surface>/<type>/<brief>`, type one of feat, fix, hot-fix, chore, docs,
+  refactor, test (surface: browser, desktop or cli).
+- Every request gets a new branch from the latest base: `git fetch origin main`, then `git switch -c <branch> origin/main`.
+- Commit, push and open a pull request to `main`. Never push to `main`, never force-push.
+- A pull request is merged once its `tests` check is green, unless the project or the task is in manual mode (then a
+  person merges).
+- To work on central tasks, follow the `work` prompt (`/mcp__flexsin-central__work`): claim_next, post_plan,
+  renew_claim, finish_task.
