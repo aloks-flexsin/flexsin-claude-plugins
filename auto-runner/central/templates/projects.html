@@ -20,7 +20,7 @@
   {% for p in projects %}
   <a class="project-card" href="{{ url_for('tasks.tasks_page', slug=p.slug) }}">
     <span class="project-card-name">{% if p.nav.blockers %}<svg class="mk mk-bad" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Blocked"><path d="M6 1l5.5 10H.5z" fill="currentColor"/></svg>{% elif p.nav.approval %}<svg class="mk mk-attn" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Waits for you"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>{% elif p.nav.live_runs %}<svg class="mk mk-run" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Running"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor"/></svg>{% endif %} {{ p.name }}</span>
-    <span class="muted">{{ (p.repo_url or "no repository yet") | replace("https://", "") | replace(".git", "") }}</span>
+    <span class="muted">{{ (p.repo_url or "no repository yet") | replace("https://", "") | replace(".git", "") | replace("%20", " ") }}</span>
     <span class="project-card-meta">
       {% if is_admin %}<span class="chip tone-neutral">{{ p.nav.role | role_label }}</span>{% endif %}
       {% if p.nav.approval %}<span class="chip tone-attention"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.approval }} plan{{ "s" if p.nav.approval != 1 }} to approve</span>{% endif %}

@@ -197,7 +197,7 @@ dialog.confirm-dialog p{color:var(--muted);margin:0}
 .feed li:first-child{border-top:0}
 .feed time{color:var(--muted);white-space:nowrap}
 .project-cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));margin:0 0 22px}
-.project-card{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;color:var(--text)}
+.project-card{display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;color:var(--text)}
 .project-card:hover{border-color:var(--brand);text-decoration:none}
 .project-card-name{font-size:17px;font-weight:700}
 .project-card-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:13px}
