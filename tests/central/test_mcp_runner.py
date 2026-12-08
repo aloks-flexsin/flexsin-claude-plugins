@@ -3,9 +3,12 @@ plan (decided on the server by the plan gate in auto mode), blockers, an evidenc
 the `work` prompt and the rules resource."""
 import json
 
+import pytest
+
 from central import audit, blockers, mcp, projects, tasks
 
 from .test_mcp import acct, ok, refused, rpc, token
+from .test_mcp_setup import set_up
 from .test_repo_url import REPO, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
@@ -16,6 +19,12 @@ ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 NO_ACCEPTANCE = '- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 PR = 'https://github.com/example/alpha/pull/7'
 TESTS = {'command': 'pytest -q tests/test_export.py', 'passed': True, 'summary': '4 passed'}
+
+
+@pytest.fixture(autouse=True)
+def _repository_set_up(team, conn):
+    """alpha's repository is set up (test_mcp_setup.py covers the check itself)."""
+    set_up(conn, team['alpha'])
 
 
 def new_task(conn, team, who='dev', title='CSV export'):

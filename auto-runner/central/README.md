@@ -36,6 +36,7 @@ and an owner, manager or admin answers it there.
 | `taskplan.py` | Project tasks' due dates, labels and estimates, the board's filters, quick add and workload (central task T-55) |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
+| `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
 | `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
@@ -883,7 +884,7 @@ exactly the rights they have there, and no more.
   valid token, 403 for an `Origin` header of another site, 429 after 120 calls a minute for one token, `GET` answers
   405. A refused tool call answers a normal result with `isError` and the reason, so the model can act on it; a
   malformed call answers a JSON-RPC error (-32700, -32600, -32601, -32602, -32603).
-- **Read tools:** `whoami` (access, site role, today's date and the person's UTC offset), `list_todos`, `get_todo`,
+- **Read tools:** `whoami` (access, site role, today's date and the person's UTC offset; with `repo`, a `setup` block, see below), `list_todos`, `get_todo`,
   `todo_hours`, `list_projects`, `list_tasks`, `get_task` (with what the person may do to it), `my_work` (what waits
   for them across projects), `list_blockers`, `get_blocker`, `list_runners`, `list_runs`, `list_notifications`,
   `project_report`, `client_summary`, `list_members`, and for site admins `list_accounts` and `list_frictions`.
@@ -941,6 +942,36 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
   pull request and merge SHA. Central cannot see the forge, so the merge is the session's word, as the rules say.
 - **Tests:** `tests/central/test_mcp_runner.py` and `test_plangate.py`. Unverified against the live service and a real
   Claude session; the phase-1 gate (three benchmark tasks within 1.3x a plain session) is still to be measured.
+
+### Repository setup over MCP (central task T-58; `mcp_setup.py`)
+
+Claude checks whether the repository it is in is set up to work with central, and sets it up, with no plugin and no
+hooks. Claude never sees the client's tool list, but it does read the server's `instructions`, which ask it, in a git
+repository, to call `whoami` with `repo` (the output of `git remote get-url origin`, or `git config --get
+remote.origin.url` where a deny rule blocks `git remote`).
+
+- **The `setup` block** (`whoami` with `repo`; any token, read ones too): `repo` (the key from `projects.repo_key`),
+  `version` (SETUP_VERSION, 1), `project` (the matched project the person is a member of), `ready`, `missing`, the
+  `confirmed` record, and when something is missing the `steps` and each missing piece: `project` on the server (an
+  exact `create_project` call, or whom to ask), and four repository pieces, each with its `path`, a `check` Claude runs
+  on its checkout and exact contents (`merge`, `append` or `content`):
+  `mcp_json` (`.mcp.json` names `flexsin-central` with this server's URL and `Authorization: Bearer
+  ${CENTRAL_MCP_TOKEN}`, so no token is committed), `claude_md` (a short rules section in `CLAUDE.md` marked
+  `<!-- flexsin-central setup v1 -->`: branch names, pull request flow, the `work` prompt), `settings`
+  (`.claude/settings.json` with `autoCompactWindow` 400000 and deny rules: force pushes, pushing to main, `git reset
+  --hard`, `git clean`, changing remotes, reading `.env`; `git remote get-url` stays allowed) and `ci`
+  (`.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI).
+- **The server cannot see the checkout,** so repository pieces read `check` until someone confirms them. The steps ask
+  Claude to show the person what is missing, apply it after one yes (on a branch, with a pull request; files that exist
+  are merged into, never replaced), call **`confirm_setup`** (`repo_url`, `pieces`: all four ids, `pr_url`; developers
+  and above, full access) and then do what the person asked. The confirmation is an audit row `project.setup`
+  (version, pieces, pull request, `via: mcp`), so there is no new table and nothing waits for `init-db`; raising
+  SETUP_VERSION asks every repository again.
+- **The guard:** `claim_next`, `post_plan` and `finish_task` with `done` refuse in a project that has a repository
+  address and no confirmation at the current version, with the same `setup` block, so the check holds even when Claude
+  skips the instruction. A `stopped` report always goes through (work can be handed back), and a project without a
+  repository address, or a chat outside a repository, is never checked.
+- **Tests:** `tests/central/test_mcp_setup.py`, through `POST /mcp`. Unverified against a real Claude session.
 
 ### Safety and scale (MCP pivot, phase 2; `mcp.py`, `mcp_parity.py`)
 

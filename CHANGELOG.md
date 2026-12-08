@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Added
+- Central: Claude checks whether a repository is set up to work with central (MCP `whoami` with `repo`) and gets the exact missing pieces (the project, `.mcp.json`, a `CLAUDE.md` rules section, `.claude/settings.json`, a `tests` workflow when there is no CI); `confirm_setup` records it, and `claim_next`, `post_plan` and `finish_task` wait until a repository is set up.
 - Central: site admins can add a to-do to any member's list (the **For** choice on the to-do quick-add line, or MCP `add_todo` with `for`); the to-do says who added it, the action is audited, and the member's to-dos stay private.
 - Central: site admins get a **Team timesheet** (Admin > Team timesheet): every member's finished work and hours for a date range, busiest first, each member's sheet read only, a CSV of everyone's entries and the MCP tool `team_timesheet`. Opening a member's sheet is audited.
 ### Fixed

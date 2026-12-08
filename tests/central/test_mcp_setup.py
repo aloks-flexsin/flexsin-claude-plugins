@@ -1,0 +1,167 @@
+"""Central service: Claude checks whether a repository is set up to work with central, then sets it up (central task
+T-58, design 2; MCP only). `whoami` with `repo` gives a `setup` block, `confirm_setup` records it, and `claim_next`,
+`post_plan` and `finish_task` refuse until then, with the same block. All through `POST /mcp`."""
+import json
+
+from central import audit, mcp, mcp_setup, projects, tasks
+
+from .test_mcp import acct, ok, refused, rpc, token
+from .test_repo_url import AT, REPO, conn, world  # noqa: F401  (fixtures)
+from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
+
+ALL = list(mcp_setup.REPO_PIECES)
+POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env']})
+PLAN = '## Intent\nExport the list as CSV.\n\n## Needs a person\nNone.\n'
+ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
+         '  *Acceptance:* tests in tests/test_export.py pass.\n')
+
+
+def set_up(conn, project, who='owner'):
+    """Mark a project's repository set up at the current version, as confirm_setup does (for other tests' fixtures)."""
+    audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, who)['id'],
+                 project_id=project['id'], detail={'version': mcp_setup.SETUP_VERSION, 'pieces': ALL})
+    conn.commit()
+
+
+def setup_of(app, raw, repo=REPO):
+    return ok(app, raw, 'whoami', repo=repo)['setup']
+
+
+def pieces(block):
+    return {p['id']: p for p in block.get('pieces', [])}
+
+
+# ---------- whoami with repo ----------
+
+def test_whoami_without_repo_has_no_setup_block(team, conn, app):
+    assert 'setup' not in ok(app, token(conn, 'dev'), 'whoami')
+
+
+def test_the_instructions_ask_for_the_check():
+    assert 'whoami with repo' in mcp.INSTRUCTIONS and 'confirm_setup' in mcp.INSTRUCTIONS
+    assert 'git remote get-url origin' in mcp.INSTRUCTIONS
+
+
+def test_a_project_not_yet_confirmed_lists_every_repository_piece(team, conn, app):
+    block = setup_of(app, token(conn, 'dev'), 'git@github.com:example/alpha.git')      # any form of the address
+    assert block['repo'] == 'github.com/example/alpha' and block['project'] == 'alpha' and block['ready'] is False
+    assert block['missing'] == ALL and 'confirmed' not in block and 'one yes' not in block['steps']
+    assert 'ask once' in block['steps'] and 'confirm_setup' in block['steps']
+    found = pieces(block)
+    assert set(found) == set(ALL) and all(p['status'] == 'check' and p['where'] == 'repo' for p in found.values())
+    server = found['mcp_json']['merge']['mcpServers']['flexsin-central']
+    assert server['url'].endswith('/mcp') and server['headers']['Authorization'] == 'Bearer ${CENTRAL_MCP_TOKEN}'
+    assert mcp_setup.MARKER in found['claude_md']['append'] and '`alpha`' in found['claude_md']['append']
+    assert 'arm_' not in json.dumps(block)                                              # never a real token
+    settings = found['settings']['merge']
+    assert settings['autoCompactWindow'] == 400000 and 'Bash(git push --force:*)' in settings['permissions']['deny']
+    assert not any(r.startswith('Bash(git remote:') for r in settings['permissions']['deny'])   # get-url must work
+    assert 'jobs:\n  tests:' in found['ci']['content'] and 'no CI' in found['ci']['note']
+
+
+def test_no_project_for_the_repository(team, conn, app):
+    other = 'https://github.com/example/beta.git'
+    block = setup_of(app, token(conn, 'admin'), other)
+    project = pieces(block)['project']
+    assert block['ready'] is False and block['missing'][0] == 'project' and 'project' not in block
+    assert project['status'] == 'missing' and project['tool'] == {
+        'name': 'create_project', 'arguments': {'slug': 'beta', 'name': 'beta', 'repo_url': other}}
+    # someone who cannot create projects is told whom to ask
+    assert 'ask a site admin' in pieces(setup_of(app, token(conn, 'dev'), other))['project']['note']
+
+
+def test_a_project_the_person_is_not_in_is_not_shown(team, conn, app):
+    projects.create(conn, 'gamma', 'Gamma', AT, 'https://github.com/example/gamma.git')
+    block = setup_of(app, token(conn, 'dev'), 'https://github.com/example/gamma.git')
+    assert 'project' not in block and pieces(block)['project']['status'] == 'missing'
+
+
+def test_a_bad_address_is_refused(team, conn, app):
+    assert 'git remote get-url origin' in refused(app, token(conn, 'dev'), 'whoami', repo='not a url')
+
+
+def test_a_read_token_can_check(team, conn, app):
+    assert setup_of(app, token(conn, 'dev', access='read'))['ready'] is False
+
+
+# ---------- confirm_setup ----------
+
+def test_confirm_makes_the_repository_ready(team, conn, app):
+    raw = token(conn, 'dev')
+    out = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, pr_url='https://github.com/example/alpha/pull/3')
+    assert out['ready'] is True and 'missing' not in out
+    assert out['confirmed']['by'] == 'dev@example.com' and out['confirmed']['pr_url'].endswith('/pull/3')
+    assert 'pieces' not in out and 'nothing to do' in out['next']
+    row = audit.rows(conn, mcp_setup.ACTION)[-1]
+    assert row['detail'] == {'version': 1, 'pieces': ALL, 'pr_url': 'https://github.com/example/alpha/pull/3',
+                             'repo': 'github.com/example/alpha', 'via': 'mcp'}
+    assert audit.rows(conn, 'mcp.confirm_setup')[-1]['detail']['version'] == 1
+    assert setup_of(app, token(conn, 'viewer'))['ready'] is True                        # for everyone in the project
+
+
+def test_confirm_needs_every_piece_and_a_developer(team, conn, app):
+    dev = token(conn, 'dev')
+    assert 'ci is still missing' in refused(app, dev, 'confirm_setup', repo_url=REPO, pieces=ALL[:-1])
+    assert 'unknown pieces: nope' in refused(app, dev, 'confirm_setup', repo_url=REPO, pieces=ALL + ['nope'])
+    assert 'developers and above' in refused(app, token(conn, 'viewer'), 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert 'read only' in refused(app, token(conn, 'dev', access='read'), 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert 'no central project' in refused(app, dev, 'confirm_setup', repo_url='https://github.com/example/beta.git',
+                                           pieces=ALL)
+    assert audit.rows(conn, mcp_setup.ACTION) == []
+
+
+def test_an_older_version_does_not_count(team, conn, app, monkeypatch):
+    set_up(conn, team['alpha'])
+    assert setup_of(app, token(conn, 'dev'))['ready'] is True
+    monkeypatch.setattr(mcp_setup, 'SETUP_VERSION', 2)
+    assert setup_of(app, token(conn, 'dev'))['ready'] is False
+
+
+# ---------- the guard on the work tools ----------
+
+def new_task(conn, team):
+    a = acct(conn, 'dev')
+    return tasks.create(conn, team['alpha'], a, a, 'CSV export', 'Users need it.', START)['number']
+
+
+def test_claim_next_waits_for_setup_and_shows_the_steps(team, conn, app):
+    new_task(conn, team)
+    raw = token(conn, 'dev')
+    message = refused(app, raw, 'claim_next', repo_url=REPO, session='laptop')
+    assert 'not set up to work with central' in message
+    block = json.loads(message.split('call this again: ', 1)[1])
+    assert block['missing'] == ALL and block['project'] == 'alpha'
+    assert refused(app, raw, 'claim_next', project='alpha', session='laptop') == message      # by slug too
+    ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert ok(app, raw, 'claim_next', repo_url=REPO, session='laptop')['task'] is not None
+
+
+def test_post_plan_and_finish_done_wait_but_a_stopped_report_goes_through(team, conn, app):
+    n = new_task(conn, team)
+    raw = token(conn, 'dev')
+    set_up(conn, team['alpha'])
+    claim = ok(app, raw, 'claim_next', repo_url=REPO, session='laptop')['claim']
+    ok(app, raw, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS,
+       policy=POLICY)                                                                  # the gate approves
+    assert tasks.get(conn, team['alpha']['id'], n)['status'] == 'building'
+    conn.execute("DELETE FROM audit WHERE action = ?", (mcp_setup.ACTION,))             # setup not confirmed after all
+    conn.commit()
+    assert 'not set up' in refused(app, raw, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS)
+    assert 'not set up' in refused(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done',
+                                   pr_url='https://github.com/example/alpha/pull/7',
+                                   tests={'command': 'pytest', 'passed': True, 'summary': '1 passed'})
+    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', note='handing back')
+    assert tasks.get(conn, team['alpha']['id'], n)['status'] == 'approved'
+
+
+def test_a_project_without_a_repository_is_never_checked(team, conn, app):
+    conn.execute("UPDATE project SET repo_url = NULL, repo_key = NULL WHERE id = ?", (team['alpha']['id'],))
+    conn.commit()
+    new_task(conn, team)
+    assert ok(app, token(conn, 'dev'), 'claim_next', project='alpha', session='laptop')['task'] is not None
+
+
+def test_confirm_setup_is_listed_in_core_and_work(team, conn, app):
+    names = {t['name'] for t in rpc(app, token(conn, 'dev'), 'tools/list', headers=None).get_json()['result']['tools']}
+    assert 'confirm_setup' in names
+    assert 'confirm_setup' in mcp.TOOLSETS['core'] and 'confirm_setup' in mcp.TOOLSETS['work']

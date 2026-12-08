@@ -8,6 +8,7 @@ from central import accounts, audit, auth, invites, mcp, notifications, projects
 
 from .test_access import post
 from .test_mcp import acct, ok, refused, token
+from .test_mcp_setup import set_up
 from .test_repo_url import AT, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
@@ -70,6 +71,7 @@ def test_an_agent_works_only_on_tasks_given_to_it(team, conn, app):
     manager, alpha = acct(conn, 'manager'), team['alpha']
     tasks.create(conn, alpha, manager, None, 'Pool task', 'For anyone.', START)
     given = tasks.create(conn, alpha, manager, a, 'For the agent', 'Build it.', START)
+    set_up(conn, alpha)
     raw = agent_token(conn, a)
     out = ok(app, raw, 'claim_next', project='alpha', session='hosted 1')
     assert out['task']['number'] == given['number'] and out['action'] == 'plan'
