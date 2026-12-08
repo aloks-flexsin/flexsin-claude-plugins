@@ -403,12 +403,14 @@ def candidates(db, project, account, runner, moment, plans_only=False):
     return out
 
 
-def take_next(db, project, account, runner, moment, plans_only=False):
+def take_next(db, project, account, runner, moment, plans_only=False, number=None):
     """Claim the account's next task in this project for `runner` and commit -> (row, claim id) or (None, None): the
-    first of `candidates` (their order and rules) that it can claim. Taking one from the pool makes the account its
-    assignee and writes a `task.take` audit row (from, to, reason)."""
+    first of `candidates` (their order and rules) that it can claim; with `number`, only that task, by the same rules.
+    Taking one from the pool makes the account its assignee and writes a `task.take` audit row (from, to, reason)."""
     at = _at(moment)
     for row, reason in candidates(db, project, account, runner, moment, plans_only):
+        if number is not None and row["number"] != number:
+            continue
         status = row["status"]
         claim = secrets.token_urlsafe(16)
         new_status = {"open": "planning", "approved": "building"}.get(status, status)

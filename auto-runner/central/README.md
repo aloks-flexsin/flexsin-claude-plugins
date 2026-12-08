@@ -39,7 +39,7 @@ and an owner, manager or admin answers it there.
 | `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
 | `mcp_sessions.py`, `templates/live_sessions.html` | Live sessions (central task T-58): the `Mcp-Session-Id` each MCP connection gets, the `mcp_session` table, the state of each session read from central's data, the Live sessions lane on My work, Admin > Live sessions and the `my_sessions` tool |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
-| `mcp_runner.py`, `plangate.py`, `work-rules.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server; the `work` prompt and the rules resource |
+| `mcp_runner.py`, `plangate.py`, `work-rules.md`, `engineering-principles.md`, `plan-template.md` | Work over MCP (MCP pivot, phase 1): the person's own Claude claims, plans, builds, reports and merges a task with no runner; the plan gate on the server (with the principles' checks); the `work` prompt and the rules, principles and plan-template resources |
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
@@ -921,9 +921,27 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
 /mcp__flexsin-central__work` keeps going). Its text is `work-rules.md`, also served as the resource
 `central://rules/work`.
 
-- **`claim_next`** (`repo_url` from `git remote get-url origin`, or `project`; `session`, a short label): runs
-  `tasks.take_next` for the person (own tasks first, then the pool, the same order and rules as a runner) with the
-  runner label `claude: <session>`, and returns the task, its claim id, `action` plan or build and the project's mode.
+**The runner's ways of working, without the runner.** The runner put the engineering principles in every prompt,
+made plans with a Reuse check and slices, ran each role on its own model and reviewed the plan with a separate
+read-only model. Over MCP the person's session does the work, so central hands it the same guidance and checks what it
+can:
+- `engineering-principles.md` (a copy of the plugin's `docs/engineering-principles.md`; `test_plangate.py` keeps them
+  equal, because central is deployed on its own) and `plan-template.md` (the plan's sections and item form, the same
+  shape as the plugin's headless planner) are the resources `central://rules/principles` and `central://rules/plan`.
+- `claim_next` returns them as `guidance` (`principles`, `models`: the work rules' "Models" section, `plan_template`
+  when the action is plan), so a session that claims a task the person named, without the `work` prompt, has them too.
+- **Models per role** (work rules, "Models"): the session reads `models` from the repository's `.claude/auto.json`
+  (defaults planner and plan_reviewer opus, implementer sonnet), plans on the planner model, has the plan reviewed by a
+  fresh read-only subagent (the plugin's spec checks), builds each item in a subagent on the implementer model, and
+  runs the tests itself. Central cannot see or force the model a session uses: the rules ask the session to name the
+  models in the `finish_task` note.
+- **CI is the hard gate**: the test results a session sends are its own report; the pull request merges (auto-merge)
+  only when the repository's required checks are green.
+
+- **`claim_next`** (`repo_url` from `git remote get-url origin`, or `project`; `session`, a short label; `number` to
+  claim the task the person named): runs `tasks.take_next` for the person (own tasks first, then the pool, the same
+  order and rules as a runner; with `number`, only that task by the same rules) with the runner label
+  `claude: <session>`, and returns the task, its claim id, `action` plan or build, the project's mode and `guidance`.
   Developers and above. Audit `task.claim` with `via: mcp`.
 - **The claim id is the lease.** Every later call names it; a call with a claim that was released, reassigned or
   expired (no renewal for 2 hours) is refused, so two sessions never work on one task. **`renew_claim`** keeps it alive
@@ -931,7 +949,9 @@ Claude Code the `work` prompt is the slash command `/mcp__flexsin-central__work`
 - **`post_plan`** stores the plan (audit `task.plan.post`). In auto mode (the project's autonomy, the task not marked
   manual, and the repository's `.claude/auto.json` autonomy the session sends not `manual`) the server runs the plan
   gate at once (`plangate.plan_gate`, a copy of the plugin's `autogates.plan_gate` that a test keeps equal) on the
-  `.claude/supervisor-policy.json` text the session sends: approve (the task goes straight to building on the same
+  `.claude/supervisor-policy.json` text the session sends, with the principles' checks on (`principles_reasons`: a
+  non-empty `## Reuse check` section, a `*Slice:*` line on every item, slices in order; the session sends
+  `principles: false` only when `.claude/auto.json` turns the principles off): approve (the task goes straight to building on the same
   claim), changes (the session fixes and posts again; after 2 rounds the latest plan is approved, as the Supervisor
   does) or escalate (no policy sent, or not in plan review: a person decides). Audit `supervisor.plan.<decision>` with
   `as: plan gate`, `via: mcp`, the policy's SHA-256 and the reasons. In manual mode a person decides on the page.

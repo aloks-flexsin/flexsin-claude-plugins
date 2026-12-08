@@ -58,7 +58,8 @@ INSTRUCTIONS = (
     "Call whoami first: it gives today's date and the person's UTC offset. Due dates are the person's local dates "
     "(yyyy-mm-dd) and times hh:mm. Nothing here deletes anything: reopen a to-do with set_todo_status todo to undo. "
     "To work on a repository's tasks, follow the `work` prompt (resource central://rules/work): claim_next, post_plan, "
-    "renew_claim, finish_task. In a git repository, call whoami with repo = the output of `git remote get-url origin` "
+    "renew_claim, finish_task. To work on a task the person names, claim it with claim_next and its number, and plan "
+    "and build by the guidance claim_next returns (engineering principles, plan template, models per role). In a git repository, call whoami with repo = the output of `git remote get-url origin` "
     "(or `git config --get remote.origin.url`); if its setup block is not ready, show the person the missing pieces, "
     "apply them after one yes and call confirm_setup, then do what they asked."
 )

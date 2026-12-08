@@ -2,9 +2,9 @@
 so a plan posted by a person's own Claude through MCP is decided on the server in auto mode, with no Supervisor pass
 to wait for.
 
-A copy of the plugin's `bin/autogates.py` (`parse_policy`, `is_restricted`, `named_paths`, `plan_gate` and its
-helpers), because central is deployed on its own and cannot import the plugin; `tests/central/test_plangate.py` keeps
-the two equal. Pure: text in, verdict out.
+A copy of the plugin's `bin/autogates.py` (`parse_policy`, `is_restricted`, `named_paths`, `plan_gate`,
+`principles_reasons` and their helpers), because central is deployed on its own and cannot import the plugin;
+`tests/central/test_plangate.py` keeps the two equal. Pure: text in, verdict out.
 """
 import json
 import re
@@ -17,6 +17,9 @@ MERGE_REVIEW = ("required", "none")
 MERGE_METHODS = ("squash", "merge", "rebase")
 ACCEPTANCE = re.compile(r"^\s*\*Acceptance:\*\s*\S", re.M)
 NEEDS = re.compile(r"^(#{1,6})\s+\**needs a person\**:?\s*$", re.I)
+REUSE = re.compile(r"^(#{1,6})\s+\**reuse check\**:?\s*$", re.I)
+SLICE = re.compile(r"^\s*\*Slice:\*\s*(.*)$", re.I)
+SLICE_NUMBER = re.compile(r"^(\d+)\b")
 PATH_TOKEN = re.compile(r"[A-Za-z0-9_.\-/*]+")
 ITEM = re.compile(r"^- \[( |x)\] \*\*([A-Z]{1,3}\d+)\b")
 HEADING = re.compile(r"^#{1,6} ")
@@ -88,11 +91,11 @@ def named_paths(text):
     return out
 
 
-def _section(plan):
-    """The lines of the plan's "Needs a person" section, or None when it has none."""
+def _section(plan, heading=NEEDS):
+    """The lines of the plan's section under `heading` ("Needs a person" by default), or None when it has none."""
     lines = (plan or "").splitlines()
     for n, line in enumerate(lines):
-        m = NEEDS.match(line.strip())
+        m = heading.match(line.strip())
         if m:
             body = []
             for rest in lines[n + 1:]:
@@ -130,8 +133,38 @@ def parse_items(text):
     return [(i, c, "\n".join(b).rstrip()) for i, c, b in items]
 
 
-def plan_gate(task, policy, autonomy="manual"):
-    """-> {"verdict": "approve" | "changes" | "person", "reasons": [...]} for a task dict with status, plan and items."""
+def principles_reasons(plan, parsed):
+    """What the engineering principles ask of a plan, as reasons to send it back (none when it has them all): a
+    non-empty "Reuse check" section (principle 3, use what exists before you build), and a *Slice:* line on every item
+    with the slices in order (principle 2, vertical slices). `parsed` is parse_items of the plan's items."""
+    reasons = []
+    body = _section(plan, REUSE)
+    if body is None or not "\n".join(body).strip():
+        reasons.append('the plan has no "Reuse check" section: name what it reuses (components, packages) and why '
+                       "anything is built new")
+    last = 0
+    for item_id, _checked, block in parsed:
+        number = None
+        for line in block.splitlines():
+            m = SLICE.match(line)
+            if m:
+                n = SLICE_NUMBER.match(m.group(1).strip())
+                number = int(n.group(1)) if n else 0
+                break
+        if number is None:
+            reasons.append("item %s has no Slice line" % item_id)
+        elif number < 1:
+            reasons.append("item %s: its Slice line must start with the slice number (1, 2, ...)" % item_id)
+        elif number < last:
+            reasons.append("item %s: slice %d comes after slice %d" % (item_id, number, last))
+        else:
+            last = number
+    return reasons
+
+
+def plan_gate(task, policy, autonomy="manual", principles=False):
+    """-> {"verdict": "approve" | "changes" | "person", "reasons": [...]} for a task dict with status, plan and items.
+    `principles` adds principles_reasons (each one sends the plan back)."""
     if not policy:
         return {"verdict": "person", "reasons": ["no valid supervisor policy: the plan is left for a person"]}
     reasons, person, changes = [], False, False
@@ -159,5 +192,10 @@ def plan_gate(task, policy, autonomy="manual"):
     if hits:
         changes = True
         reasons.append("the plan names restricted path(s): " + ", ".join(hits))
+    if principles and parsed:
+        missing = principles_reasons(plan, parsed)
+        if missing:
+            changes = True
+            reasons.extend(missing)
     return {"verdict": "person" if person else "changes" if changes else "approve", "reasons": reasons}
 

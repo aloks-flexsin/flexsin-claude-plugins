@@ -12,7 +12,12 @@ Each call writes the same audit rows as the runner's API (`task.claim`, `task.pl
 report read them as before, plus the token's `mcp.<tool>` row.
 
 The `work` prompt (the slash command `/mcp__flexsin-central__work` in Claude Code) and the `central://rules/work`
-resource carry the working rules (`work-rules.md`).
+resource carry the working rules (`work-rules.md`). The engineering principles (`engineering-principles.md`, a copy of
+the plugin's `docs/engineering-principles.md`) and the plan template (`plan-template.md`) are the resources
+`central://rules/principles` and `central://rules/plan`, and `claim_next` returns them as its `guidance` (with the
+rules' "Models" section), so a session that claims a task the person named, without the `work` prompt, plans and
+builds by them too. `post_plan` runs the plan gate with the principles' checks on (a Reuse check, a Slice line on every
+item) unless the session sends `principles: false`.
 """
 import hashlib
 import os
@@ -22,19 +27,32 @@ import secrets
 from . import attachments, audit, ingest, mcp_setup, plangate, projects, sessions, supervisor, tasks
 from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
 
-RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work-rules.md")
+HERE = os.path.dirname(os.path.abspath(__file__))
+RULES_PATH = os.path.join(HERE, "work-rules.md")
+PRINCIPLES_PATH = os.path.join(HERE, "engineering-principles.md")
+PLAN_TEMPLATE_PATH = os.path.join(HERE, "plan-template.md")
 MAX_SESSION = 120
 MAX_BLOCKER_TEXT = 2000
 MAX_OPTIONS = 6
 PR_URL = re.compile(r"^https://[^\s/]+/[^\s]+/(pull|pulls|merge_requests|pull-requests)/\d+/?$")
 
 
-def _rules():
-    with open(RULES_PATH, encoding="utf-8") as fh:
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
         return fh.read()
 
 
-RULES = _rules()
+def _models_section(rules):
+    """The rules' "## Models" section (heading included), up to the next "## " heading."""
+    start = rules.index("\n## Models")
+    end = rules.find("\n## ", start + 1)
+    return rules[start + 1:end if end != -1 else len(rules)].strip()
+
+
+RULES = _read(RULES_PATH)
+PRINCIPLES = _read(PRINCIPLES_PATH)
+PLAN_TEMPLATE = _read(PLAN_TEMPLATE_PATH)
+MODELS = _models_section(RULES)
 WORK_PROMPT = (
     "Work on the next central task for this repository, following these rules exactly.\n\n" + RULES +
     "\nStart now: run `git remote get-url origin`, then call `claim_next` with that URL.")
@@ -47,6 +65,25 @@ RESOURCES["central://rules/work"] = {
     "uri": "central://rules/work", "name": "work-rules", "title": "Rules for working on central tasks",
     "description": "How the person's Claude claims, plans, builds, tests and reports a central task", "mimeType": "text/markdown",
     "text": RULES}
+RESOURCES["central://rules/principles"] = {
+    "uri": "central://rules/principles", "name": "engineering-principles", "title": "Engineering principles",
+    "description": "How work is planned and built: think like a senior technical manager, build in vertical slices, use "
+                   "what exists before you build", "mimeType": "text/markdown", "text": PRINCIPLES}
+RESOURCES["central://rules/plan"] = {
+    "uri": "central://rules/plan", "name": "plan-template", "title": "Plan template",
+    "description": "The sections and queue-item form of a plan for a central task (Slices, Journeys, Reuse check, ...)",
+    "mimeType": "text/markdown", "text": PLAN_TEMPLATE}
+
+
+def guidance(action):
+    """What claim_next hands the session with a task: the principles and the Models rules, and the plan template when
+    it plans. A project that replaced or turned off the principles in `.claude/auto.json` says so (the work rules)."""
+    out = {"principles": PRINCIPLES, "models": MODELS}
+    if action == "plan":
+        out["plan_template"] = PLAN_TEMPLATE
+    out["follow"] = ("plan and build by these: the principles, the plan template (when planning) and the models per "
+                     "role; `.claude/auto.json` in the repository may name its own principles file or models")
+    return out
 
 
 # ---------- shared ----------
@@ -109,10 +146,14 @@ PROJECT_ARGS = {"project": {"type": "string", "description": "the project's slug
 
 @tool("claim_next", "Claim the next task to work on in this repository's central project, for this session: your own "
       "tasks first (approved ones to build, then plans to write), then the project's pool. Returns the task, the claim "
-      "id every later call needs, the action (plan or build) and the project's mode. Nothing to do -> task null.",
+      "id every later call needs, the action (plan or build), the project's mode and the guidance to plan and build by "
+      "(engineering principles, plan template, models per role). Give `number` to claim the task the person named. "
+      "Nothing to do -> task null.",
       {"repo_url": {"type": "string", "description": "the output of `git remote get-url origin`"},
        "project": {"type": "string", "description": "the project's slug, instead of repo_url"},
        "session": {"type": "string", "description": "a short label for this session, for example 'laptop erp-suite'"},
+       "number": {"type": "integer", "minimum": 1,
+                  "description": "claim this task (the one the person named), by the same rules, instead of the next"},
        "plans_only": {"type": "boolean", "description": "only take tasks that need a plan"}},
       ["session"], level="write")
 def t_claim_next(ctx, args):
@@ -124,8 +165,14 @@ def t_claim_next(ctx, args):
     if not session:
         raise ToolError("give the session a short label")
     runner = "claude: " + session
-    row, claim = tasks.take_next(ctx.db, project, ctx.account, runner, ctx.moment, plans_only=args.get("plans_only") is True)
+    number = args.get("number")
+    row, claim = tasks.take_next(ctx.db, project, ctx.account, runner, ctx.moment, plans_only=args.get("plans_only") is True,
+                                 number=number)
     if row is None:
+        if number is not None:
+            return {"project": project["slug"], "task": None,
+                    "next": "T-%d cannot be claimed by you now (it is not open or approved, is another person's, waits "
+                            "for a task it depends on, or another session holds it); get_task shows why" % number}
         return {"project": project["slug"], "task": None, "next": "nothing to work on in %s right now" % project["slug"]}
     audit.record(ctx.db, "task.claim", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
                  detail={"number": row["number"], "runner": runner, "via": "mcp"})
@@ -136,6 +183,7 @@ def t_claim_next(ctx, args):
            if action == "build" else "write a plan with queue items and call post_plan")
     return {"project": project["slug"], "task": _task_view(row, ctx.moment, ctx.db), "claim": claim, "action": action,
             "mode": _mode(project, row), "claim_expires_after_minutes": int(tasks.CLAIM_TTL.total_seconds() // 60),
+            "guidance": guidance(action),
             "next": nxt + "; call renew_claim at each phase and at least every 30 minutes"}
 
 
@@ -181,7 +229,8 @@ def _gate(ctx, project, row, args):
         policy, error = plangate.parse_policy(policy_text)
     else:
         policy, error = None, "no %s was sent" % plangate.POLICY_PATH
-    verdict = plangate.plan_gate(tasks.public(row, ctx.moment, full=True), policy, "auto")
+    verdict = plangate.plan_gate(tasks.public(row, ctx.moment, full=True), policy, "auto",
+                                 principles=args.get("principles") is not False)
     reasons = ([error] if error else []) + verdict["reasons"]
     decision = {"approve": "approve", "changes": "changes", "person": "escalate"}[verdict["verdict"]]
     rounds = supervisor.plan_marks(ctx.db, project["id"]).get(row["number"], {"rounds": 0})["rounds"]
@@ -224,9 +273,10 @@ def usage_facts(value):
     return out
 
 
-@tool("post_plan", "Post your plan for the claimed task. In auto mode the server's plan gate decides at once (the same "
-      "checks as the Supervisor: queue items, an Acceptance line each, 'Needs a person' is 'None.', no restricted "
-      "paths): approve (build now), changes (fix and post again) or a person decides. In manual mode a person decides.",
+@tool("post_plan", "Post your plan for the claimed task. In auto mode the server's plan gate decides at once (the "
+      "Supervisor's checks: queue items, an Acceptance line each, 'Needs a person' is 'None.', no restricted paths; and "
+      "the engineering principles': a 'Reuse check' section, a Slice line on every item in slice order): approve (build "
+      "now), changes (fix and post again) or a person decides. In manual mode a person decides.",
       dict(PROJECT_ARGS,
            plan={"type": "string", "description": "the plan in markdown, with a '## Needs a person' section"},
            items={"type": "string", "description": "the queue items: '- [ ] **A1 Title.** ...' each with an "
@@ -234,6 +284,8 @@ def usage_facts(value):
            policy={"type": "string", "description": "the text of .claude/supervisor-policy.json, when the repository has it"},
            autonomy={"type": "string", "enum": ["auto", "manual"],
                      "description": "the autonomy in .claude/auto.json, when the repository has it"},
+           principles={"type": "boolean", "description": "false only when .claude/auto.json turns the principles off "
+                                                         "(\"principles\": {\"enabled\": false}); default true"},
            usage=USAGE),
       ["project", "number", "claim", "plan", "items"], level="write")
 def t_post_plan(ctx, args):

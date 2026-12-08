@@ -1,6 +1,7 @@
 """Central's copy of the plan gate (MCP pivot, phase 1) gives the same verdicts as the plugin's bin/autogates.py, so a
 plan posted through MCP is judged exactly as the Supervisor judges it."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -30,6 +31,50 @@ CASES = {
 def test_central_and_the_plugin_agree(name, autonomy):
     task = CASES[name]
     assert plangate.plan_gate(task, POLICY, autonomy) == g.plan_gate(task, POLICY, autonomy)
+
+
+GOOD_PLAN = PLAN.replace('## Needs a person', '## Reuse check\nThe existing router.\n\n## Needs a person')
+SLICED = ITEMS + '  *Slice:* 1 Users see the thing\n'
+PRINCIPLE_CASES = {
+    'all there': dict(status='plan_review', plan=GOOD_PLAN, items=SLICED),
+    'no reuse check': dict(status='plan_review', plan=PLAN, items=SLICED),
+    'empty reuse check': dict(status='plan_review', plan=GOOD_PLAN.replace("The existing router.\n", ''), items=SLICED),
+    'no slice line': dict(status='plan_review', plan=GOOD_PLAN, items=ITEMS),
+    'slices backwards': dict(status='plan_review', plan=GOOD_PLAN,
+                             items=ITEMS + '  *Slice:* 2 Later\n- [ ] **X2 Next.** More.\n  *Acceptance:* t.\n'
+                                           '  *Slice:* 1 First\n'),
+    'slice without a number': dict(status='plan_review', plan=GOOD_PLAN, items=ITEMS + '  *Slice:* Users see it\n'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(PRINCIPLE_CASES))
+@pytest.mark.parametrize('principles', [True, False])
+def test_central_and_the_plugin_agree_on_the_principles(name, principles):
+    task = PRINCIPLE_CASES[name]
+    assert (plangate.plan_gate(task, POLICY, 'auto', principles=principles)
+            == g.plan_gate(task, POLICY, 'auto', principles=principles))
+
+
+def test_the_principles_verdicts():
+    def gate(name):
+        return plangate.plan_gate(PRINCIPLE_CASES[name], POLICY, 'auto', principles=True)
+    assert gate('all there') == {'verdict': 'approve', 'reasons': []}
+    assert gate('no reuse check')['verdict'] == 'changes' and '"Reuse check"' in gate('no reuse check')['reasons'][0]
+    assert gate('empty reuse check')['verdict'] == 'changes'
+    assert gate('no slice line')['reasons'] == ['item X1 has no Slice line']
+    assert gate('slices backwards')['reasons'] == ['item X2: slice 1 comes after slice 2']
+    assert 'slice number' in gate('slice without a number')['reasons'][0]
+    # off (the Supervisor's pass), the same plans are judged as before
+    assert plangate.plan_gate(PRINCIPLE_CASES['no reuse check'], POLICY, 'auto')['verdict'] == 'approve'
+    # a plan with no items is sent back for that alone, not for slices it cannot have
+    assert plangate.plan_gate(dict(CASES['no items'], plan=GOOD_PLAN), POLICY, 'auto', principles=True)['reasons'] == [
+        'the plan has no queue items']
+
+
+def test_central_serves_the_plugins_engineering_principles():
+    root = Path(__file__).resolve().parents[2] / 'auto-runner'
+    assert ((root / 'central' / 'engineering-principles.md').read_text(encoding='utf-8')
+            == (root / 'docs' / 'engineering-principles.md').read_text(encoding='utf-8'))
 
 
 def test_the_verdicts():
