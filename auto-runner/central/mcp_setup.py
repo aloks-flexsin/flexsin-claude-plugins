@@ -1,0 +1,207 @@
+"""Is this repository set up to work with central? Claude checks through MCP, then sets it up (central task T-58,
+design 2 of the 2026-12-08 handoff; no plugin, no hooks).
+
+The server's instructions ask Claude, in a git repository, to call `whoami` with `repo` (the output of
+`git remote get-url origin`). `whoami` then adds a `setup` block: the central project matched by `projects.repo_key`,
+whether the repository is `ready`, what is `missing`, and each piece as an exact tool call (on the server) or exact
+file contents (in the repository). The server cannot see the checkout, so a repository piece is `ok` only once someone
+confirmed it with `confirm_setup` at the current SETUP_VERSION; until then it is `check`: Claude looks at its checkout
+with the piece's `check` and writes what is missing, on a branch with a pull request, after one yes from the person.
+
+The pieces (SETUP_VERSION 1):
+
+| id | where | what |
+|---|---|---|
+| project | server | a central project with this repository address (`create_project` / `set_project_repo`) |
+| mcp_json | repo | `.mcp.json` names the `flexsin-central` server; the token comes from `CENTRAL_MCP_TOKEN`, never committed |
+| claude_md | repo | a short rules section in `CLAUDE.md` (branch names, pull request flow, the `work` prompt) |
+| settings | repo | `.claude/settings.json` sets `autoCompactWindow` and the deny rules (merged into what is there) |
+| ci | repo | `.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI |
+
+`confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
+for `init-db`). `claim_next`, `post_plan` and `finish_task` (except a `stopped` report, so work can always be handed
+back) refuse in a project with a repository address that is not confirmed at SETUP_VERSION, with the same setup
+block, so the check holds even when Claude skips the instruction. A project without a repository address, and a chat
+outside any repository, are never checked.
+"""
+import json
+
+from . import audit, projects, sessions, tasks
+from .mcp import ToolError, _audit, _compact, endpoint_url, tool
+
+SETUP_VERSION = 1
+ACTION = "project.setup"
+SERVER = "flexsin-central"
+TOKEN_ENV = "CENTRAL_MCP_TOKEN"
+MARKER = "<!-- flexsin-central setup v%d -->" % SETUP_VERSION
+AUTO_COMPACT = 400_000
+DENY = ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)",
+        "Bash(git push origin main:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
+        "Bash(git remote add:*)", "Bash(git remote set-url:*)", "Bash(git remote remove:*)",
+        "Read(./.env)", "Read(./.env.*)"]
+REPO_PIECES = ("mcp_json", "claude_md", "settings", "ci")
+PIECES = ("project",) + REPO_PIECES
+MAX_PR = 500
+
+STEPS = ("1. Show the person what is missing (each piece below) and ask once whether to set it up; read-only checks "
+         "need no yes. 2. After a yes: run each server piece's tool call; for each repository piece whose check fails, "
+         "write its contents on a new branch from the latest base (merge into a file that exists, never drop what is "
+         "there), commit, push and open a pull request. 3. Call confirm_setup with repo_url, the ids of the pieces now "
+         "present (in the checkout or that pull request) and pr_url. 4. Then do what the person asked.")
+
+CLAUDE_MD = MARKER + """
+## Working with Flexsin central
+
+Tasks for this repository live on Flexsin central (project `{slug}`), through the `flexsin-central` MCP server in
+`.mcp.json`. Each person puts their own token (Settings > My tokens on central) in the `CENTRAL_MCP_TOKEN` environment
+variable; never commit a token.
+
+- Branch names: `<user>/<account>-claude-<surface>/<type>/<brief>`, type one of feat, fix, hot-fix, chore, docs,
+  refactor, test (surface: browser, desktop or cli).
+- Every request gets a new branch from the latest base: `git fetch origin main`, then `git switch -c <branch> origin/main`.
+- Commit, push and open a pull request to `main`. Never push to `main`, never force-push.
+- A pull request is merged once its `tests` check is green, unless the project or the task is in manual mode (then a
+  person merges).
+- To work on central tasks, follow the `work` prompt (`/mcp__flexsin-central__work`): claim_next, post_plan,
+  renew_claim, finish_task.
+"""
+
+CI = """name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # set up the repository's language here, then run its tests:
+      - name: Run the tests
+        run: <the repository's test command>
+"""
+
+
+def confirmation(db, project):
+    """The latest `confirm_setup` of the project at SETUP_VERSION -> {at, by, pr_url, pieces}, or None."""
+    for row in db.query("SELECT a.at, a.detail, c.email FROM audit a LEFT JOIN account c ON c.id = a.account_id"
+                        " WHERE a.project_id = ? AND a.action = ? ORDER BY a.at DESC, a.id DESC LIMIT 5",
+                        (project["id"], ACTION)):
+        try:
+            detail = json.loads(row["detail"] or "{}")
+        except ValueError:
+            continue
+        if detail.get("version") == SETUP_VERSION:
+            return _compact({"at": row["at"], "by": row["email"], "pr_url": detail.get("pr_url"),
+                             "pieces": detail.get("pieces")})
+    return None
+
+
+def _project_piece(ctx, key, url, project):
+    piece = {"id": "project", "where": "server"}
+    if project is not None:
+        return dict(piece, status="ok", project=project["slug"])
+    slug = projects.slug_from_repo(url) or "project"
+    if projects.creates_projects(ctx.db, ctx.account):
+        return dict(piece, status="missing",
+                    tool={"name": "create_project", "arguments": {"slug": slug, "name": slug, "repo_url": url}},
+                    note="or, when the project already exists on central without this address, set_project_repo "
+                         "with its slug (project owners)")
+    return dict(piece, status="missing",
+                note="no central project for %s that you are a member of: ask a site admin or a Delivery Manager to "
+                     "create one with repo_url %s, or a project owner to add you or to set this address with "
+                     "set_project_repo" % (key, url))
+
+
+def _repo_pieces(slug, ok):
+    status = "ok" if ok else "check"
+    mcp_json = {"mcpServers": {SERVER: {"type": "http", "url": endpoint_url(),
+                                        "headers": {"Authorization": "Bearer ${%s}" % TOKEN_ENV}}}}
+    return [
+        {"id": "mcp_json", "where": "repo", "status": status, "path": ".mcp.json",
+         "check": "the file's mcpServers has %r with this url and an Authorization header that reads ${%s}"
+                  % (SERVER, TOKEN_ENV),
+         "merge": mcp_json, "note": "keep the other servers; never write a real token into the file"},
+        {"id": "claude_md", "where": "repo", "status": status, "path": "CLAUDE.md",
+         "check": "the file contains the line " + MARKER,
+         "append": CLAUDE_MD.format(slug=slug or "<project>"),
+         "note": "add the section at the end (create the file if there is none); use the repository's default branch "
+                 "in place of main"},
+        {"id": "settings", "where": "repo", "status": status, "path": ".claude/settings.json",
+         "check": "the file sets autoCompactWindow and permissions.deny has every rule below",
+         "merge": {"autoCompactWindow": AUTO_COMPACT, "permissions": {"deny": DENY}},
+         "note": "keep every key and rule already there; add only what is missing; a different autoCompactWindow stays"},
+        {"id": "ci", "where": "repo", "status": status, "path": ".github/workflows/tests.yml",
+         "check": "the repository already runs its tests in CI (.github/workflows, .gitlab-ci.yml, "
+                  "bitbucket-pipelines.yml, ...): then this piece is present and nothing is written",
+         "content": CI,
+         "note": "only when the repository has no CI; replace the run line with its real test command and set up its "
+                 "language; keep the job name tests (the merge waits for that check)"},
+    ]
+
+
+def _find(ctx, url):
+    """-> (repo key, the project the person is a member of or None); ToolError when `url` is not a repository address."""
+    key = projects.repo_key(url or "")
+    if key is None:
+        raise ToolError("repo must be a repository address: the output of `git remote get-url origin`")
+    project = projects.get_by_repo_key(ctx.db, key)
+    if project is not None and projects.effective_role(ctx.db, project, ctx.account) is None:
+        project = None
+    return key, project
+
+
+def block(ctx, url, key=None, project=None):
+    """The `setup` block whoami adds for the repository at `url`."""
+    if key is None:
+        key, project = _find(ctx, url)
+    confirmed = confirmation(ctx.db, project) if project is not None else None
+    pieces = [_project_piece(ctx, key, url, project)] + _repo_pieces(project and project["slug"], confirmed is not None)
+    missing = [p["id"] for p in pieces if p["status"] != "ok"]
+    out = {"repo": key, "version": SETUP_VERSION, "project": project and project["slug"], "ready": not missing,
+           "missing": missing, "confirmed": confirmed}
+    if missing:
+        out.update(steps=STEPS, pieces=[p for p in pieces if p["status"] != "ok"])
+    else:
+        out["next"] = "set up: nothing to do; carry on with what the person asked"
+    return _compact(out)
+
+
+def require_ready(ctx, project):
+    """Refuse a work tool in a project whose repository is not confirmed set up (no check without a repository)."""
+    if not project.get("repo_key") or confirmation(ctx.db, project) is not None:
+        return
+    found = block(ctx, project["repo_url"] or project["repo_key"], project["repo_key"], project)
+    raise ToolError("this repository is not set up to work with central yet (setup version %d). Set it up first, then "
+                    "call this again: %s" % (SETUP_VERSION, json.dumps(found, ensure_ascii=False, separators=(",", ":"))))
+
+
+@tool("confirm_setup", "Record that this repository is set up to work with central, once the pieces whoami's setup "
+      "block listed are present in the checkout or in an open pull request. Developers and above.",
+      {"repo_url": {"type": "string", "description": "the output of `git remote get-url origin`"},
+       "pieces": {"type": "array", "items": {"type": "string", "enum": list(REPO_PIECES)},
+                  "description": "the repository pieces now present: %s" % ", ".join(REPO_PIECES)},
+       "pr_url": {"type": "string", "description": "the pull request that adds them, when there is one"}},
+      ["repo_url", "pieces"], level="write")
+def t_confirm_setup(ctx, args):
+    key, project = _find(ctx, args["repo_url"])
+    if project is None:
+        raise ToolError("no central project for %s that you are a member of: set up the project piece first "
+                        "(whoami with repo shows how)" % key)
+    if not tasks._can_run(ctx.db, project, ctx.account):
+        raise ToolError("only developers and above set up a repository in this project")
+    given = args["pieces"]
+    unknown = sorted({p for p in given if p not in REPO_PIECES}, key=str)
+    if unknown:
+        raise ToolError("unknown pieces: %s (the pieces are %s)" % (", ".join(map(str, unknown)), ", ".join(REPO_PIECES)))
+    absent = [p for p in REPO_PIECES if p not in given]
+    if absent:
+        raise ToolError("not set up yet: %s is still missing; add it, then confirm again" % ", ".join(absent))
+    pr_url = (args.get("pr_url") or "").strip()[:MAX_PR] or None
+    audit.record(ctx.db, ACTION, sessions.iso(ctx.moment), account_id=ctx.account["id"], project_id=project["id"],
+                 detail=_compact({"version": SETUP_VERSION, "pieces": list(REPO_PIECES), "pr_url": pr_url,
+                                  "repo": key, "via": "mcp"}))
+    ctx.db.commit()
+    _audit(ctx, "confirm_setup", project=project, version=SETUP_VERSION)
+    return block(ctx, args["repo_url"], key, project)
+

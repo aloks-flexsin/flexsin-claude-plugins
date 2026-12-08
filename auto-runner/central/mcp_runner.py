@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 
-from . import audit, ingest, plangate, projects, sessions, supervisor, tasks
+from . import audit, ingest, mcp_setup, plangate, projects, sessions, supervisor, tasks
 from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
 
 RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work-rules.md")
@@ -118,6 +118,7 @@ def t_claim_next(ctx, args):
     project, _ = _project_for(ctx, args)
     if not tasks._can_run(ctx.db, project, ctx.account):
         raise ToolError("only developers and above work on tasks in this project")
+    mcp_setup.require_ready(ctx, project)
     session = _text(args["session"], MAX_SESSION, "session")
     if not session:
         raise ToolError("give the session a short label")
@@ -236,6 +237,7 @@ def usage_facts(value):
       ["project", "number", "claim", "plan", "items"], level="write")
 def t_post_plan(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
+    mcp_setup.require_ready(ctx, project)
     number = args["number"]
     spent = usage_facts(args.get("usage"))
     row = _call(tasks.post_plan, ctx.db, project, number, args["claim"], args["plan"], args["items"], ctx.moment,
@@ -360,6 +362,8 @@ def _tests(value):
 def t_finish_task(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     number, result = args["number"], args["result"]
+    if result == "done":
+        mcp_setup.require_ready(ctx, project)           # a stopped report always goes through: work is handed back
     tests = _tests(args.get("tests"))
     pr_url = (args.get("pr_url") or "").strip()
     if result == "done":

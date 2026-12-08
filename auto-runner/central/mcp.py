@@ -58,7 +58,9 @@ INSTRUCTIONS = (
     "Call whoami first: it gives today's date and the person's UTC offset. Due dates are the person's local dates "
     "(yyyy-mm-dd) and times hh:mm. Nothing here deletes anything: reopen a to-do with set_todo_status todo to undo. "
     "To work on a repository's tasks, follow the `work` prompt (resource central://rules/work): claim_next, post_plan, "
-    "renew_claim, finish_task."
+    "renew_claim, finish_task. In a git repository, call whoami with repo = the output of `git remote get-url origin` "
+    "(or `git config --get remote.origin.url`); if its setup block is not ready, show the person the missing pieces, "
+    "apply them after one yes and call confirm_setup, then do what they asked."
 )
 
 
@@ -319,7 +321,9 @@ def _visible_project(ctx, slug):
 
 
 @tool("whoami", "Who this token acts for, what it may do, and today's date and UTC offset for that person. Call it "
-      "first: due dates are the person's local dates.")
+      "first: due dates are the person's local dates. In a git repository give repo: the answer then has a setup "
+      "block saying whether the repository is set up to work with central, and exactly how to set up what is missing.",
+      {"repo": {"type": "string", "description": "the output of `git remote get-url origin`, when in a git repository"}})
 def t_whoami(ctx, args):
     offset = ctx.offset
     now = todos.local_now(offset, ctx.moment)
@@ -333,7 +337,8 @@ def t_whoami(ctx, args):
             "today": now.date().isoformat(), "weekday": now.strftime("%A"), "time": now.strftime("%H:%M"),
             "utc_offset_minutes": offset,
             "offset_note": "taken from the person's latest to-do; 0 means UTC when they have none",
-            "tools": [name for name, t in TOOLS.items() if allows(ctx.token, t)]}
+            "tools": [name for name, t in TOOLS.items() if allows(ctx.token, t)],
+            **({"setup": mcp_setup.block(ctx, args["repo"])} if args.get("repo") else {})}
 
 
 @tool("list_todos", "List the person's own to-dos (private, outside any project). Open ones by default, most urgent "
@@ -705,12 +710,12 @@ def use_confirmation(ctx, name, args, code):
 # ---------- toolsets and tool search (MCP pivot, phase 2) ----------
 
 TOOLSETS = {
-    "core": ("whoami", "list_projects", "my_work", "search_tools", "run_tool", "set_my_name"),
+    "core": ("whoami", "confirm_setup", "list_projects", "my_work", "search_tools", "run_tool", "set_my_name"),
     "todos": ("list_todos", "get_todo", "todo_hours", "add_todo", "update_todo", "set_todo_status", "add_todo_step",
               "tick_todo_step", "add_todo_link", "split_todo"),
     "tasks": ("list_tasks", "get_task", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
               "set_task_manual", "take_task"),
-    "work": ("claim_next", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
+    "work": ("confirm_setup", "claim_next", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
              "pending_merges", "get_task", "get_blocker"),
     "blockers": ("list_blockers", "get_blocker", "answer_blocker"),
     "runners": ("list_runners", "list_runs", "control_runner", "hand_over_runner"),
@@ -1005,4 +1010,4 @@ def mcp_token_revoke(token_id):
     return _back()
 
 
-from . import mcp_admin, mcp_runner, mcp_work  # noqa: E402,F401  (register the work, runner and administration tools)
+from . import mcp_admin, mcp_runner, mcp_setup, mcp_work  # noqa: E402,F401  (register the work, runner, setup and administration tools)
