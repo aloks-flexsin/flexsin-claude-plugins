@@ -106,6 +106,8 @@ def create_app(config=None):
     app.register_blueprint(frictions.bp)
     app.register_blueprint(todos.bp)
     app.register_blueprint(mcp.bp)
+    from . import mcp_sessions
+    app.register_blueprint(mcp_sessions.bp)
     app.register_blueprint(oauth.bp)
     app.register_blueprint(timesheet.bp)
     app.register_blueprint(mytime.bp)

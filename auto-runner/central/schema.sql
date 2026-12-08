@@ -436,6 +436,23 @@ CREATE TABLE IF NOT EXISTS mcp_token (
     revoked_at VARCHAR(32)
 );
 
+-- Live sessions (central task T-58, mcp_sessions.py): one row per MCP connection that sent `initialize` (its id is the
+-- Mcp-Session-Id header); each later request updates the last call, the tool and the task it works on.
+CREATE TABLE IF NOT EXISTS mcp_session (
+    id VARCHAR(64) PRIMARY KEY,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    token_id VARCHAR(64) NOT NULL REFERENCES mcp_token (id) ON DELETE CASCADE,
+    client_name VARCHAR(100),
+    client_version VARCHAR(100),
+    started_at VARCHAR(32) NOT NULL,
+    last_at VARCHAR(32) NOT NULL,
+    last_tool VARCHAR(64),
+    calls INTEGER NOT NULL DEFAULT 0,
+    project_id VARCHAR(64) REFERENCES project (id) ON DELETE SET NULL,
+    task_number INTEGER,
+    ended_at VARCHAR(32)
+);
+
 -- A destructive MCP call waits for its second, confirmed call (MCP pivot, phase 2): one row per first call, holding only
 -- the SHA-256 of the code and of the call's arguments; used once, expires after mcp.CONFIRM_MINUTES.
 CREATE TABLE IF NOT EXISTS mcp_confirm (
