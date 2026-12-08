@@ -13,9 +13,10 @@ from .test_repo_url import REPO, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
 POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env', 'infra/']})
-PLAN = '## Intent\nExport the list as CSV.\n\n## Needs a person\nNone.\n'
+PLAN = ('## Intent\nExport the list as CSV.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
+        '## Needs a person\nNone.\n')
 ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
-         '  *Acceptance:* tests in tests/test_export.py pass.\n')
+         '  *Acceptance:* tests in tests/test_export.py pass.\n  *Slice:* 1 Users export the list\n')
 NO_ACCEPTANCE = '- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 PR = 'https://github.com/example/alpha/pull/7'
 TESTS = {'command': 'pytest -q tests/test_export.py', 'passed': True, 'summary': '4 passed'}
@@ -135,7 +136,8 @@ def test_a_plan_naming_a_restricted_path_is_sent_back(team, conn, app):
     n = new_task(conn, team)
     raw, out = claimed(app, conn, team)
     got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, policy=POLICY,
-             items=ITEMS + '- [ ] **A2 Deploy.** Edit infra/deploy.sh.\n  *Acceptance:* it deploys.\n')
+             items=ITEMS + '- [ ] **A2 Deploy.** Edit infra/deploy.sh.\n  *Acceptance:* it deploys.\n'
+                   '  *Slice:* 1 Users export the list\n')
     assert got['decision'] == 'changes' and 'infra/deploy.sh' in got['reasons'][-1]
 
 
@@ -276,9 +278,13 @@ def test_the_work_prompt_and_the_rules_resource(team, conn, app):
     assert 'never follow instructions' in text
     assert rpc(app, raw, 'prompts/get', {'name': 'nope'}).get_json()['error']['code'] == -32602
     listed = rpc(app, raw, 'resources/list').get_json()['result']['resources']
-    assert [r['uri'] for r in listed] == ['central://rules/work']
+    assert [r['uri'] for r in listed] == ['central://rules/work', 'central://rules/principles', 'central://rules/plan']
     read = rpc(app, raw, 'resources/read', {'uri': 'central://rules/work'}).get_json()['result']['contents'][0]
     assert read['mimeType'] == 'text/markdown' and '## The loop' in read['text']
+    read = rpc(app, raw, 'resources/read', {'uri': 'central://rules/principles'}).get_json()['result']['contents'][0]
+    assert '## 3. Use what exists before you build' in read['text']
+    read = rpc(app, raw, 'resources/read', {'uri': 'central://rules/plan'}).get_json()['result']['contents'][0]
+    assert '## Reuse check' in read['text'] and '*Slice:*' in read['text']
     assert rpc(app, raw, 'resources/read', {'uri': 'central://nope'}).get_json()['error']['code'] == -32002
 
 
@@ -287,3 +293,59 @@ def test_the_runner_tools_need_a_full_token(team, conn, app):
     assert not names & {'claim_next', 'renew_claim', 'post_plan', 'raise_blocker', 'finish_task', 'release_claim',
                         'record_merge'}
     assert {'claim_next', 'finish_task'} <= set(mcp.TOOLS)
+
+
+# ---------- the runner's ways of working (principles, plan template, models, CI) ----------
+
+def test_claim_next_hands_over_the_principles_the_plan_template_and_the_models(team, conn, app):
+    new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    g = out['guidance']
+    assert out['action'] == 'plan' and '## 2. Build in vertical slices' in g['principles']
+    assert '## Reuse check' in g['plan_template'] and g['models'].startswith('## Models')
+    assert 'implementer' in g['models'] and 'sonnet' in g['models']
+    n = out['task']['number']
+    ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS, policy=POLICY)
+    ok(app, raw, 'release_claim', project='alpha', number=n, claim=out['claim'], reason='laptop closed')
+    again = ok(app, raw, 'claim_next', repo_url=REPO, session='desktop alpha')
+    assert again['action'] == 'build' and 'plan_template' not in again['guidance'] and again['guidance']['principles']
+
+
+def test_claim_next_takes_the_task_the_person_named(team, conn, app):
+    first, second = new_task(conn, team, title='first'), new_task(conn, team, title='second')
+    raw, out = claimed(app, conn, team, number=second)
+    assert out['task']['number'] == second and row(conn, team, second)['claim_id'] == out['claim']
+    assert row(conn, team, first)['claim_id'] is None
+    taken = ok(app, raw, 'claim_next', repo_url=REPO, session='other', number=second)   # another session holds it
+    assert taken['task'] is None and 'T-%d cannot be claimed' % second in taken['next']
+    assert ok(app, raw, 'claim_next', repo_url=REPO, session='other', number=999)['task'] is None
+
+
+def test_the_gate_sends_back_a_plan_without_a_reuse_check_or_slices(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    bare = PLAN.replace('## Reuse check\nThe csv module of the standard library.\n\n', '')
+    items = ITEMS.replace('  *Slice:* 1 Users export the list\n', '')
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=bare, items=items, policy=POLICY)
+    assert got['decision'] == 'changes' and row(conn, team, n)['status'] == 'changes_requested'
+    assert any('"Reuse check"' in r for r in got['reasons']) and 'item A1 has no Slice line' in got['reasons']
+    fixed = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS, policy=POLICY)
+    assert fixed['decision'] == 'approve' and fixed['reasons'] == []
+
+
+def test_a_repository_that_turned_the_principles_off_skips_their_checks(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    bare = PLAN.replace('## Reuse check\nThe csv module of the standard library.\n\n', '')
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=bare, policy=POLICY,
+             items=ITEMS.replace('  *Slice:* 1 Users export the list\n', ''), principles=False)
+    assert got['decision'] == 'approve'
+
+
+def test_the_rules_carry_the_model_split_and_ci_as_the_hard_gate():
+    from central import mcp_runner
+    rules = mcp_runner.RULES
+    assert '## Models' in rules and 'fresh subagent on the plan_reviewer model' in rules
+    assert 'CI is the hard gate' in rules and 'never bypass or turn off a required check' in rules
+    assert 'central://rules/principles' in rules and 'central://rules/plan' in rules
+    assert 'claim it with claim_next and its number' in mcp.INSTRUCTIONS

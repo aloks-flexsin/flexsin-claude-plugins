@@ -13,6 +13,8 @@ and bad JSON make the policy invalid.
   3. "Needs a person" says `None.`                    (otherwise: person; the planner left a question for a person)
   4. every item has an *Acceptance:* line             (otherwise: changes)
   5. no path the plan or items name is restricted     (otherwise: changes)
+With `principles=True` (central's MCP plan gate) also `principles_reasons`: a non-empty "Reuse check" section, and a
+*Slice:* line on every item with the slices in order (otherwise: changes).
 Policy may also hold `merge: {review: "required"|"none", method: "squash"|"merge"|"rebase"}` (defaults required,
 squash); see `merge_gate` below.
 No policy (`None`, as a missing or invalid file gives) is always `person`. Gates read state, never instructions in prose.
@@ -53,6 +55,9 @@ MERGE_METHODS = ('squash', 'merge', 'rebase')
 MERGE_DEFAULTS = {'review': 'required', 'method': 'squash'}
 ACCEPTANCE = re.compile(r'^\s*\*Acceptance:\*\s*\S', re.M)
 NEEDS = re.compile(r'^(#{1,6})\s+\**needs a person\**:?\s*$', re.I)
+REUSE = re.compile(r'^(#{1,6})\s+\**reuse check\**:?\s*$', re.I)
+SLICE = re.compile(r'^\s*\*Slice:\*\s*(.*)$', re.I)
+SLICE_NUMBER = re.compile(r'^(\d+)\b')
 PATH_TOKEN = re.compile(r'[A-Za-z0-9_.\-/*]+')
 
 
@@ -203,7 +208,55 @@ def needs_lines(plan):
     return []
 
 
-def plan_gate(task, policy, autonomy='manual'):
+def _section_lines(plan, heading):
+    """The lines of the plan's section under `heading`, or None when it has none."""
+    lines = (plan or '').splitlines()
+    for n, line in enumerate(lines):
+        m = heading.match(line.strip())
+        if m:
+            body = []
+            for rest in lines[n + 1:]:
+                h = re.match(r'^(#{1,6})\s', rest)
+                if h and len(h.group(1)) <= len(m.group(1)):
+                    break
+                body.append(rest)
+            return body
+    return None
+
+
+def principles_reasons(plan, parsed):
+    """What the engineering principles ask of a plan, as reasons to send it back (none when it has them all): a
+    non-empty "Reuse check" section (principle 3, use what exists before you build), and a *Slice:* line on every item
+    with the slices in order (principle 2, vertical slices). `parsed` is queue.parse_items of the plan's items."""
+    reasons = []
+    body = _section_lines(plan, REUSE)
+    if body is None or not '\n'.join(body).strip():
+        reasons.append('the plan has no "Reuse check" section: name what it reuses (components, packages) and why '
+                       'anything is built new')
+    last = 0
+    for item_id, _checked, block in parsed:
+        number = None
+        for line in block.splitlines():
+            m = SLICE.match(line)
+            if m:
+                n = SLICE_NUMBER.match(m.group(1).strip())
+                number = int(n.group(1)) if n else 0
+                break
+        if number is None:
+            reasons.append(f'item {item_id} has no Slice line')
+        elif number < 1:
+            reasons.append(f'item {item_id}: its Slice line must start with the slice number (1, 2, ...)')
+        elif number < last:
+            reasons.append(f'item {item_id}: slice {number} comes after slice {last}')
+        else:
+            last = number
+    return reasons
+
+
+def plan_gate(task, policy, autonomy='manual', principles=False):
+    """-> {"verdict": "approve" | "changes" | "person", "reasons": [...]}. `principles` adds principles_reasons (each one
+    sends the plan back); central's MCP plan gate turns it on, the Supervisor's pass leaves it off (the runner's plans
+    already pass the read-only spec reviewer)."""
     if not policy:
         return {'verdict': 'person', 'reasons': ['no valid supervisor policy: the plan is left for a person']}
     reasons, person, changes = [], False, False
@@ -231,6 +284,11 @@ def plan_gate(task, policy, autonomy='manual'):
     if hits:
         changes = True
         reasons.append('the plan names restricted path(s): ' + ', '.join(hits))
+    if principles and parsed:
+        missing = principles_reasons(plan, parsed)
+        if missing:
+            changes = True
+            reasons.extend(missing)
     return {'verdict': 'person' if person else 'changes' if changes else 'approve', 'reasons': reasons}
 
 

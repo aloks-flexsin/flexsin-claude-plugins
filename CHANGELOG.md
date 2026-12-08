@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Changed
+- Central: a person's own Claude working on tasks over MCP now plans and builds the way the runner did. `claim_next` hands it the engineering principles, the plan template (Slices, Journeys, Reuse check) and the models per role (plan on opus, review the plan in a fresh read-only subagent, build each item on sonnet); they are also the resources `central://rules/principles` and `central://rules/plan`. `claim_next` takes a `number` to claim the task the person named. In auto mode the plan gate sends back a plan with no Reuse check or an item with no Slice line, and the work rules make CI the hard gate before a merge.
 - Central: the repository setup Claude hands out (setup version 2) puts only central's address in `.mcp.json`, so each person signs in once with their central account instead of setting `CENTRAL_MCP_TOKEN`; repositories set up with version 1 are asked to update.
 ### Added
 - Central: Claude can see a task's screenshots over MCP: `get_task` and `claim_next` list them, and the new read tool `get_attachment` returns one as an image; the work rules ask Claude to look at them before planning.
