@@ -1010,7 +1010,7 @@ repository, to call `whoami` with `repo` (the output of `git remote get-url orig
 remote.origin.url` where a deny rule blocks `git remote`).
 
 - **The `setup` block** (`whoami` with `repo`; any token, read ones too): `repo` (the key from `projects.repo_key`),
-  `version` (SETUP_VERSION, 3), `project` (the matched project the person is a member of), `ready`, `missing`, the
+  `version` (SETUP_VERSION, 4), `project` (the matched project the person is a member of), `ready`, `missing`, the
   `confirmed` record, and when something is missing the `steps` and each missing piece: `project` on the server (an
   exact `create_project` call, or whom to ask), and four repository pieces, each with its `path`, a `check` Claude runs
   on its checkout and exact contents (`merge`, `append` or `content`):
@@ -1021,11 +1021,14 @@ remote.origin.url` where a deny rule blocks `git remote`).
   `<!-- flexsin-central setup v2 -->`, replacing an older one: branch names, pull request flow, the `work` prompt), `settings`
   (`.claude/settings.json` with `autoCompactWindow` 400000 and deny rules: force pushes, pushing to main, `git reset
   --hard`, `git clean`, changing remotes, reading `.env`; `git remote get-url` stays allowed; and a `remove` list,
-  `mcp_setup.BLOCKING`, of blanket denies that stop a session from pushing its branch or opening its pull request:
-  `Bash(git push:*)` (which the runner's own setup wrote before 0.14.0), `Bash(git push)`, `Bash(git push *)`,
-  `PowerShell(git push:*)`, `Bash(git:*)`, `Bash(gh:*)`, `Bash(gh pr:*)`, `Bash(gh pr create:*)`. Claude takes them out
-  in the setup pull request; the runner still blocks push for its own agents with `--disallowedTools`. Version 3 added
-  this list, so a repository confirmed at version 2 is asked again; the `CLAUDE.md` marker stays v2) and `ci`
+  `mcp_setup.BLOCKING`, of blanket denies that stop a session from finding its central project, pushing its branch or
+  opening its pull request: `Bash(git push:*)` (which the runner's own setup wrote before 0.14.0), `Bash(git push)`,
+  `Bash(git push *)`, `PowerShell(git push:*)`, `Bash(git:*)`, `Bash(gh:*)`, `Bash(gh pr:*)`, `Bash(gh pr create:*)`,
+  and `Bash(git remote:*)` (which the runner's setup wrote before this release; it blocks `git remote get-url origin`),
+  `Bash(git remote)`, `Bash(git remote *)`, `PowerShell(git remote:*)`. Claude takes them out in the setup pull
+  request; the runner still blocks push for its own agents with `--disallowedTools`, and the narrow rules still refuse
+  changing remotes. Version 3 added this list and version 4 its `git remote` rules, so a repository confirmed at an
+  earlier version is asked again; the `CLAUDE.md` marker stays v2) and `ci`
   (`.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI).
 - **The server cannot see the checkout,** so repository pieces read `check` until someone confirms them. The steps ask
   Claude to show the person what is missing, apply it after one yes (on a branch, with a pull request; files that exist

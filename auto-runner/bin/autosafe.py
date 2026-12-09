@@ -4,7 +4,7 @@ and auto_init.py uses required_rules() to write the same rules, so the two can n
 
 An unattended agent must not be able to publish or destroy work. The runner itself starts every agent with
 `--disallowedTools` PUSH_DENIED, so no agent can `git push` whatever the project's settings say. The project's
-`.claude/settings.json` must also deny: git remote, git reset --hard, git clean, checking out (or switching to) the base
+`.claude/settings.json` must also deny: changing git remotes (add, set-url, remove), git reset --hard, git clean, checking out (or switching to) the base
 branch, and reading `.env` files. (A `git push` rule there is no longer required; one that exists is left alone.)
 `"safety": {"allow_env_read": true}` drops the `.env` read rules from both lists (env_read_allowed): the project's owner has
 chosen to let the agent see those values.
@@ -231,11 +231,17 @@ def env_read_allowed(cfg):
     return isinstance(s, dict) and s.get('allow_env_read') is True
 
 
+
+# Only changes to remotes are denied: a blanket `git remote` deny also blocks `git remote get-url origin`, which a Claude
+# session needs to find its central project. Preflight accepts either form (any rule under `git remote` counts).
+REMOTE_RULES = ['Bash(git remote add:*)', 'Bash(git remote set-url:*)', 'Bash(git remote remove:*)']
+
+
 def required_rules(base, changelog=False, env_read=False):
     """Ordered deny rules init writes and preflight demands; `base` is the branch the worktree starts from.
     `changelog` (the section is on) adds the git tag rules: the agent prepares a release, only a person tags it.
     `env_read` (safety.allow_env_read) leaves out the `.env` read rules."""
-    rules = ['Bash(git remote:*)', 'Bash(git reset --hard:*)', 'Bash(git clean:*)']
+    rules = REMOTE_RULES + ['Bash(git reset --hard:*)', 'Bash(git clean:*)']
     if base:
         rules += [f'Bash(git checkout {base}:*)', f'Bash(git switch {base}:*)']
     if not env_read:

@@ -3,6 +3,8 @@ T-58, design 2; MCP only). `whoami` with `repo` gives a `setup` block, `confirm_
 `post_plan` and `finish_task` refuse until then, with the same block. All through `POST /mcp`."""
 import json
 
+import pytest
+
 from central import audit, mcp, mcp_setup, projects, tasks
 
 from .test_mcp import acct, ok, refused, rpc, token
@@ -126,20 +128,23 @@ def test_settings_lists_the_blanket_denies_that_block_the_work_flow(team, conn, 
     settings = pieces(setup_of(app, token(conn, 'dev')))['settings']
     remove = settings['remove']['permissions']['deny']
     assert 'Bash(git push:*)' in remove and 'PowerShell(git push:*)' in remove and 'Bash(gh pr create:*)' in remove
+    assert 'Bash(git remote:*)' in remove and 'Bash(git remote add:*)' in settings['merge']['permissions']['deny']
     assert not set(remove) & set(settings['merge']['permissions']['deny'])      # never both added and removed
     assert all(r.startswith(('Bash(git push --force', 'Bash(git push -f', 'Bash(git push origin main'))
                for r in settings['merge']['permissions']['deny'] if r.startswith('Bash(git push'))
     assert 'none of the rules under remove' in settings['check'] and 'pull request' in settings['note']
 
 
-def test_version_3_asks_a_version_2_repository_again_for_the_blocking_rules(team, conn, app):
-    assert mcp_setup.SETUP_VERSION == 3
+@pytest.mark.parametrize('older', [2, 3])
+def test_version_4_asks_an_older_repository_again_for_the_blocking_rules(team, conn, app, older):
+    assert mcp_setup.SETUP_VERSION == 4
     audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, 'owner')['id'],
-                 project_id=team['alpha']['id'], detail={'version': 2, 'pieces': ALL})
+                 project_id=team['alpha']['id'], detail={'version': older, 'pieces': ALL})
     conn.commit()
     block = setup_of(app, token(conn, 'dev'))
     assert block['ready'] is False and 'settings' in block['missing']
-    assert 'Bash(git push:*)' in pieces(block)['settings']['remove']['permissions']['deny']
+    remove = pieces(block)['settings']['remove']['permissions']['deny']
+    assert 'Bash(git push:*)' in remove and 'Bash(git remote:*)' in remove
     confirmed = ok(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL)
     assert confirmed['ready'] is True
 

@@ -8,16 +8,17 @@ file contents (in the repository). The server cannot see the checkout, so a repo
 confirmed it with `confirm_setup` at the current SETUP_VERSION; until then it is `check`: Claude looks at its checkout
 with the piece's `check` and writes what is missing, on a branch with a pull request, after one yes from the person.
 
-The pieces (SETUP_VERSION 3; version 1 put an `Authorization: Bearer ${CENTRAL_MCP_TOKEN}` header in `.mcp.json`, which
+The pieces (SETUP_VERSION 4; version 1 put an `Authorization: Bearer ${CENTRAL_MCP_TOKEN}` header in `.mcp.json`, which
 turns off the OAuth sign-in and fails wherever the variable is not set; version 2 did not look for deny rules that block
-the work flow, such as the blanket `Bash(git push:*)` the runner's own setup wrote before 0.14.0):
+the work flow, such as the blanket `Bash(git push:*)` the runner's own setup wrote before 0.14.0; version 3 did not look
+for a blanket `git remote` deny, which blocks `git remote get-url origin`, the way a session finds its central project):
 
 | id | where | what |
 |---|---|---|
 | project | server | a central project with this repository address (`create_project` / `set_project_repo`) |
 | mcp_json | repo | `.mcp.json` names the `flexsin-central` server by URL only: each person signs in once through central's OAuth (`oauth.py`), so no token or variable is needed |
 | claude_md | repo | a short rules section in `CLAUDE.md` (branch names, pull request flow, the `work` prompt) |
-| settings | repo | `.claude/settings.json` sets `autoCompactWindow` and the deny rules (merged into what is there), and has none of the BLOCKING rules (a blanket deny of `git push` or `gh`), which stop a session from pushing its branch or opening its pull request |
+| settings | repo | `.claude/settings.json` sets `autoCompactWindow` and the deny rules (merged into what is there), and has none of the BLOCKING rules (a blanket deny of `git push`, `gh` or `git remote`), which stop a session from finding its central project, pushing its branch or opening its pull request |
 | ci | repo | `.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI |
 
 `confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
@@ -31,8 +32,9 @@ import json
 from . import audit, projects, sessions, tasks
 from .mcp import ToolError, _audit, _compact, endpoint_url, tool
 
-SETUP_VERSION = 3          # 3: settings has no BLOCKING rule; 2: .mcp.json signs in through OAuth (1 had a token header)
-CLAUDE_MD_VERSION = 2      # the CLAUDE.md section did not change in version 3, so its marker stays
+SETUP_VERSION = 4          # 4: no blanket git remote deny; 3: settings has no BLOCKING rule; 2: .mcp.json signs in
+                           # through OAuth (1 had a token header)
+CLAUDE_MD_VERSION = 2      # the CLAUDE.md section did not change in versions 3 and 4, so its marker stays
 ACTION = "project.setup"
 SERVER = "flexsin-central"
 MARKER = "<!-- flexsin-central setup v%d -->" % CLAUDE_MD_VERSION
@@ -41,11 +43,13 @@ DENY = ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --forc
         "Bash(git push origin main:*)", "Bash(git reset --hard:*)", "Bash(git clean:*)",
         "Bash(git remote add:*)", "Bash(git remote set-url:*)", "Bash(git remote remove:*)",
         "Read(./.env)", "Read(./.env.*)"]
-# Deny rules that block the work flow: pushing the session's branch and opening its pull request. The runner blocks
-# push for its own agents with --disallowedTools whatever the settings say (0.14.0), so none of these protects anything
-# the runner needs; DENY keeps the narrow rules (no force push, no push to main, no remote changes).
+# Deny rules that block the work flow: reading the origin URL (`git remote get-url origin`, how a session finds its
+# central project), pushing the session's branch and opening its pull request. The runner blocks push for its own
+# agents with --disallowedTools whatever the settings say (0.14.0), so none of these protects anything the runner needs;
+# DENY keeps the narrow rules (no force push, no push to main, no remote changes).
 BLOCKING = ["Bash(git push:*)", "Bash(git push)", "Bash(git push *)", "PowerShell(git push:*)", "Bash(git:*)",
-            "Bash(gh:*)", "Bash(gh pr:*)", "Bash(gh pr create:*)"]
+            "Bash(gh:*)", "Bash(gh pr:*)", "Bash(gh pr create:*)", "Bash(git remote:*)", "Bash(git remote)",
+            "Bash(git remote *)", "PowerShell(git remote:*)"]
 REPO_PIECES = ("mcp_json", "claude_md", "settings", "ci")
 PIECES = ("project",) + REPO_PIECES
 MAX_PR = 500
@@ -140,8 +144,8 @@ def _repo_pieces(slug, ok):
          "merge": {"autoCompactWindow": AUTO_COMPACT, "permissions": {"deny": DENY}},
          "remove": {"permissions": {"deny": BLOCKING}},
          "note": "keep every other key and rule already there; add only what is missing; a different autoCompactWindow "
-                 "stays. Take out each rule under remove: it blocks pushing the branch or opening the pull request (the runner blocks push for its own agents itself, and the narrow rules "
-                 "above still refuse force pushes and pushes to main). Say which you took out in the "
+                 "stays. Take out each rule under remove: it blocks reading the origin URL, pushing the branch or opening the pull request (the runner blocks push for its own agents itself, and the narrow rules "
+                 "above still refuse force pushes, pushes to main and changing remotes). Say which you took out in the "
                  "pull request"},
         {"id": "ci", "where": "repo", "status": status, "path": ".github/workflows/tests.yml",
          "check": "the repository already runs its tests in CI (.github/workflows, .gitlab-ci.yml, "
