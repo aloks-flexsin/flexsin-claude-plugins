@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Added
+- Central: the repository setup check (`whoami` with `repo`) now lists blanket deny rules that stop a Claude session from pushing its branch or opening its pull request, such as the `Bash(git push:*)` the runner's setup wrote before 0.14.0, and asks for them to be taken out in the setup pull request. Setup version 3: every repository confirmed at version 2 is asked once more before `claim_next`, `post_plan` and `finish_task` work there.
 - Central: project memory (decision record 0013). Each project can now keep its decisions and the reasons for them, its systems, client commitments, incidents and an access inventory (who holds what and where the secret is kept; secrets themselves are refused), all related to tasks and people and never deleted (edits keep history, old entries are superseded). People record and search them through their Claude with the new `knowledge` MCP tools. Run `python -m central init-db` to add the three new tables.
 
 ### Fixed
