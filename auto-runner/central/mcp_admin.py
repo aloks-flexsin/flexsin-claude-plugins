@@ -178,6 +178,8 @@ def t_remove_member(ctx, args):
     target = _member(ctx, project, args["email"])
     _wrap(projects.remove_member, ctx.db, project["id"], target["account_id"])
     _rec(ctx, project, "member.remove", target_id=target["account_id"], email=target["email"], role=target["role"])
+    from . import knowledge_handover
+    knowledge_handover.departure(ctx.db, target["account_id"], ctx.moment, project["id"], cause="removed")
     _audit(ctx, "remove_member", project=project, email=target["email"])
     return {"project": project["slug"], "email": target["email"], "removed": True}
 
@@ -358,6 +360,9 @@ def t_set_account_disabled(ctx, args):
     target = _account(ctx, args["email"])
     _wrap(accounts.set_disabled, ctx.db, target["id"], args["disabled"])
     _rec(ctx, None, "account.disable" if args["disabled"] else "account.enable", target_id=target["id"], email=target["email"])
+    if args["disabled"]:
+        from . import knowledge_handover
+        knowledge_handover.departure(ctx.db, target["id"], ctx.moment, cause="disabled")
     _audit(ctx, "set_account_disabled", email=target["email"])
     return {"email": target["email"], "disabled": args["disabled"]}
 

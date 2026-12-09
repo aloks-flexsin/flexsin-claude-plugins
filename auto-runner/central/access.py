@@ -365,6 +365,8 @@ def member_remove(slug, account_id):
         _record(db, "member.remove.refused", {"target_id": account_id, "email": target["email"], "reason": str(exc)})
         return _members_page(error=str(exc), status=400)
     _record(db, "member.remove", {"target_id": account_id, "email": target["email"], "role": target["role"]})
+    from . import knowledge_handover           # what only they held here waits for a new holder (record 0013)
+    knowledge_handover.departure(db, account_id, auth.now(), g.project["id"], cause="removed")
     if account_id == g.account["id"] and g.project_role != projects.ADMIN:
         return redirect(url_for("projects.projects_page"))
     return redirect(url_for("projects.members_page", slug=slug))

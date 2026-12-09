@@ -37,6 +37,10 @@ and an owner, manager or admin answers it there.
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `knowledge.py`, `mcp_knowledge.py` | Project memory (decision record 0013): decisions and why, systems, client commitments, incidents and the access inventory (who holds what, where it is kept, never the secret), with relations, history and supersede; the MCP tools `search_knowledge`, `get_knowledge`, `record_knowledge`, `edit_knowledge`, `link_knowledge`, `supersede_knowledge` |
+| `knowledge_derive.py` | Project memory that fills itself (record 0013, phase 2): plan decisions, blocker answers, failed deploys and stopped runs become entries inside the action's transaction; `python -m central knowledge-backfill`; decisions an agent sends with `post_plan` and `finish_task` |
+| `knowledge_brief.py` | The project brief (record 0013, phase 3): state, commitments (overdue first), recent decisions, systems, access holders, incidents, gaps and the open handover; markdown; the MCP tool `project_brief` |
+| `knowledge_handover.py` | Departures and obligations (record 0013, phase 4): what a disabled or removed person held, the handover a manager resolves, and `due` reminders for commitments and access rotations |
+| `knowledge_pages.py`, `templates/knowledge*.html` | The Knowledge pages: brief and search, one entry, the record, edit, relate and supersede forms, the handover section and `brief.md` |
 | `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
 | `mcp_sessions.py`, `templates/live_sessions.html` | Live sessions (central task T-58): the `Mcp-Session-Id` each MCP connection gets, the `mcp_session` table, the state of each session read from central's data, the Live sessions lane on My work, Admin > Live sessions and the `my_sessions` tool |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
@@ -46,7 +50,7 @@ and an owner, manager or admin answers it there.
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
 | `brand.py`, `static/brand/` | The Flexsin logo: `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
-| `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
+| `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `knowledge-backfill [--project slug]`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
 | `templates/`, `static/style.css` | The pages (`base.html` holds the top bar) and their one stylesheet, served by Flask at `/static/style.css` because the CSP allows only same-origin styles; no inline styles or scripts |
 
@@ -559,6 +563,8 @@ notification with its key is marked resolved. Each new notification is also push
 | `blocker` | a new raised blocker arrives through ingest | managers and owners | "Blocker waiting: question" → `/projects/<slug>/blockers/<id>` | the blocker is answered (`deliveries.record_decision`) |
 | `run_stopped` | a `run_end` arrives with a non-zero exit and a reason someone must act on (not `usage_limit`, `usage_threshold`, `stop_file`, `claim_lost`, `queue_empty`, `max_iterations`) | the task's assignee, else the person whose token sent the events | "Run stopped on T-N title: <reason in words>. Next: <next step>" → the task page (a run without a task → `/projects/<slug>/runs`) | a new run starts on the task (`run_start` with that task) |
 | `runner_silent` | a runner sent no beat for `runners.SILENT_AFTER` (2 h), its last state is not `stopped` and nobody asked it to stop | the runner's person | "Runner silent: <runner> has sent nothing since <time>" → `/projects/<slug>/runs#runners` | the runner beats again |
+| `handover` | an account is disabled or a member removed while they own access items, systems or open commitments, or hold unfinished tasks (`knowledge_handover.departure`) | managers and owners | "<email> can no longer sign in (was removed from the project) and held N things only they knew: give each to someone or accept it." → `/projects/<slug>/knowledge#handover` | the person's last open handover item is given to someone or accepted |
+| `due` | an open commitment is due within 7 days or overdue, or an access item is past its `rotate_on` (`knowledge_handover.remind_due`, at each contact) | the entry's owner, else managers and owners | "Due <date>: title", "Overdue since <date>: title" or "Rotate access title (rotation was due <date>)" → `/projects/<slug>/knowledge/<n>` | a new key each day; nothing resolves it |
 
 **When a silence is noticed** (task #31). The service has no scheduler, so `runners.notify_silent` runs at each contact
 with the project: any runner's beat, the Supervisor's `GET /api/v1/supervisor/state` (every 15 minutes while it
@@ -1284,9 +1290,11 @@ A work log with real hours, kept with no one typing anything in, that a manager 
 
 ## Project memory (decision record 0013; `knowledge.py`, `mcp_knowledge.py`)
 
-What a project knows that would otherwise leave with a person. Phase 1 of `docs/plans/project-memory.md`: recording,
-reading and relating entries over MCP; deriving entries from central's own rows, the handover brief, the pages and
-departures come in later phases. Needs `python -m central init-db` (three new tables).
+What a project knows that would otherwise leave with a person (`docs/plans/project-memory.md`, phases 1 to 5):
+recording, reading and relating entries over MCP and on the Knowledge pages, entries central derives from its own
+rows, the project brief, the handover when someone leaves, due reminders and a repository's decision records. Needs
+`python -m central init-db` (four tables: `knowledge_node`, `knowledge_edge`, `knowledge_revision`,
+`knowledge_handover`); then `python -m central knowledge-backfill` once, to add the past.
 
 - **Entries** (`knowledge_node`), numbered per project (K-1, K-2, ...). Each has a kind, a title, a text, the kind's
   fields (`attrs`, JSON), a state, an owner (a member; for access, the holder), its creator and its source:
@@ -1321,11 +1329,56 @@ departures come in later phases. Needs `python -m central init-db` (three new ta
   `via: mcp` plus the token's `mcp.<tool>` row.
 - **Search** (`knowledge.search`): every word must appear in the title, text or fields (case ignored), filtered by
   kind, state and owner, newest change first, at most 200.
-- **MCP tools** (toolset `knowledge`; `search_knowledge`, `get_knowledge` and `record_knowledge` are also in `work`):
-  `search_knowledge`, `get_knowledge` (read); `record_knowledge` (`fields`, `owner` email, `about` refs),
+- **MCP tools** (toolset `knowledge`; `project_brief`, `search_knowledge`, `get_knowledge`, `record_knowledge` and
+  `sync_decisions` are also in `work`): `project_brief` (`format` json or markdown), `search_knowledge`,
+  `get_knowledge`, `list_handover` (read); `record_knowledge` (`fields`, `owner` email, `about` refs),
   `edit_knowledge` (`reason` required; an empty field value removes it; `owner` empty clears it), `link_knowledge`,
-  `supersede_knowledge` (write).
-- **Tests:** `tests/central/test_knowledge.py`, `tests/central/test_mcp_knowledge.py`. Unverified against Postgres.
+  `supersede_knowledge`, `sync_decisions`, `resolve_handover` (write).
+- **Derived from central's own rows** (`knowledge_derive.py`, phase 2), inside the transaction of the action, through
+  `knowledge.derive` (a savepoint: it never commits and never fails the action; before `init-db` it logs and skips):
+  a plan approved, sent back or rejected (`tasks.decide`, the plan gate included) is a decision `decided_in` T-n
+  (`source_ref` `plan:<n>:<decided_at>`); a blocker answer (`deliveries.record_decision`) a decision `about` the
+  blocker (`blocker:<id>:<version>`); a deploy `failed` or `rolled_back` (`POST /api/v1/supervisor/deploys`) an open
+  incident (`deploy:<sha>:<phase>`); a run that stops with an error a person must act on (`notifications.run_stopped`)
+  an open incident `about` T-n (`run:<run>`). Central never derives an access item; a link to something gone is
+  dropped. `python -m central knowledge-backfill [--project slug]` replays the past; running it again adds nothing.
+- **An agent's decisions:** `post_plan` and `finish_task` take `decisions` (`[{title, reason}]`, at most 20), checked
+  before the task changes; each becomes a recorded decision `decided_in` T-n (`source_ref` `agent:<n>:<title hash>`,
+  so the same title on one task is stored once), audited `via: mcp`; the result lists them (`decisions`).
+- **The brief** (`knowledge_brief.py`, phase 3), computed when asked for from recorded facts (`NOT_RECORDED`
+  otherwise): the project, its state (unfinished tasks by status, blockers waiting, the last deploy), open commitments
+  (overdue first, then by due date), decisions of the last 90 days with their reasons, systems and access with their
+  holders (the owner and members related by `holds` or `owns`), open incidents and those resolved in the last 90
+  days, the open handover and the **gaps**: an access item or system nobody or only one person holds, an owner whose
+  account is disabled or who is no longer a member, an open commitment with no owner, a recent decision with no
+  reason, people whose handover is open. `claim_next` (`guidance.read_first`, `next`) and the work rules tell a
+  session to read it first.
+- **Pages** (`knowledge_pages.py`; the Knowledge button in the project head): `GET /projects/<slug>/knowledge` (any
+  member: the brief, the handover, search with `q`, `kind`, `state`), `GET .../knowledge/brief.md` (text/markdown),
+  `GET .../knowledge/<n>` (an entry, its relations and earlier versions); developers and above: `GET|POST
+  .../knowledge/new` (`?kind=` picks the fields), `GET|POST .../knowledge/<n>/edit` (reason required),
+  `POST .../knowledge/<n>/link`, `POST .../knowledge/<n>/supersede` (asks first); managers and above:
+  `POST .../knowledge/handover/<id>` (`action` reassign with `to`, or accept with `reason`). A viewer's POST is a 404;
+  each POST maps to its MCP tool in `mcp_parity.py`.
+- **Handover** (`knowledge_handover.py`, phase 4; table `knowledge_handover`): disabling an account (the Accounts page,
+  `set_account_disabled`) or removing a member (the Members page, `remove_member`; not cancelling an invite) lists, per
+  project, each active access item and system the person owns, each open commitment they own and each unfinished task
+  assigned to them, and notifies the project's managers and owners once (kind `handover`, key
+  `handover:<project>:<account>`); it commits on its own and never undoes the disable or removal. A manager gives an
+  item to an active member (an entry's owner changes with history, reason "handover from a person who left"; a task is
+  reassigned with `tasks.release`) or accepts it with a reason; audited `knowledge.handover` (`opened`, `reassign`,
+  `accept`); the notification is resolved with the person's last open item.
+- **Due reminders** (`knowledge_handover.remind_due`): an open commitment due within 7 days or overdue, and an active
+  access item past its `rotate_on`, notify the entry's owner (else the managers) once a day (kind `due`, key
+  `due:<project>:<n>:<day>`). No scheduler: it runs where runner silences are noticed (My work, Runs, the board, the
+  Supervisor's state) and on the Knowledge page.
+- **A repository's decision records** (`sync_decisions`, phase 5; `knowledge.sync_records`): `[{path, title, status,
+  body}]` (at most 200), developers and above. Each record is one decision found again by `source_ref` `adr:<path>`,
+  with `status` among its fields; a changed one keeps its earlier version (reason "synced from <path>") and is audited
+  `knowledge.edit` `via: sync`. -> `added`, `changed`, `unchanged`, `entries`.
+- **Tests:** `tests/central/test_knowledge.py`, `test_mcp_knowledge.py`, `test_knowledge_derive.py`,
+  `test_knowledge_brief.py`, `test_knowledge_pages.py`, `test_knowledge_handover.py` (and a blocker-answer test in
+  `test_blockers.py`). Unverified against Postgres.
 
 ## API
 

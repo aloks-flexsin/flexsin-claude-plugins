@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_project.html" import header with context %}
+{% block title %}{{ e.ref }} · {{ project.name }}{% endblock %}
+{% block content %}
+{{ header(project, "knowledge", ("Knowledge", url_for("knowledge.knowledge_page", slug=project.slug))) }}
+<h1 class="page-title">{{ e.ref }} {{ e.title }}</h1>
+<p class="muted">{{ e.kind }} · {{ e.state }}{% if e.superseded_by %} by <a href="{{ url_for('knowledge.entry_page', slug=project.slug, number=e.superseded_by) }}">K-{{ e.superseded_by }}</a>{% endif %} · {{ "from central's own records" if e.source == "derived" else "recorded by " ~ (e.created_by or "someone") }} · {{ ui.when(e.created_at) }}{% if e.owner %} · owner {{ e.owner }}{% endif %}</p>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+<div class="main-aside">
+<div class="stack">
+<section class="block">
+  {% if e.body %}<pre class="wrap">{{ e.body }}</pre>{% endif %}
+  {% if e.fields %}<dl class="facts">{% for k, v in e.fields | dictsort %}<dt>{{ k | replace("_", " ") }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+  {% if not e.body and not e.fields %}{{ ui.empty("No text or fields recorded.") }}{% endif %}
+</section>
+<section class="block">
+  <div class="block-head"><h2>Relations</h2></div>
+  {% if e.links.out or e.links["in"] %}
+  <ul class="plain">
+    {% for l in e.links.out %}<li>{{ l.rel | replace("_", " ") }} {{ l.label or l.ref ~ " (gone)" }}</li>{% endfor %}
+    {% for l in e.links["in"] %}<li>{{ l.label or l.ref ~ " (gone)" }} {{ l.rel | replace("_", " ") }} this</li>{% endfor %}
+  </ul>
+  {% else %}{{ ui.empty("Not related to anything yet.") }}{% endif %}
+</section>
+{% if e.history %}
+<section class="block">
+  <div class="block-head"><h2>Earlier versions</h2></div>
+  <div class="list">
+  {% for h in e.history %}
+    <div class="list-row"><div class="grow"><span class="row-title">{{ h.title }}</span>
+      <div class="row-sub muted"><span>{{ h.state }}</span><span>· changed by {{ h.changed_by or "central" }}</span><span>· {{ h.reason }}</span><span>· {{ ui.when(h.changed_at) }}</span></div></div></div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
+</div>
+<aside class="stack">
+  {% if can_change and e.state != "superseded" %}<a class="btn" href="{{ url_for('knowledge.entry_edit_page', slug=project.slug, number=e.number) }}">Edit</a>{% endif %}
+  {% if can_record %}
+  <form method="post" action="{{ url_for('knowledge.entry_link', slug=project.slug, number=e.number) }}" class="stack-form card side-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="l-rel">Relate this to</label>
+    <select id="l-rel" name="rel">{% for r in rels %}<option value="{{ r }}">{{ r | replace("_", " ") }}</option>{% endfor %}</select>
+    <label for="l-to" class="sr-only">What</label>
+    <input id="l-to" type="text" name="to" maxlength="200" placeholder="T-12, K-3, blocker:B-1 or an email" required>
+    <button type="submit" class="btn">Relate</button>
+  </form>
+  {% endif %}
+  {% if can_change and e.state != "superseded" %}
+  <form method="post" action="{{ url_for('knowledge.entry_supersede', slug=project.slug, number=e.number) }}" class="stack-form card side-card" data-confirm="Mark {{ e.ref }} as replaced?" data-confirm-detail="It stays readable, marked superseded." data-confirm-action="Supersede">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="s-by">Replaced by</label>
+    <input id="s-by" type="text" name="by" maxlength="20" placeholder="K-7" required>
+    <label for="s-why">Why</label>
+    <input id="s-why" type="text" name="reason" maxlength="500" required>
+    <button type="submit" class="btn danger">Supersede</button>
+  </form>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

@@ -24,7 +24,7 @@ import os
 import re
 import secrets
 
-from . import attachments, audit, ingest, mcp_setup, plangate, projects, sessions, supervisor, tasks
+from . import attachments, audit, ingest, knowledge, knowledge_derive, mcp_setup, plangate, projects, sessions, supervisor, tasks
 from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,6 +83,9 @@ def guidance(action):
         out["plan_template"] = PLAN_TEMPLATE
     out["follow"] = ("plan and build by these: the principles, the plan template (when planning) and the models per "
                      "role; `.claude/auto.json` in the repository may name its own principles file or models")
+    out["read_first"] = ("call project_brief for this project before you plan or build: its commitments, decisions "
+                         "and why, systems, access holders, incidents and gaps; send your key decisions with "
+                         "post_plan and finish_task (decisions)")
     return out
 
 
@@ -179,8 +182,9 @@ def t_claim_next(ctx, args):
     ctx.db.commit()
     _audit(ctx, "claim_next", project=project, number=row["number"])
     action = "build" if row["status"] == "building" else "plan"
-    nxt = ("build the approved plan's items on a new branch, test, open a pull request, then call finish_task"
-           if action == "build" else "write a plan with queue items and call post_plan")
+    nxt = "read project_brief first, then " + (
+        "build the approved plan's items on a new branch, test, open a pull request, then call finish_task"
+        if action == "build" else "write a plan with queue items and call post_plan")
     return {"project": project["slug"], "task": _task_view(row, ctx.moment, ctx.db), "claim": claim, "action": action,
             "mode": _mode(project, row), "claim_expires_after_minutes": int(tasks.CLAIM_TTL.total_seconds() // 60),
             "guidance": guidance(action),
@@ -274,6 +278,22 @@ def usage_facts(value):
     return out
 
 
+DECISIONS = {"type": "array", "maxItems": knowledge_derive.MAX_DECISIONS,
+             "description": "optional: choices you made that someone taking over should know, [{title, reason}] "
+                            "(at most 20); each becomes a decision in the project's memory, linked to the task"}
+
+
+def _decisions(value):
+    try:
+        return knowledge_derive.agent_decisions(value)
+    except knowledge.KnowledgeError as exc:
+        raise ToolError(str(exc))
+
+
+def _remember(ctx, project, role, number, decisions):
+    return knowledge_derive.record_agent_decisions(ctx.db, project, ctx.account, role, number, decisions, ctx.moment)
+
+
 @tool("post_plan", "Post your plan for the claimed task. In auto mode the server's plan gate decides at once (the "
       "Supervisor's checks: queue items, an Acceptance line each, 'Needs a person' is 'None.', no restricted paths; and "
       "the engineering principles': a 'Reuse check' section, a Slice line on every item in slice order): approve (build "
@@ -287,12 +307,13 @@ def usage_facts(value):
                      "description": "the autonomy in .claude/auto.json, when the repository has it"},
            principles={"type": "boolean", "description": "false only when .claude/auto.json turns the principles off "
                                                          "(\"principles\": {\"enabled\": false}); default true"},
-           usage=USAGE),
+           decisions=DECISIONS, usage=USAGE),
       ["project", "number", "claim", "plan", "items"], level="write")
 def t_post_plan(ctx, args):
-    project, _ = _visible_project(ctx, args["project"])
+    project, role = _visible_project(ctx, args["project"])
     mcp_setup.require_ready(ctx, project)
     number = args["number"]
+    decisions = _decisions(args.get("decisions"))
     spent = usage_facts(args.get("usage"))
     row = _call(tasks.post_plan, ctx.db, project, number, args["claim"], args["plan"], args["items"], ctx.moment,
                 spent or None)
@@ -301,6 +322,8 @@ def t_post_plan(ctx, args):
     ctx.db.commit()
     _audit(ctx, "post_plan", project=project, number=number)
     out = {"project": project["slug"], "number": number}
+    if decisions:
+        out["decisions"] = _remember(ctx, project, role, number, decisions)
     if _mode(project, row, args.get("autonomy")) != "auto":
         return dict(out, status=row["status"], decision="person",
                     next="the project is in manual mode: a person approves the plan on the task page; stop here and "
@@ -411,11 +434,12 @@ def _tests(value):
       "the next session). Done is refused without a pull request URL and passing tests.",
       dict(PROJECT_ARGS, result={"type": "string", "enum": ["done", "stopped"]},
            branch={"type": "string"}, pr_url={"type": "string", "description": "the pull request's https URL"},
-           tests=TESTS, note={"type": "string"}, usage=USAGE),
+           tests=TESTS, note={"type": "string"}, decisions=DECISIONS, usage=USAGE),
       ["project", "number", "claim", "result"], level="write")
 def t_finish_task(ctx, args):
-    project, _ = _visible_project(ctx, args["project"])
+    project, role = _visible_project(ctx, args["project"])
     number, result = args["number"], args["result"]
+    decisions = _decisions(args.get("decisions"))
     if result == "done":
         mcp_setup.require_ready(ctx, project)           # a stopped report always goes through: work is handed back
     tests = _tests(args.get("tests"))
@@ -450,7 +474,10 @@ def t_finish_task(ctx, args):
                "once it is merged (pending_merges lists what waits). Never merge with red or missing checks")
     else:
         nxt = "manual mode: a person reviews and merges the pull request"
-    return {"project": project["slug"], "number": number, "status": row["status"], "mode": mode, "next": nxt}
+    out = {"project": project["slug"], "number": number, "status": row["status"], "mode": mode, "next": nxt}
+    if decisions:
+        out["decisions"] = _remember(ctx, project, role, number, decisions)
+    return out
 
 
 CHECKS = {"type": "array", "description": "the pull request's checks at its head: [{name, conclusion}], every one success"}

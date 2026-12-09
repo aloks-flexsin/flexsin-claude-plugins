@@ -122,6 +122,8 @@ def state():
         return refused
     moment = auth.now()
     runners.notify_silent(db, project, moment)                # the Supervisor's pass is a contact (task #31)
+    from . import knowledge_handover
+    knowledge_handover.remind_due(db, project, moment)
     marks = ",".join("?" * len(ANSWERABLE))
     blocked = db.query("SELECT * FROM blocker WHERE project_id = ? AND status IN (%s) ORDER BY created_at, id" % marks,
                        (project["id"],) + tuple(ANSWERABLE))
@@ -453,6 +455,9 @@ def deploy_record():
     audit.record(db, "supervisor.deploy." + phase, sessions.iso(moment), account_id=account["id"],
                  project_id=project["id"], detail={**_as(account), "sha": sha, "reasons": _reasons(body.get("reasons")),
                                                    "output": output[-MAX_DEPLOY_OUTPUT:], "task": task})
+    from . import knowledge_derive                    # a failed or rolled-back deploy is an incident (record 0013)
+    knowledge_derive.deploy_failed(db, project, phase, sha, _reasons(body.get("reasons")), output, task,
+                                   sessions.iso(moment), moment)
     db.commit()
     return jsonify(last_deploy=last_deploy(db, project["id"]))
 

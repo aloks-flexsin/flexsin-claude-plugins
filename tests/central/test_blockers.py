@@ -192,3 +192,15 @@ def test_secrets_in_the_content_are_redacted_before_they_are_shown(w):
 
 def test_the_project_page_links_to_its_blockers(w):
     assert '/projects/alpha/blockers' in w['clients']['viewer'].get('/projects/alpha/tasks').get_data(as_text=True)
+
+
+def test_an_answer_is_remembered_once_as_a_decision_about_the_blocker(w):
+    """Project memory (decision record 0013): the answer becomes one derived decision linked to the blocker."""
+    from central import knowledge, knowledge_derive
+    assert answer(w, 'owner', option='Orange', text='Brand colour.').status_code == 302
+    [e] = w['conn'].query("SELECT * FROM knowledge_node")
+    assert e['kind'] == 'decision' and e['title'] == 'Blocker answered: Which colour should the <b>button</b> be?'
+    assert 'Answer: Orange Brand colour.' in e['body'] and 'owner@example.com (owner)' in e['body']
+    assert [(x['rel'], x['ref']) for x in knowledge.edges(w['conn'], w['alpha'], 'node:%d' % e['number'])['out']] == \
+        [('about', 'blocker:B-colour')]
+    assert knowledge_derive.backfill(w['conn'], START)['blockers'] == 0

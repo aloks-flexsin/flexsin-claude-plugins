@@ -209,6 +209,8 @@ def runs_page(slug):
     from . import auth, runners
     now = auth.now()
     runners.notify_silent(get_db(), g.project, now)          # opening Runs is a contact (task #31)
+    from . import knowledge_handover
+    knowledge_handover.remind_due(get_db(), g.project, now)
     runs = summarise(project_events(get_db(), g.project["id"]), now)
     outcome = request.args.get("outcome")
     if outcome not in [k for k, _ in OUTCOMES]:

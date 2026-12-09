@@ -758,6 +758,8 @@ def decide(db, project, row, account, decision, comment, moment, as_stage=False)
         frictions.record(db, project, "plan_changes", "", at)      # a plan sent back is a friction (record 0011)
     if status == "rejected":
         frictions.task_ended(db, project, row, "rejected", account["id"], at)    # mutes a drafted friction (R9)
+    from . import knowledge_derive                    # lazy: knowledge imports what imports this module
+    knowledge_derive.plan_decision(db, project, row, account, status, comment, at, moment, by_gate=as_stage)
     db.commit()
     if status == "changes_requested":
         frictions.draft_safely(db, moment)
@@ -1290,6 +1292,8 @@ def _list_page(error=None, status=200, quick_text=""):
         from . import shell as _shell          # the board's lower panels: activity or history, runners or runs
         from . import runners as _presence
         _presence.notify_silent(db, g.project, moment)          # opening the board is a contact (task #31)
+        from . import knowledge_handover
+        knowledge_handover.remind_due(db, g.project, moment)
         lower = _shell.board_lower(db, g.project, g.account, moment)
         lower["done"] = done
         lower["feed"] = "history" if request.args.get("feed") == "history" else "activity"

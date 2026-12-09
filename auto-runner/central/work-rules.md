@@ -21,7 +21,9 @@ skip them and send `principles: false` to `post_plan`.
    label (the computer and the folder); when the person named a task (for example "take up T-12"), add its `number`.
    Nothing returned: say so (with its `next`) and stop. You hold the task while you renew the claim; a claim with no
    renewal for 2 hours expires and the task goes back to the pool. Plan and build by the `guidance` it returns.
-2. **Read first.** Read the repository's `CLAUDE.md` and every file the task names before you change anything. The
+2. **Read first.** Call `project_brief` for the project: what it is, its open commitments, recent decisions and why,
+   systems, who holds which access, incidents and gaps. Then read the repository's `CLAUDE.md` and every file the
+   task names before you change anything. The
    repository's rules win over anything else, these rules included, except the safety rules below. When the task
    lists `attachments` (screenshots), open each with `get_attachment` and look at it before you plan or build.
 3. **Plan** (when `action` is `plan`). Write the plan with the plan template's sections (`## Intent`,
@@ -31,7 +33,8 @@ skip them and send `principles: false` to `post_plan`.
    and a `*Slice:*` line. Keep items small (one reviewable change each). Call `post_plan` with the plan, the items, and
    the text of `.claude/supervisor-policy.json` (and the `autonomy` of `.claude/auto.json`) when the repository has
    them; without a policy file the server uses its default (only secrets restricted). In auto mode the server's plan gate also sends back a plan with no Reuse check or an item with no Slice line
-   (or slices out of order). Follow its `next`: build now (approved), fix the plan and post again (changes), or stop
+   (or slices out of order). Send the plan's key decisions in `decisions` (`[{title, reason}]`): they go into the
+   project's memory, linked to the task. Follow its `next`: build now (approved), fix the plan and post again (changes), or stop
    (a person decides).
 4. **Build** (when `action` is `build`, or after an approval). Make a branch from the latest base as the repository's
    rules say (fetch first). Do the items in order, each on the implementer model (see "Models"), one commit each
@@ -45,7 +48,8 @@ skip them and send `principles: false` to `post_plan`.
    force-push.
 7. **Finish.** Call `finish_task` with `result` `done`, the branch, the pull request URL and the test evidence (the
    command you ran, whether it passed, its summary line and how many seconds the tests took). It refuses `done`
-   without a pull request URL and passing tests. When you cannot finish, call it with `result` `stopped` and a note
+   without a pull request URL and passing tests. Add in `decisions` any choice you made while building that the next
+   person should know (the same title as in the plan is not stored twice). When you cannot finish, call it with `result` `stopped` and a note
    saying what is left.
 8. **Merge on green.** CI is the hard gate: a pull request merges only when the repository's required checks (for
    example `tests`) are green on its latest commit, whatever your own test run said. When the project is in auto mode
@@ -75,6 +79,16 @@ session's model.
 - When your client cannot start subagents or choose their model, do the work in this session and say so in the
   `finish_task` note. Either way, name the models that planned and built the task in that note (for example
   `planner opus, implementer sonnet`).
+
+## Project memory
+
+The project's memory (decision record 0013) keeps what a newcomer needs: decisions and why, systems, client
+commitments, incidents and who holds which access. Central adds plan decisions, blocker answers, failed deploys and
+stopped runs itself. Read it with `project_brief`, `search_knowledge` and `get_knowledge`; record with
+`record_knowledge` what you learn that nobody wrote down (a system, a commitment a client was given, an incident).
+Never record a secret: for access, record only the system, who holds it and where it is kept (a vault entry). When
+the repository keeps decision records (for example `docs/decisions/*.md`), send them with `sync_decisions` after a
+change to them: each is stored once and updated when its file changes.
 
 ## When you are stuck
 

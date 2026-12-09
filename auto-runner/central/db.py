@@ -15,7 +15,7 @@ TABLES = (
     "task_attachment", "friction_count", "friction_day", "friction_signature", "task_share", "todo", "todo_check",
     "todo_file", "todo_link", "mcp_token", "mcp_confirm", "mcp_session", "oauth_client", "oauth_code", "oauth_refresh",
     "person_time", "department", "designation", "department_manager", "rate_hit", "time_entry",
-    "knowledge_node", "knowledge_edge", "knowledge_revision",
+    "knowledge_node", "knowledge_edge", "knowledge_revision", "knowledge_handover",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing

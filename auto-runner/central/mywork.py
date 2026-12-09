@@ -74,8 +74,10 @@ def collect(db, account, moment, only=None):
 @auth.login_required
 def my_page():
     only = (request.args.get("project") or "").strip() or None
+    from . import knowledge_handover
     for p in projects.visible_to(get_db(), g.account):     # opening My work is a contact with each project (task #31)
         runners.notify_silent(get_db(), p, auth.now())
+        knowledge_handover.remind_due(get_db(), p, auth.now())   # and for what falls due (decision record 0013)
     data = collect(get_db(), g.account, auth.now(), only)
     if only and not any(p["slug"] == only for p in data["projects"]):
         only = None                                     # an unknown or hidden project shows like "All"

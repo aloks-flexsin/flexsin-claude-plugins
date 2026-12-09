@@ -28,6 +28,10 @@ Keys used by the service:
   run_stopped   task:<project id>:<number>:stopped (or run:<project id>:<run>:stopped for a run without a task)
                 resolved when a new run starts on the task (task #31)
   runner_silent runner:<project id>:<runner id>:silent  resolved when the runner beats again (task #31)
+  handover handover:<project id>:<account id>    a person left with things only they held (decision record 0013);
+                resolved when the last of them has a new holder or was accepted as it is (knowledge_handover.py)
+  due      due:<project id>:<entry number>:<yyyy-mm-dd>  a commitment due within 7 days or overdue, or an access
+                item past its rotate_on date; at most one a day per entry (knowledge_handover.remind_due)
 
 Failures (central task #31): `run_stopped` goes to the task's assignee (else the person whose token sent the events)
 when a run ends with a non-zero exit for a reason that needs someone (not a usage limit, a person's own stop or an admin
@@ -45,7 +49,7 @@ from .db import get_db
 
 bp = Blueprint("notifications", __name__)
 
-KINDS = ("plan", "changes", "assigned", "blocker", "run_stopped", "runner_silent")
+KINDS = ("plan", "changes", "assigned", "blocker", "run_stopped", "runner_silent", "handover", "due")
 QUIET_REASONS = ("queue_empty", "max_iterations", "usage_limit", "usage_threshold", "stop_file", "claim_lost")
 MAX_TEXT, MAX_LINK = 500, 500
 
@@ -99,6 +103,8 @@ def run_stopped(db, project, event, account, at):
     step = ui.next_step(reason)
     text = "Run stopped on %s: %s.%s" % (what, ui.reason_text(reason) or "exit %s" % exit_code, (" Next: " + step) if step else "")
     link = task_link(project, task) if task else "/projects/%s/runs" % project["slug"]
+    from . import knowledge_derive                    # lazy: knowledge imports this module through ingest
+    knowledge_derive.run_incident(db, project, event, _at(at), at)
     return notify(db, who, project, "run_stopped", text, link, run_key(project, event), at)
 
 

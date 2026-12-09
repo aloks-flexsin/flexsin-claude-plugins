@@ -94,7 +94,11 @@ Central already records a lot of the "why", but nothing connects it. It is sprea
 - adds one line under `## [Unreleased]` in `CHANGELOG.md`,
 - writes its plan to `docs/plans/project-memory.md`.
 
-Progress: P1 is built (this branch). P2 to P4 are not.
+Progress: P1 is built (merged). P2 to P5 are built together in one pull request (central tasks T-67 to T-70):
+derivation and backfill, an agent's decisions, the brief and the Knowledge pages, departures and handover, due
+reminders, and `sync_decisions` for a repository's decision records (P5, which the first version had left for later).
+Not built: the merge/deploy edge to a `system` entry (no merge row names its system yet) and failed UAT checks (central
+records none yet).
 
 ## Reuse
 - `ingest.redact_text` and `SECRET_VALUE` for the secret guard.

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_project.html" import header with context %}
+{% block title %}{{ "Edit K-%d" % number if number else "Record knowledge" }} · {{ project.name }}{% endblock %}
+{% block content %}
+{{ header(project, "knowledge", ("Knowledge", url_for("knowledge.knowledge_page", slug=project.slug)), "Edit K-%d" % number if number else "Record knowledge") }}
+{% if not number %}
+<nav class="subnav" aria-label="Kind">
+  {% for k in kinds %}<a href="{{ url_for('knowledge.entry_new', slug=project.slug, kind=k) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ k }}</a>{% endfor %}
+</nav>
+{% endif %}
+{% if kind == "access" %}<p class="lead">Record who holds it and where the secret is kept (a vault and entry). Never the secret itself: it is refused.</p>{% endif %}
+<div class="form-card">
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('knowledge.entry_edit', slug=project.slug, number=number) if number else url_for('knowledge.entry_add', slug=project.slug) }}" class="stack-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <label for="k-title">Title</label>
+    <input id="k-title" type="text" name="title" value="{{ form.title }}" maxlength="200" required autofocus>
+    <label for="k-body">Text <span class="optional">optional</span></label>
+    <textarea id="k-body" name="body" rows="6" maxlength="20000">{{ form.body }}</textarea>
+    {% for a in kinds[kind].attrs %}
+    <label for="k-{{ a }}">{{ a | replace("_", " ") | capitalize }} <span class="optional">optional</span></label>
+    <input id="k-{{ a }}" type="{{ 'date' if a in ('due_on', 'rotate_on') else 'text' }}" name="f_{{ a }}" value="{{ form.fields.get(a, '') }}" maxlength="2000">
+    {% endfor %}
+    <label for="k-owner">{{ "Holder" if kind == "access" else "Owner" }} <span class="optional">optional</span></label>
+    <select id="k-owner" name="owner"><option value="">Nobody</option>{% for m in members %}<option value="{{ m.email }}"{% if form.owner == m.email %} selected{% endif %}>{{ m.email }}</option>{% endfor %}</select>
+    {% if kinds[kind].states | length > 1 %}
+    <label for="k-state">State</label>
+    <select id="k-state" name="state">{% for s in kinds[kind].states %}<option value="{{ s }}"{% if form.state == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    {% endif %}
+    {% if number %}
+    <label for="k-reason">Why it changes</label>
+    <input id="k-reason" type="text" name="reason" value="{{ form.reason }}" maxlength="500" required>
+    {% endif %}
+    <div class="form-actions">
+      <button type="submit" class="btn primary">{{ "Save" if number else "Record" }}</button>
+      <a class="btn" href="{{ url_for('knowledge.entry_page', slug=project.slug, number=number) if number else url_for('knowledge.knowledge_page', slug=project.slug) }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

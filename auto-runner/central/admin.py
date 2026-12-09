@@ -103,6 +103,9 @@ def account_disabled(account_id):
     audit.record(db, action, _at(), account_id=g.account["id"],
                  detail={"target_id": target["id"], "email": target["email"]})
     db.commit()
+    if disable:                     # what only they held waits for a new holder (decision record 0013)
+        from . import knowledge_handover
+        knowledge_handover.departure(db, target["id"], auth.now(), cause="disabled")
     return redirect(url_for("admin.accounts_page"))
 
 
