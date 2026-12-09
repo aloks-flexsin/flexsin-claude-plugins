@@ -114,12 +114,34 @@ def test_confirm_needs_every_piece_and_a_developer(team, conn, app):
 
 
 def test_version_2_signs_in_with_oauth_so_a_version_1_confirmation_asks_again(team, conn, app):
-    assert mcp_setup.SETUP_VERSION == 2 and mcp_setup.MARKER == '<!-- flexsin-central setup v2 -->'
+    assert mcp_setup.MARKER == '<!-- flexsin-central setup v2 -->'      # the CLAUDE.md section is still version 2's
     audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, 'owner')['id'],
                  project_id=team['alpha']['id'], detail={'version': 1, 'pieces': ALL})
     conn.commit()
     block = setup_of(app, token(conn, 'dev'))
     assert block['ready'] is False and 'replace an older' in pieces(block)['claude_md']['note']
+
+
+def test_settings_lists_the_blanket_denies_that_block_the_work_flow(team, conn, app):
+    settings = pieces(setup_of(app, token(conn, 'dev')))['settings']
+    remove = settings['remove']['permissions']['deny']
+    assert 'Bash(git push:*)' in remove and 'PowerShell(git push:*)' in remove and 'Bash(gh pr create:*)' in remove
+    assert not set(remove) & set(settings['merge']['permissions']['deny'])      # never both added and removed
+    assert all(r.startswith(('Bash(git push --force', 'Bash(git push -f', 'Bash(git push origin main'))
+               for r in settings['merge']['permissions']['deny'] if r.startswith('Bash(git push'))
+    assert 'none of the rules under remove' in settings['check'] and 'pull request' in settings['note']
+
+
+def test_version_3_asks_a_version_2_repository_again_for_the_blocking_rules(team, conn, app):
+    assert mcp_setup.SETUP_VERSION == 3
+    audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, 'owner')['id'],
+                 project_id=team['alpha']['id'], detail={'version': 2, 'pieces': ALL})
+    conn.commit()
+    block = setup_of(app, token(conn, 'dev'))
+    assert block['ready'] is False and 'settings' in block['missing']
+    assert 'Bash(git push:*)' in pieces(block)['settings']['remove']['permissions']['deny']
+    confirmed = ok(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert confirmed['ready'] is True
 
 
 def test_an_older_version_does_not_count(team, conn, app, monkeypatch):

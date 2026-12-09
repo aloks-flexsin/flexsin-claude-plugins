@@ -1,0 +1,424 @@
+"""Project memory (decision record 0013): what a project knows that would otherwise leave with a person.
+
+A **node** is one thing worth remembering, numbered per project (K-1, K-2, ...):
+
+- `decision`: what was chosen and why (context, choice, reason, alternatives);
+- `system`: something the project runs on or talks to (type, url, environment), with its owner;
+- `commitment`: what was promised to a client (client, due_on), open until met, broken or dropped;
+- `incident`: something that went wrong (happened_at, impact, cause, fix), open until resolved;
+- `access`: who holds access to what and **where the secret is kept** (system, location, scope, rotate_on). Never the
+  secret: text that looks like one is refused for this kind (and redacted for every other kind);
+- `note`: anything else.
+
+The node's `owner` is the person responsible (for `access`, the holder). **Edges** relate two refs of one project:
+`node:<n>`, `task:<n>`, `account:<id>` or `blocker:<blocker_id>`, so tasks, people and blockers stay in their own
+tables. Nothing is deleted: an edit keeps the earlier text in `knowledge_revision`, and a node that no longer holds is
+superseded by another.
+
+Who may do what (the project role, `projects.allows`): any member reads; developers and above record and link; the
+node's creator or owner, and managers and above, edit and supersede it (a derived node: managers and above). Every
+change is audited (`knowledge.record`, `knowledge.edit`, `knowledge.supersede`, `knowledge.link`).
+"""
+import datetime
+import json
+import re
+import secrets
+
+from . import accounts, audit, ingest, projects
+from .db import schema_missing
+
+KINDS = {
+    "decision": {"attrs": ("context", "choice", "reason", "alternatives"), "states": ("active",)},
+    "system": {"attrs": ("type", "url", "environment"), "states": ("active", "retired")},
+    "commitment": {"attrs": ("client", "due_on"), "states": ("open", "met", "broken", "dropped")},
+    "incident": {"attrs": ("happened_at", "impact", "cause", "fix"), "states": ("open", "resolved")},
+    "access": {"attrs": ("system", "location", "scope", "rotate_on"), "states": ("active", "revoked")},
+    "note": {"attrs": (), "states": ("active",)},
+}
+SUPERSEDED = "superseded"
+RELS = ("about", "decided_in", "owns", "holds", "depends_on", "caused", "fixed_by", "supersedes", "relates_to")
+SOURCES = ("recorded", "derived")
+DATE_ATTRS = ("due_on", "rotate_on")
+RECORD_ROLE, CHANGE_ROLE = "developer", "manager"
+MAX_TITLE, MAX_BODY, MAX_ATTR, MAX_REASON = 200, 20000, 1000, 500
+SEARCH_LIMIT = 50
+SECRET_HELP = ("that looks like a secret: central never keeps secrets. Record only where it is kept (for example "
+               "'1Password, vault Ops, entry Prod DB') and who holds it")
+
+REF = re.compile(r"^(node|task|account|blocker):(.+)$")
+SHORT_REF = re.compile(r"^([KkTt])-?(\d+)$")
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class KnowledgeError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _at(moment):
+    return moment.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------- checks ----------
+
+def _text(value, limit, what, required=False):
+    value = (value or "").strip()
+    if required and not value:
+        raise KnowledgeError("%s is required" % what)
+    if len(value) > limit:
+        raise KnowledgeError("%s is longer than %d characters" % (what, limit))
+    return value
+
+
+def _guard(kind, text, what):
+    """Refuse a secret in an access item; redact one anywhere else."""
+    if not text or not ingest.SECRET_VALUE.search(text):
+        return text
+    if kind == "access":
+        raise KnowledgeError("%s: %s" % (what, SECRET_HELP))
+    return ingest.redact_text(text)
+
+
+def _attrs(kind, given, current=None):
+    """Merge `given` into `current` -> the kind's attrs (an empty value removes one)."""
+    allowed = KINDS[kind]["attrs"]
+    out = dict(current or {})
+    for key, value in (given or {}).items():
+        if key not in allowed:
+            raise KnowledgeError("a %s has no field %r (its fields: %s)" % (kind, key, ", ".join(allowed) or "none"))
+        if value is None or (isinstance(value, str) and not value.strip()):
+            out.pop(key, None)
+            continue
+        if not isinstance(value, str):
+            raise KnowledgeError("%s must be text" % key)
+        value = _guard(kind, _text(value, MAX_ATTR, key), key)
+        if key in DATE_ATTRS and not _is_date(value):
+            raise KnowledgeError("%s must be a date, yyyy-mm-dd" % key)
+        out[key] = value
+    return out
+
+
+def _is_date(value):
+    if not DATE.match(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _state(kind, state):
+    states = KINDS[kind]["states"]
+    if state is None:
+        return states[0]
+    if state not in states:
+        raise KnowledgeError("a %s is one of: %s" % (kind, ", ".join(states)))
+    return state
+
+
+def _kind(kind):
+    if kind not in KINDS:
+        raise KnowledgeError("kind is one of: %s" % ", ".join(KINDS))
+    return kind
+
+
+def _owner(db, project, owner):
+    """An account dict (or None) -> its id, when it may see the project."""
+    if owner is None:
+        return None
+    if projects.effective_role(db, project, owner) is None:
+        raise KnowledgeError("%s is not a member of %s" % (owner["email"], project["slug"]))
+    return owner["id"]
+
+
+def can_record(role):
+    return projects.allows(role, RECORD_ROLE)
+
+
+def can_change(role, account, node):
+    if projects.allows(role, CHANGE_ROLE):
+        return True
+    if node["source"] != "recorded" or not projects.allows(role, RECORD_ROLE):
+        return False
+    return account["id"] in (node["created_by"], node["owner_id"])
+
+
+def _need(allowed, what):
+    if not allowed:
+        raise KnowledgeError("you cannot %s in this project" % what, 403)
+
+
+# ---------- reading ----------
+
+_SELECT = ("SELECT n.*, o.email AS owner_email, c.email AS created_by_email FROM knowledge_node n"
+           " LEFT JOIN account o ON o.id = n.owner_id LEFT JOIN account c ON c.id = n.created_by")
+
+
+def node(db, project, number):
+    return db.query_one(_SELECT + " WHERE n.project_id = ? AND n.number = ?", (project["id"], number))
+
+
+def _need_node(db, project, number):
+    row = node(db, project, number)
+    if row is None:
+        raise KnowledgeError("no K-%s in %s" % (number, project["slug"]), 404)
+    return row
+
+
+def view(row):
+    """A node as pages and tools show it."""
+    return {"number": row["number"], "ref": "K-%d" % row["number"], "kind": row["kind"], "title": row["title"],
+            "body": row["body"] or "", "fields": json.loads(row["attrs"] or "{}"), "state": row["state"],
+            "source": row["source"], "owner": row["owner_email"], "created_by": row["created_by_email"],
+            "superseded_by": row["superseded_by"], "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
+
+def search(db, project, query=None, kind=None, state=None, include_superseded=False, owner=None, limit=SEARCH_LIMIT):
+    """Nodes whose title, text or fields hold every word of `query`, newest change first."""
+    sql, params = _SELECT + " WHERE n.project_id = ?", [project["id"]]
+    if kind is not None:
+        sql += " AND n.kind = ?"
+        params.append(_kind(kind))
+    if state is not None:
+        sql += " AND n.state = ?"
+        params.append(state)
+    elif not include_superseded:
+        sql += " AND n.state <> ?"
+        params.append(SUPERSEDED)
+    if owner is not None:
+        sql += " AND n.owner_id = ?"
+        params.append(owner["id"])
+    for word in (query or "").lower().split()[:8]:
+        like = "%" + word.replace("\\", "").replace("%", "").replace("_", "") + "%"
+        sql += (" AND (LOWER(n.title) LIKE ? OR LOWER(COALESCE(n.body, '')) LIKE ?"
+                " OR LOWER(COALESCE(n.attrs, '')) LIKE ?)")
+        params += [like, like, like]
+    sql += " ORDER BY n.updated_at DESC, n.number DESC LIMIT %d" % max(1, min(int(limit), 200))
+    return db.query(sql, tuple(params))
+
+
+def ref_label(db, project, ref):
+    """A stored ref -> words a person reads (None when what it names is gone)."""
+    kind, key = REF.match(ref).groups()
+    if kind == "node":
+        row = node(db, project, int(key))
+        return "K-%d %s" % (row["number"], row["title"]) if row else None
+    if kind == "task":
+        row = db.query_one("SELECT number, title FROM project_task WHERE project_id = ? AND number = ?",
+                           (project["id"], int(key)))
+        return "T-%d %s" % (row["number"], row["title"]) if row else None
+    if kind == "account":
+        row = accounts.get(db, key)
+        return row["email"] if row else None
+    row = db.query_one("SELECT question FROM blocker WHERE project_id = ? AND blocker_id = ?", (project["id"], key))
+    return ("blocker %s: %s" % (key, (row["question"] or "")[:80])) if row else None
+
+
+def edges(db, project, ref):
+    """{"out": [...], "in": [...]}: the relations from and to one ref, each with the other end's label."""
+    out = db.query("SELECT * FROM knowledge_edge WHERE project_id = ? AND from_ref = ? ORDER BY created_at, rel, to_ref",
+                   (project["id"], ref))
+    inn = db.query("SELECT * FROM knowledge_edge WHERE project_id = ? AND to_ref = ? ORDER BY created_at, rel, from_ref",
+                   (project["id"], ref))
+    return {"out": [{"rel": e["rel"], "ref": e["to_ref"], "label": ref_label(db, project, e["to_ref"])} for e in out],
+            "in": [{"rel": e["rel"], "ref": e["from_ref"], "label": ref_label(db, project, e["from_ref"])} for e in inn]}
+
+
+def revisions(db, node_id):
+    return db.query("SELECT r.*, a.email AS changed_by_email FROM knowledge_revision r"
+                    " LEFT JOIN account a ON a.id = r.changed_by WHERE r.node_id = ? ORDER BY r.changed_at, r.id",
+                    (node_id,))
+
+
+def get(db, project, number):
+    """One node with its relations and its earlier versions -> dict, or KnowledgeError (404)."""
+    row = _need_node(db, project, number)
+    out = view(row)
+    out["links"] = edges(db, project, "node:%d" % row["number"])
+    out["history"] = [{"title": r["title"], "body": r["body"] or "", "fields": json.loads(r["attrs"] or "{}"),
+                       "state": r["state"], "changed_by": r["changed_by_email"], "reason": r["reason"],
+                       "changed_at": r["changed_at"]} for r in revisions(db, row["id"])]
+    return out
+
+
+# ---------- refs ----------
+
+def resolve_ref(db, project, value):
+    """'K-3', 'T-12', 'node:3', 'task:12', 'blocker:<id>', 'account:<id>' or a member's email -> the stored ref, when
+    what it names exists in this project; else KnowledgeError."""
+    value = (value or "").strip()
+    short = SHORT_REF.match(value)
+    if short:
+        value = ("node:" if short.group(1) in "Kk" else "task:") + short.group(2)
+    elif "@" in value and ":" not in value:
+        who = accounts.find_by_email(db, value)
+        if who is None or projects.effective_role(db, project, who) is None:
+            raise KnowledgeError("%s is not a member of %s" % (value, project["slug"]))
+        return "account:" + who["id"]
+    m = REF.match(value)
+    if not m or (m.group(1) in ("node", "task") and not m.group(2).isdigit()):
+        raise KnowledgeError("%r is not a ref: use K-<n>, T-<n>, blocker:<id> or a member's email" % value)
+    ref = "%s:%s" % (m.group(1), int(m.group(2)) if m.group(1) in ("node", "task") else m.group(2))
+    if m.group(1) == "account":
+        who = accounts.get(db, m.group(2))
+        if who is None or projects.effective_role(db, project, who) is None:
+            raise KnowledgeError("no member %s in %s" % (m.group(2), project["slug"]))
+    elif ref_label(db, project, ref) is None:
+        raise KnowledgeError("%s does not exist in %s" % (value, project["slug"]))
+    return ref
+
+
+def _add_edge(db, project, from_ref, rel, to_ref, by_id, at):
+    """Insert one relation unless it is there -> True when added."""
+    if rel not in RELS:
+        raise KnowledgeError("rel is one of: %s" % ", ".join(RELS))
+    if from_ref == to_ref:
+        raise KnowledgeError("a thing cannot relate to itself")
+    if db.query_one("SELECT 1 AS x FROM knowledge_edge WHERE project_id = ? AND from_ref = ? AND rel = ? AND to_ref = ?",
+                    (project["id"], from_ref, rel, to_ref)):
+        return False
+    db.execute("INSERT INTO knowledge_edge (project_id, from_ref, rel, to_ref, created_by, created_at)"
+               " VALUES (?, ?, ?, ?, ?, ?)", (project["id"], from_ref, rel, to_ref, by_id, at))
+    return True
+
+
+# ---------- changes ----------
+
+def record(db, project, by, kind, title, moment, body="", attrs=None, owner=None, state=None, links=(),
+           role=None, source="recorded", source_ref=None, via=None):
+    """Add a node and commit -> its row. `links` is a list of (rel, ref): relations from the new node, refs already
+    resolved or in any form `resolve_ref` takes. A recorded node needs `role` developer or above; a derived one
+    (`source` derived, by central) needs a `source_ref` and returns the existing node when that ref was derived before."""
+    if source not in SOURCES:
+        raise KnowledgeError("source is recorded or derived")
+    if source == "recorded":
+        _need(can_record(role), "record knowledge")
+    elif not source_ref:
+        raise KnowledgeError("a derived node needs its source_ref")
+    if source_ref:
+        done = db.query_one(_SELECT + " WHERE n.project_id = ? AND n.source_ref = ?", (project["id"], source_ref))
+        if done is not None:
+            return done
+    kind = _kind(kind)
+    title = _guard(kind, _text(title, MAX_TITLE, "the title", required=True), "the title")
+    body = _guard(kind, _text(body, MAX_BODY, "the text"), "the text")
+    fields = _attrs(kind, attrs)
+    state = _state(kind, state)
+    owner_id = _owner(db, project, owner)
+    resolved = [(rel, resolve_ref(db, project, ref)) for rel, ref in links]
+    by_id = by["id"] if by else None
+    at = _at(moment)
+    for _ in range(3):                      # the number is per project; a clash just takes the next one
+        number = (db.query_one("SELECT MAX(number) AS n FROM knowledge_node WHERE project_id = ?",
+                               (project["id"],))["n"] or 0) + 1
+        try:
+            db.execute("INSERT INTO knowledge_node (id, project_id, number, kind, title, body, attrs, state, source,"
+                       " source_ref, owner_id, created_by, created_at, updated_at)"
+                       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (secrets.token_hex(16), project["id"], number, kind, title, body or None,
+                        json.dumps(fields, sort_keys=True) if fields else None, state, source, source_ref, owner_id,
+                        by_id, at, at))
+        except Exception as exc:            # noqa: BLE001 - a numbering clash (or a derivation that raced) retries
+            db.rollback()
+            if schema_missing(exc):
+                raise
+            if source_ref:
+                done = db.query_one(_SELECT + " WHERE n.project_id = ? AND n.source_ref = ?", (project["id"], source_ref))
+                if done is not None:
+                    return done
+            continue
+        for rel, ref in resolved:
+            _add_edge(db, project, "node:%d" % number, rel, ref, by_id, at)
+        audit.record(db, "knowledge.record", at, account_id=by_id, project_id=project["id"],
+                     detail=_detail({"number": number, "kind": kind, "source": source}, via))
+        db.commit()
+        return node(db, project, number)
+    raise KnowledgeError("could not number the entry; try again", 409)
+
+
+def _detail(detail, via):
+    return dict(detail, via=via) if via else detail
+
+
+def _keep_revision(db, row, by, reason, at):
+    db.execute("INSERT INTO knowledge_revision (id, node_id, title, body, attrs, state, owner_id, changed_by, reason,"
+               " changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               (secrets.token_hex(16), row["id"], row["title"], row["body"], row["attrs"], row["state"],
+                row["owner_id"], by["id"], reason, at))
+
+
+_UNSET = object()
+
+
+def edit(db, project, by, role, number, moment, reason, title=None, body=None, attrs=None, state=None, owner=_UNSET,
+         via=None):
+    """Change a node and commit -> its row; the earlier version is kept with `reason`. `owner` None clears it."""
+    row = _need_node(db, project, number)
+    _need(can_change(role, by, row), "change K-%d" % number)
+    if row["state"] == SUPERSEDED:
+        raise KnowledgeError("K-%d was superseded by K-%s; change that one" % (number, row["superseded_by"]))
+    reason = _text(reason, MAX_REASON, "the reason (why it changes)", required=True)
+    kind = row["kind"]
+    changes = {}
+    if title is not None:
+        changes["title"] = _guard(kind, _text(title, MAX_TITLE, "the title", required=True), "the title")
+    if body is not None:
+        changes["body"] = _guard(kind, _text(body, MAX_BODY, "the text"), "the text") or None
+    if attrs is not None:
+        fields = _attrs(kind, attrs, json.loads(row["attrs"] or "{}"))
+        changes["attrs"] = json.dumps(fields, sort_keys=True) if fields else None
+    if state is not None:
+        changes["state"] = _state(kind, state)
+    if owner is not _UNSET:
+        changes["owner_id"] = _owner(db, project, owner)
+    changes = {k: v for k, v in changes.items() if v != row[k]}
+    if not changes:
+        raise KnowledgeError("nothing to change")
+    at = _at(moment)
+    _keep_revision(db, row, by, reason, at)
+    db.execute("UPDATE knowledge_node SET %s, updated_at = ? WHERE id = ?" % ", ".join("%s = ?" % k for k in changes),
+               tuple(changes.values()) + (at, row["id"]))
+    audit.record(db, "knowledge.edit", at, account_id=by["id"], project_id=project["id"],
+                 detail=_detail({"number": number, "changed": sorted(changes), "reason": reason}, via))
+    db.commit()
+    return node(db, project, number)
+
+
+def supersede(db, project, by, role, number, by_number, moment, reason, via=None):
+    """Mark K-number as replaced by K-by_number and commit -> the old node's row."""
+    old = _need_node(db, project, number)
+    new = _need_node(db, project, by_number)
+    _need(can_change(role, by, old), "supersede K-%d" % number)
+    if number == by_number:
+        raise KnowledgeError("a node cannot supersede itself")
+    if old["state"] == SUPERSEDED:
+        raise KnowledgeError("K-%d was already superseded by K-%s" % (number, old["superseded_by"]))
+    if new["state"] == SUPERSEDED:
+        raise KnowledgeError("K-%d is itself superseded; supersede with the one that replaced it" % by_number)
+    reason = _text(reason, MAX_REASON, "the reason (why it no longer holds)", required=True)
+    at = _at(moment)
+    _keep_revision(db, old, by, reason, at)
+    db.execute("UPDATE knowledge_node SET state = ?, superseded_by = ?, updated_at = ? WHERE id = ?",
+               (SUPERSEDED, by_number, at, old["id"]))
+    _add_edge(db, project, "node:%d" % by_number, "supersedes", "node:%d" % number, by["id"], at)
+    audit.record(db, "knowledge.supersede", at, account_id=by["id"], project_id=project["id"],
+                 detail=_detail({"number": number, "by": by_number, "reason": reason}, via))
+    db.commit()
+    return node(db, project, number)
+
+
+def link(db, project, by, role, from_value, rel, to_value, moment, via=None):
+    """Relate two things of the project and commit -> {"from", "rel", "to", "added"}."""
+    _need(can_record(role), "link knowledge")
+    from_ref, to_ref = resolve_ref(db, project, from_value), resolve_ref(db, project, to_value)
+    if not (from_ref.startswith("node:") or to_ref.startswith("node:")):
+        raise KnowledgeError("one end must be a knowledge entry (K-<n>)")
+    at = _at(moment)
+    added = _add_edge(db, project, from_ref, rel, to_ref, by["id"], at)
+    if added:
+        audit.record(db, "knowledge.link", at, account_id=by["id"], project_id=project["id"],
+                     detail=_detail({"from": from_ref, "rel": rel, "to": to_ref}, via))
+    db.commit()
+    return {"from": from_ref, "rel": rel, "to": to_ref, "added": added}

@@ -564,3 +564,55 @@ CREATE TABLE IF NOT EXISTS rate_hit (
     hits INTEGER NOT NULL,
     PRIMARY KEY (scope_key, window_start)
 );
+
+-- Project memory (decision record 0013; knowledge.py): what a project knows that would otherwise leave with a person.
+-- A node is a decision, system, commitment, incident, access item (where a secret is kept and who holds it, never the
+-- secret) or note, numbered per project (K-1, K-2, ...). `source` is recorded (a person or their Claude) or derived
+-- (central made it from its own rows; `source_ref` names the row, so deriving twice adds nothing). `attrs` is JSON with
+-- the kind's fields. Nothing is deleted: a node is superseded, and each edit keeps the earlier text in
+-- `knowledge_revision`.
+CREATE TABLE IF NOT EXISTS knowledge_node (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    body TEXT,
+    attrs TEXT,
+    state VARCHAR(16) NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    source_ref VARCHAR(200),
+    owner_id VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    created_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    superseded_by INTEGER,
+    created_at VARCHAR(32) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    UNIQUE (project_id, number),
+    UNIQUE (project_id, source_ref)
+);
+
+-- A relation between two things of one project. Each end is a ref to a row that exists elsewhere: node:<number>,
+-- task:<number>, account:<id> or blocker:<blocker_id>.
+CREATE TABLE IF NOT EXISTS knowledge_edge (
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    from_ref VARCHAR(140) NOT NULL,
+    rel VARCHAR(16) NOT NULL,
+    to_ref VARCHAR(140) NOT NULL,
+    created_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    created_at VARCHAR(32) NOT NULL,
+    PRIMARY KEY (project_id, from_ref, rel, to_ref)
+);
+
+-- A node as it was before an edit or a supersede, with who changed it and why.
+CREATE TABLE IF NOT EXISTS knowledge_revision (
+    id VARCHAR(64) PRIMARY KEY,
+    node_id VARCHAR(64) NOT NULL REFERENCES knowledge_node (id) ON DELETE CASCADE,
+    title VARCHAR(200) NOT NULL,
+    body TEXT,
+    attrs TEXT,
+    state VARCHAR(16) NOT NULL,
+    owner_id VARCHAR(64),
+    changed_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    reason VARCHAR(500),
+    changed_at VARCHAR(32) NOT NULL
+);
