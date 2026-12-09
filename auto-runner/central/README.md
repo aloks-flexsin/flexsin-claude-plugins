@@ -17,7 +17,7 @@ and an owner, manager or admin answers it there.
 | --- | --- |
 | `__init__.py` | `create_app(config=None)`, security headers (strict CSP, nosniff, no-referrer), `GET /healthz` |
 | `config.py` | Reads the environment variables below; the production check |
-| `db.py`, `schema.sql` | DB-API layer (sqlite3 for `sqlite:` URLs, psycopg for `postgres:` URLs) and the ANSI SQL schema |
+| `db.py`, `schema.sql` | DB-API layer (sqlite3 for `sqlite:` URLs, psycopg for `postgres:` URLs) and the ANSI SQL schema; `lock_tables` turns on row-level security on Postgres (`tests/central/test_rls.py`) |
 | `passwords.py`, `accounts.py` | scrypt hashing, password policy, account store |
 | `auth.py`, `sessions.py` | Sign-in and sign-out, lockout, server-side sessions, CSRF |
 | `admin.py` | Account administration and own password change |
@@ -1342,7 +1342,11 @@ None of these steps has been tried. Check each result before going on.
    DATABASE_URL="postgres://..." python -m central init-db
    ```
    (`pip install -r central/requirements.txt` first, for psycopg.) It is safe to run again; it creates any table an older
-   database lacks (for example `invite`). On a database made by an older
+   database lacks (for example `invite`). On Postgres it also turns on **row-level security, with no policies, on every
+   central table** (`db.lock_tables`), so the database's REST Data API (Supabase's `anon` and `authenticated` roles, the
+   `rls_disabled_in_public` warning) can read and write nothing. Central is unaffected: it connects as the tables' owner,
+   and Postgres does not apply RLS to a table's owner. A table owned by another role is left alone (RLS would lock central
+   out too) and init-db exits 4 naming it; run it as the tables' owner, or give that role BYPASSRLS. On a database made by an older
    version it also adds the columns listed in `db.COLUMNS_ADDED` (`project.repo_url`, `project.repo_key`,
    `project.share_frictions` as `INTEGER NOT NULL DEFAULT 1`, so every existing project shares frictions until an owner
    switches it off) and prints each one, creates the three friction tables, fills `repo_key` from each project's repository URL and creates the unique index `project_repo_key`.

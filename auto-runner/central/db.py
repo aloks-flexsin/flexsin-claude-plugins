@@ -278,11 +278,12 @@ def fill_repo_keys(db):
             db.execute("UPDATE project SET repo_key = ? WHERE id = ?", (computed, project_id))
 
 
-def init_db(url):
+def init_db(url, lock_report=None):
     """Apply schema.sql (idempotent: every table is CREATE TABLE IF NOT EXISTS), add each COLUMNS_ADDED column an older
     database lacks, fill `project.repo_key` and make it unique (one project per repository). Return the columns added
-    ("table.column"). Raise DuplicateRepositories, before adding any column, key or index, when two projects name the
-    same repository."""
+    ("table.column"). On Postgres, turn on row-level security on every table (`lock_tables`; a dict given as
+    `lock_report` gets its `locked` and `skipped` lists). Raise
+    DuplicateRepositories, before adding any column, key or index, when two projects name the same repository."""
     with open(SCHEMA_PATH, encoding="utf-8") as f:
         script = f.read()
     db = connect(url)
@@ -296,10 +297,39 @@ def init_db(url):
         task_assignee_optional(db)                   # not a column add: a NOT NULL is dropped (the task pool)
         fill_repo_keys(db)
         db.execute(REPO_KEY_INDEX)
+        locked, skipped = lock_tables(db)            # Postgres: no access through the REST Data API
+        if lock_report is not None:
+            lock_report.update(locked=locked, skipped=skipped)
         db.commit()
     finally:
         db.close()
     return added
+
+
+def lock_tables(db):
+    """Postgres only: turn on row-level security, with no policies, on every central table that lacks it, so the
+    database's REST Data API (Supabase's `anon` and `authenticated` roles) can read and write nothing. Central itself
+    is unaffected: it connects as the tables' owner, and Postgres does not apply RLS to a table's owner (no FORCE).
+    A table owned by another role is skipped unless the connecting role has BYPASSRLS, because RLS would then lock
+    central out too. -> (locked, skipped): table names. Idempotent; the caller commits. SQLite has no RLS: ([], [])."""
+    if db.kind != "postgres":
+        return [], []
+    me = db.query_one("SELECT current_user AS name, rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user")
+    rows = db.query("SELECT c.relname AS name, c.relrowsecurity AS rls, pg_get_userbyid(c.relowner) AS owner"
+                    " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE n.nspname = current_schema() AND c.relkind = 'r'")
+    found = {r["name"]: r for r in rows}
+    locked, skipped = [], []
+    for table in TABLES:
+        r = found.get(table)
+        if r is None or r["rls"]:
+            continue
+        if r["owner"] != me["name"] and not me["bypass"]:
+            skipped.append(table)
+            continue
+        db.execute('ALTER TABLE "%s" ENABLE ROW LEVEL SECURITY' % table)
+        locked.append(table)
+    return locked, skipped
 
 
 def get_db():
