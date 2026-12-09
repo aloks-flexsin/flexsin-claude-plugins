@@ -726,8 +726,10 @@ TOOLSETS = {
     "tasks": ("list_tasks", "get_task", "get_attachment", "add_task", "edit_task", "decide_plan", "close_task", "release_task",
               "set_task_manual", "take_task"),
     "work": ("confirm_setup", "claim_next", "get_attachment", "renew_claim", "release_claim", "post_plan", "raise_blocker", "finish_task", "record_merge",
-             "pending_merges", "get_task", "get_blocker"),
+             "pending_merges", "get_task", "get_blocker", "search_knowledge", "get_knowledge", "record_knowledge"),
     "blockers": ("list_blockers", "get_blocker", "answer_blocker"),
+    "knowledge": ("search_knowledge", "get_knowledge", "record_knowledge", "edit_knowledge", "link_knowledge",
+                  "supersede_knowledge"),
     "runners": ("list_runners", "list_runs", "control_runner", "hand_over_runner"),
     "notifications": ("list_notifications", "mark_notifications_read"),
     "reports": ("project_report", "client_summary", "project_timesheet", "my_timesheet", "set_timesheet_hours"),
@@ -1049,4 +1051,4 @@ def mcp_token_revoke(token_id):
     return _back()
 
 
-from . import mcp_admin, mcp_runner, mcp_sessions, mcp_setup, mcp_work  # noqa: E402,F401  (register the work, runner, session, setup and administration tools)
+from . import mcp_admin, mcp_knowledge, mcp_runner, mcp_sessions, mcp_setup, mcp_work  # noqa: E402,F401  (register the work, runner, session, setup, knowledge and administration tools)

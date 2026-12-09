@@ -36,6 +36,7 @@ and an owner, manager or admin answers it there.
 | `taskplan.py` | Project tasks' due dates, labels and estimates, the board's filters, quick add and workload (central task T-55) |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
+| `knowledge.py`, `mcp_knowledge.py` | Project memory (decision record 0013): decisions and why, systems, client commitments, incidents and the access inventory (who holds what, where it is kept, never the secret), with relations, history and supersede; the MCP tools `search_knowledge`, `get_knowledge`, `record_knowledge`, `edit_knowledge`, `link_knowledge`, `supersede_knowledge` |
 | `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
 | `mcp_sessions.py`, `templates/live_sessions.html` | Live sessions (central task T-58): the `Mcp-Session-Id` each MCP connection gets, the `mcp_session` table, the state of each session read from central's data, the Live sessions lane on My work, Admin > Live sessions and the `my_sessions` tool |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
@@ -1037,7 +1038,7 @@ remote.origin.url` where a deny rule blocks `git remote`).
   reason) is refused before any code is given (`mcp.PRECHECKS`). The tool's `mcp.<tool>` audit row carries the
   confirmation's id. These tools are marked `destructiveHint` and their schema has `confirm`.
 - **Toolsets.** `POST /mcp?toolsets=work,todos` lists only those toolsets (`core`, `todos`, `tasks`, `work`,
-  `blockers`, `runners`, `notifications`, `reports`, `project_admin`, `site_admin`; `core` always), to keep a
+  `blockers`, `knowledge`, `runners`, `notifications`, `reports`, `project_admin`, `site_admin`; `core` always), to keep a
   session's context small; without the parameter every tool is listed, as before. An unknown toolset answers 400.
   Site-admin tools are listed to site admins only (they stay refused for others either way). Example:
   `claude mcp add --transport http flexsin-central "<url>/mcp?toolsets=work" --header "Authorization: Bearer arm_..."`.
@@ -1275,6 +1276,51 @@ A work log with real hours, kept with no one typing anything in, that a manager 
     "Runner friction came back: <signature>" (the description names the earlier task), with the earlier task's number
     moved to `previous_task_number` first; the `friction.draft` audit row then also has `previous_task`.
   - The Frictions page shows the Fixed chip, the task link and, after a regression, "Earlier task T-N" linking the first.
+
+## Project memory (decision record 0013; `knowledge.py`, `mcp_knowledge.py`)
+
+What a project knows that would otherwise leave with a person. Phase 1 of `docs/plans/project-memory.md`: recording,
+reading and relating entries over MCP; deriving entries from central's own rows, the handover brief, the pages and
+departures come in later phases. Needs `python -m central init-db` (three new tables).
+
+- **Entries** (`knowledge_node`), numbered per project (K-1, K-2, ...). Each has a kind, a title, a text, the kind's
+  fields (`attrs`, JSON), a state, an owner (a member; for access, the holder), its creator and its source:
+
+  | Kind | Fields | States (first is the default) |
+  | --- | --- | --- |
+  | `decision` | context, choice, reason, alternatives | active |
+  | `system` | type, url, environment | active, retired |
+  | `commitment` | client, due_on | open, met, broken, dropped |
+  | `incident` | happened_at, impact, cause, fix | open, resolved |
+  | `access` | system, location, scope, rotate_on | active, revoked |
+  | `note` | (none) | active |
+
+  `due_on` and `rotate_on` are dates (`yyyy-mm-dd`). Any entry can become `superseded`.
+- **No secrets.** Text that matches `ingest.SECRET_VALUE` (tokens, keys, `password=...`, `user:pass@` in URLs) is
+  **refused** in an access item (record only where the secret is kept and who holds it) and replaced with
+  `[redacted]` in every other kind.
+- **Relations** (`knowledge_edge`): `about`, `decided_in`, `owns`, `holds`, `depends_on`, `caused`, `fixed_by`,
+  `supersedes`, `relates_to`, between refs of one project: `node:<n>` (K-<n>), `task:<n>` (T-<n>), `account:<id>` (a
+  member's email) and `blocker:<blocker_id>`. A ref must name something that exists in the project; one end of a link
+  made by a person must be an entry; the same relation is kept once.
+- **History.** An edit needs a reason and keeps the earlier title, text, fields, state and owner in
+  `knowledge_revision`. Supersede (`K-a` replaced by `K-b`, with a reason) sets the state `superseded` and
+  `superseded_by`, keeps a revision and adds `K-b supersedes K-a`. Nothing is deleted; search leaves superseded
+  entries out unless asked.
+- **Derived entries** (`source` = `derived`, by central, no person) carry a `source_ref` naming the row they come from
+  (unique per project), so deriving the same row twice returns the first entry.
+- **Who may:** any member (and admins) reads; developers and above record and link; the creator or owner of a recorded
+  entry, and managers and above, edit and supersede it; only managers and above change a derived entry. Every change
+  is audited: `knowledge.record` (`number`, `kind`, `source`), `knowledge.edit` (`number`, `changed`, `reason`),
+  `knowledge.supersede` (`number`, `by`, `reason`), `knowledge.link` (`from`, `rel`, `to`); through MCP with
+  `via: mcp` plus the token's `mcp.<tool>` row.
+- **Search** (`knowledge.search`): every word must appear in the title, text or fields (case ignored), filtered by
+  kind, state and owner, newest change first, at most 200.
+- **MCP tools** (toolset `knowledge`; `search_knowledge`, `get_knowledge` and `record_knowledge` are also in `work`):
+  `search_knowledge`, `get_knowledge` (read); `record_knowledge` (`fields`, `owner` email, `about` refs),
+  `edit_knowledge` (`reason` required; an empty field value removes it; `owner` empty clears it), `link_knowledge`,
+  `supersede_knowledge` (write).
+- **Tests:** `tests/central/test_knowledge.py`, `tests/central/test_mcp_knowledge.py`. Unverified against Postgres.
 
 ## API
 
