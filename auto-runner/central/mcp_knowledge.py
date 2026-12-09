@@ -2,11 +2,12 @@
 knows (decisions and why, systems, client commitments, incidents, and who holds which access and where it is kept), so
 it stays when people leave.
 
-Read (any member): `search_knowledge`, `get_knowledge`. Write (a token with full access; developers and above, and for
+Read (any member): `project_brief`, `search_knowledge`, `get_knowledge`. Write (a token with full access; developers and above, and for
 changes the entry's creator or owner, or managers and above): `record_knowledge`, `edit_knowledge`, `link_knowledge`,
-`supersede_knowledge`. Each change writes knowledge.py's audit row, marked `via: mcp`, and the token's `mcp.<tool>` row.
+`supersede_knowledge`, `sync_decisions` (a repository's decision records); managers and above: `resolve_handover`
+(read: `list_handover`). Each change writes knowledge.py's audit row, marked `via: mcp`, and the token's `mcp.<tool>` row.
 """
-from . import accounts, knowledge
+from . import accounts, knowledge, knowledge_brief, knowledge_handover
 from .mcp import ToolError, _audit, _compact, _visible_project, tool
 
 PROJECT = {"type": "string", "description": "the project's slug, from list_projects"}
@@ -61,6 +62,21 @@ def t_search_knowledge(ctx, args):
 def t_get_knowledge(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     return _compact(_call(knowledge.get, ctx.db, project, args["number"]))
+
+
+@tool("project_brief", "Read this first when you take over or start work on a project: what it is, its current state "
+      "(open tasks, blockers waiting, last deploy), open client commitments (overdue first), decisions of the last 90 "
+      "days and why, systems and access (who holds what, where it is kept), incidents, and gaps (things only one "
+      "person holds, owners who left, decisions without a reason, an open handover). Only recorded facts.",
+      {"project": PROJECT, "format": {"type": "string", "enum": ["json", "markdown"],
+                                      "description": "markdown for one text to read (default json)"}},
+      ["project"])
+def t_project_brief(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    b = knowledge_brief.brief(ctx.db, project, ctx.moment)
+    if args.get("format") == "markdown":
+        return {"project": project["slug"], "markdown": knowledge_brief.markdown(b)}
+    return b
 
 
 @tool("record_knowledge", "Record something a project must not forget, so it outlives the people who know it: a "
@@ -130,3 +146,55 @@ def t_supersede_knowledge(ctx, args):
                 args["reason"], via="mcp")
     _audit(ctx, "supersede_knowledge", project=project, number=row["number"], by=args["by"])
     return _shown(row)
+
+
+# ---------- handover (phase 4) and a repository's decision records ----------
+
+def _handover_view(h):
+    return {"id": h["id"], "person": h["email"], "cause": h["cause"], "item": h["item_ref"], "label": h["label"],
+            "since": h["created_at"]}
+
+
+@tool("list_handover", "What people who left a project (account disabled, or removed from it) still hold there and "
+      "nobody took over yet: access items, systems, open commitments and unfinished tasks. Managers resolve each with "
+      "resolve_handover.", {"project": PROJECT}, ["project"])
+def t_list_handover(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    return {"project": project["slug"], "items": [_handover_view(h)
+                                                 for h in knowledge_handover.open_items(ctx.db, project)]}
+
+
+@tool("resolve_handover", "Hand over one thing a person who left held (managers and above): give it to another member "
+      "(action reassign, with to) or keep it as it is (action accept, with a reason). An entry's owner changes with "
+      "its history kept; a task is reassigned.",
+      {"project": PROJECT, "id": {"type": "string", "description": "the item's id, from list_handover"},
+       "action": {"type": "string", "enum": list(knowledge_handover.ACTIONS)},
+       "to": {"type": "string", "description": "for reassign: the member's email"},
+       "reason": {"type": "string", "description": "why (required to accept)"}},
+      ["project", "id", "action"], level="write")
+def t_resolve_handover(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    to = _member(ctx, project, args.get("to")) if args.get("to") else None
+    try:
+        row = knowledge_handover.resolve(ctx.db, project, ctx.account, role, args["id"], args["action"], ctx.moment,
+                                         to=to, reason=args.get("reason"), via="mcp")
+    except knowledge_handover.HandoverError as exc:
+        raise ToolError(str(exc))
+    _audit(ctx, "resolve_handover", project=project, item=row["item_ref"], action=args["action"])
+    return {"project": project["slug"], "id": row["id"], "item": row["item_ref"], "state": row["state"],
+            "resolution": row["resolution"]}
+
+
+@tool("sync_decisions", "Send the repository's decision records (for example docs/decisions/*.md) to the project's "
+      "memory: each is one decision entry, found again by its path. A changed record updates its entry and keeps the "
+      "earlier version; one that did not change is left alone. Call after decision records change.",
+      {"project": PROJECT, "records": {"type": "array", "maxItems": knowledge.MAX_SYNC,
+                                       "description": "[{path, title, status, body}]: the file's path in the "
+                                                      "repository, its title, its status line (e.g. Accepted) and its "
+                                                      "text; at most 200"}},
+      ["project", "records"], level="write")
+def t_sync_decisions(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    out = _call(knowledge.sync_records, ctx.db, project, ctx.account, role, args["records"], ctx.moment)
+    _audit(ctx, "sync_decisions", project=project, added=out["added"], changed=out["changed"])
+    return dict(out, project=project["slug"])

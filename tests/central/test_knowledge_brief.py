@@ -1,0 +1,81 @@
+"""Central service: the project brief (decision record 0013, phase 3, knowledge_brief.py): what a newcomer reads first,
+from recorded facts only, with the gaps that would hurt when someone leaves."""
+import datetime
+
+from central import accounts, knowledge, knowledge_brief
+
+from .test_knowledge import acct, rec
+from .test_mcp import ok, token
+from .test_repo_url import conn, world  # noqa: F401  (fixtures)
+from .test_tasks import START, add, clock, team  # noqa: F401  (fixtures)
+
+
+def refs(items):
+    return [i['ref'] for i in items]
+
+
+def test_an_empty_project_says_what_is_not_recorded(team, conn):
+    b = knowledge_brief.brief(conn, team['alpha'], START)
+    assert b['state']['last_deploy'] == 'NOT_RECORDED' and b['commitments'] == [] and b['gaps'] == []
+    md = knowledge_brief.markdown(b)
+    assert md.startswith('# Alpha: project brief') and 'last deploy: NOT_RECORDED' in md and '## Gaps\nNone found.' in md
+
+
+def test_sections_order_and_gaps(team, conn):
+    dev, manager = acct(conn, 'dev'), acct(conn, 'manager')
+    add(team)
+    late = rec(conn, team, kind='commitment', title='Invoice export for Acme', owner=dev,
+               attrs={'client': 'Acme', 'due_on': '2026-11-20'})
+    soon = rec(conn, team, kind='commitment', title='SSO for Beta', attrs={'due_on': '2026-12-01'})
+    rec(conn, team, kind='commitment', title='Met already', state='met')
+    why = rec(conn, team, title='Use Postgres', attrs={'reason': 'JSONB'})
+    bare = rec(conn, team, title='Drop the cache')
+    old = knowledge.record(conn, team['alpha'], dev, 'decision', 'Ancient choice', START - datetime.timedelta(days=200),
+                           role='developer')
+    db_access = rec(conn, team, kind='access', title='Prod DB admin', owner=dev,
+                    attrs={'system': 'Postgres', 'location': '1Password, vault Ops, entry prod-db'})
+    shared = rec(conn, team, kind='system', title='Supabase', owner=dev)
+    knowledge.link(conn, team['alpha'], manager, 'manager', 'manager@example.com', 'holds', 'K-%d' % shared['number'],
+                   START)
+    nobody = rec(conn, team, kind='system', title='Status page')
+    incident = rec(conn, team, kind='incident', title='Outage on Monday')
+
+    b = knowledge_brief.brief(conn, team['alpha'], START)
+    assert b['state']['open_tasks'] == 1 and b['state']['tasks'] == {'open': 1}
+    assert refs(b['commitments']) == ['K-%d' % late['number'], 'K-%d' % soon['number']]
+    assert b['commitments'][0]['overdue'] and not b['commitments'][1]['overdue']
+    assert set(refs(b['decisions'])) == {'K-%d' % why['number'], 'K-%d' % bare['number']}       # 'Ancient' is too old
+    assert 'K-%d' % old['number'] not in refs(b['decisions'])
+    assert b['access'][0]['holders'] == ['dev@example.com']
+    assert {s['title']: s['holders'] for s in b['systems']} == {'Supabase': ['dev@example.com', 'manager@example.com'],
+                                                               'Status page': []}
+    assert refs(b['incidents']) == ['K-%d' % incident['number']]
+    gaps = {g['ref']: g['text'] for g in b['gaps']}
+    assert gaps['K-%d' % soon['number']] == 'commitment SSO for Beta has no owner'
+    assert gaps['K-%d' % bare['number']] == 'decision Drop the cache has no reason recorded'
+    assert gaps['K-%d' % db_access['number']] == 'only dev@example.com holds access Prod DB admin'
+    assert gaps['K-%d' % nobody['number']] == 'nobody here holds system Status page'
+    assert 'K-%d' % shared['number'] not in gaps
+
+    md = knowledge_brief.markdown(b)
+    assert '- K-%d Invoice export for Acme (OVERDUE, due 2026-11-20, client Acme; owner dev@example.com)' % late['number'] in md
+    assert '- K-%d Use Postgres: JSONB' % why['number'] in md and '1Password, vault Ops, entry prod-db' in md
+
+
+def test_a_disabled_owner_is_a_gap(team, conn):
+    dev = acct(conn, 'dev')
+    item = rec(conn, team, kind='access', title='AWS console', owner=dev, attrs={'location': 'Vault, entry AWS root'})
+    accounts.set_disabled(conn, dev['id'], True)
+    gaps = {g['ref']: g['text'] for g in knowledge_brief.brief(conn, team['alpha'], START)['gaps']}
+    assert gaps['K-%d' % item['number']] == 'AWS console is owned by dev@example.com, whose account is disabled'
+
+
+def test_the_mcp_tool_and_the_claim_guidance(team, conn, app):
+    rec(conn, team, title='Use Postgres', attrs={'reason': 'JSONB'})
+    got = ok(app, token(conn, 'viewer'), 'project_brief', project='alpha')
+    assert got['project']['slug'] == 'alpha' and got['decisions'][0]['title'] == 'Use Postgres'
+    md = ok(app, token(conn, 'viewer'), 'project_brief', project='alpha', format='markdown')['markdown']
+    assert 'Use Postgres: JSONB' in md
+    from central import mcp, mcp_runner
+    assert 'project_brief' in mcp.TOOLSETS['work'] and 'project_brief' in mcp.TOOLSETS['knowledge']
+    assert 'project_brief' in mcp_runner.guidance('plan')['read_first']

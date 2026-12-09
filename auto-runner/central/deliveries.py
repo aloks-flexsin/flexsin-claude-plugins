@@ -130,6 +130,9 @@ def record_decision(db, project, blocker_id, account, option=None, text=None, co
         db.execute("UPDATE blocker SET status = ?, updated_at = ? WHERE id = ?",
                    ("PENDING_DELIVERY", at, blocker["id"]))
         notifications.resolve(db, notifications.blocker_key(project, blocker_id), at)
+        from . import knowledge_derive                # lazy: knowledge imports what imports this module
+        knowledge_derive.blocker_answer(db, project, blocker, version, account, role, decision["answer"].get("option"),
+                                        decision["answer"].get("text"), moment)
         audit.record(db, "decision.record", at, account_id=account["id"], project_id=project["id"],
                      detail={"blocker_id": blocker_id, "version": version, "delivery_id": did, "role": role})
     except Exception:

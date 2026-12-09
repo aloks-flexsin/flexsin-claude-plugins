@@ -34,6 +34,11 @@ systems, client commitments, incidents or access.
    list what that person owned or held, notify the managers and keep a handover open until each item has a new holder
    or is accepted as is (phase 4).
 
+Built: phase 1 (recording and reading), and phases 2 to 5 in one pull request: derivation and backfill, the brief and
+the Knowledge pages, departures and handover with due reminders, and syncing a repository's decision records
+(`sync_decisions`), which decision 3 had left for later; importing from meeting, Jira or Confluence tools is still to
+come.
+
 ## Consequences
 
 - Agents are told to read the project's memory before planning and can record the decisions they make while working.

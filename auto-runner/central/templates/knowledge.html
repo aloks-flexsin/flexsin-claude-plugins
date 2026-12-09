@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_project.html" import header with context %}
+{% block title %}Knowledge · {{ project.name }}{% endblock %}
+{% block content %}
+{{ header(project, "knowledge", title="Knowledge") }}
+<p class="lead">What this project knows that would otherwise leave with a person: decisions and why, systems, client commitments, incidents and who holds which access. Central never keeps a secret, only where it is kept.</p>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+<div class="toolbar">
+  <div class="form-actions">
+  {% if can_record %}<a class="btn primary" href="{{ url_for('knowledge.entry_new', slug=project.slug) }}">Record something</a>{% endif %}
+  <a class="btn" href="{{ url_for('knowledge.brief_markdown', slug=project.slug) }}">Brief as markdown</a>
+  </div>
+<form method="get" action="{{ url_for('knowledge.knowledge_page', slug=project.slug) }}" class="search" role="search">
+  <label for="k-q" class="sr-only">Search</label>
+  <input id="k-q" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Search titles, text and fields">
+  <label for="k-kind" class="sr-only">Kind</label>
+  <select id="k-kind" name="kind"><option value="">Any kind</option>{% for k in kinds %}<option value="{{ k }}"{% if kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+  <label for="k-state" class="sr-only">State</label>
+  <input id="k-state" type="text" name="state" value="{{ state or '' }}" maxlength="20" placeholder="State (open, active...)">
+  <button type="submit" class="btn">Search</button>
+</form>
+</div>
+
+{% macro entry_row(e, extra="") -%}
+<div class="list-row">
+  <div class="grow">
+    <a class="row-title" href="{{ url_for('knowledge.entry_page', slug=project.slug, number=e.number) }}">{{ e.ref }} {{ e.title }}</a>
+    <div class="row-sub muted"><span>{{ e.kind }}</span><span>· {{ e.state }}</span>{% if e.owner %}<span>· {{ e.owner }}</span>{% endif %}{% if extra %}<span>· {{ extra }}</span>{% endif %}</div>
+  </div>
+</div>
+{%- endmacro %}
+
+{% if searching %}
+<section class="block">
+  <div class="block-head"><h2>Found <span class="pill off">{{ found | length }}</span></h2></div>
+  {% if found %}<div class="list">{% for e in found %}{{ entry_row(e) }}{% endfor %}</div>{% else %}{{ ui.empty("Nothing matches.") }}{% endif %}
+</section>
+{% endif %}
+
+{% if brief.handover %}
+<section class="block" id="handover">
+  <div class="block-head"><h2>Handover <span class="pill attention">{{ brief.handover | length }}</span></h2><span class="muted">Held by people who left</span></div>
+  <div class="list">
+  {% for h in brief.handover %}
+    <div class="list-row">
+      <div class="grow">
+        <span class="row-title">{{ h.label }}</span>
+        <div class="row-sub muted"><span>{{ h.person }}</span><span>· {{ "removed from the project" if h.cause == "removed" else "account disabled" }}</span><span>· {{ ui.when(h.since) }}</span></div>
+      </div>
+      {% if can_hand_over %}
+      <form method="post" action="{{ url_for('knowledge.handover_resolve', slug=project.slug, item_id=h.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="reassign">
+        <label for="to-{{ h.id }}" class="sr-only">Give to</label>
+        <select id="to-{{ h.id }}" name="to">{% for m in members %}<option value="{{ m.email }}">{{ m.email }}</option>{% endfor %}</select>
+        <button type="submit" class="btn">Give</button>
+      </form>
+      <form method="post" action="{{ url_for('knowledge.handover_resolve', slug=project.slug, item_id=h.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="accept">
+        <label for="why-{{ h.id }}" class="sr-only">Why it can stay</label>
+        <input id="why-{{ h.id }}" type="text" name="reason" maxlength="500" placeholder="Why it can stay as it is" required>
+        <button type="submit" class="btn">Accept</button>
+      </form>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div class="two-col">
+<section class="block">
+  <div class="block-head"><h2>Gaps <span class="pill {{ 'attention' if brief.gaps else 'off' }}">{{ brief.gaps | length }}</span></h2></div>
+  {% if brief.gaps %}<ul class="plain">{% for gap in brief.gaps %}<li>{% if gap.ref %}<a href="{{ url_for('knowledge.entry_page', slug=project.slug, number=gap.ref[2:]) }}">{{ gap.ref }}</a> {% endif %}{{ gap.text }}</li>{% endfor %}</ul>{% else %}{{ ui.empty("No gaps found.") }}{% endif %}
+</section>
+<section class="block">
+  <div class="block-head"><h2>Current state</h2></div>
+  <ul class="plain">
+    <li>{{ brief.state.open_tasks }} open task{{ "s" if brief.state.open_tasks != 1 }}</li>
+    <li>{{ brief.state.waiting_blockers }} blocker{{ "s" if brief.state.waiting_blockers != 1 }} waiting for a person</li>
+    <li>Last deploy: {% if brief.state.last_deploy is string %}not recorded{% else %}{{ (brief.state.last_deploy.sha or "")[:12] }} {{ brief.state.last_deploy.phase }} {{ ui.when(brief.state.last_deploy.at) }}{% endif %}</li>
+  </ul>
+</section>
+</div>
+
+{% for key, title, empty in (("commitments", "Open commitments", "No open commitments recorded."), ("decisions", "Decisions of the last 90 days", "No recent decisions."), ("systems", "Systems", "No systems recorded."), ("access", "Access (where it is kept)", "No access recorded."), ("incidents", "Incidents", "No open or recent incidents.")) %}
+<section class="block">
+  <div class="block-head"><h2>{{ title }} <span class="pill off">{{ brief[key] | length }}</span></h2></div>
+  {% if brief[key] %}
+  <div class="list">
+  {% for e in brief[key] %}
+    {% if key == "commitments" %}{{ entry_row(e, ("overdue, " if e.overdue else "") ~ ("due " ~ e.fields.due_on if e.fields.due_on else "no due date")) }}
+    {% elif key == "decisions" %}{{ entry_row(e, e.fields.reason or "no reason recorded") }}
+    {% elif key in ("systems", "access") %}{{ entry_row(e, "held by " ~ (e.holders | join(", ") or "nobody")) }}
+    {% else %}{{ entry_row(e) }}{% endif %}
+  {% endfor %}
+  </div>
+  {% else %}{{ ui.empty(empty) }}{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

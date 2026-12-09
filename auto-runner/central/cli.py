@@ -21,6 +21,9 @@ def build_parser():
     sub.add_parser("init-db", help="apply schema.sql to DATABASE_URL, add columns an older database lacks and, on Postgres, turn on row-level security on every table (safe to run again)")
     logo = sub.add_parser("brand", help="make the site and connector icons from a square PNG logo (needs Pillow)")
     logo.add_argument("--logo", required=True, help="a square PNG, 512 px or larger")
+    backfill = sub.add_parser("knowledge-backfill", help="turn past plan decisions, blocker answers, failed deploys and "
+                              "stopped runs into project memory entries (safe to run again)")
+    backfill.add_argument("--project", help="only this project's slug")
     smoke = sub.add_parser("mcp-smoke", help="check a live MCP endpoint as a client sees it (token in CENTRAL_MCP_TOKEN)")
     smoke.add_argument("--url", required=True, help="the central service's https address")
     smoke.add_argument("--write", action="store_true", help="also add a to-do and mark it done")
@@ -99,4 +102,26 @@ def main(argv=None, environ=None, out=sys.stdout, err=sys.stderr):
         return create_admin(args.email, url, out=out, err=err, role=accounts.SUPERVISOR)
     if args.command == "init-db":
         return init_db(url, out=out, err=err)
+    if args.command == "knowledge-backfill":
+        return knowledge_backfill(url, args.project, out=out, err=err)
     return 2
+
+
+def knowledge_backfill(url, slug=None, out=sys.stdout, err=sys.stderr):
+    """Replay the past through the project memory's derivation (decision record 0013, phase 2)."""
+    import datetime
+    from . import knowledge_derive, projects
+    conn = db.connect(url)
+    try:
+        project = None
+        if slug:
+            project = projects.get_by_slug(conn, slug)
+            if project is None:
+                print("no project %s" % slug, file=err)
+                return 1
+        counts = knowledge_derive.backfill(conn, datetime.datetime.now(datetime.timezone.utc), project)
+    finally:
+        conn.close()
+    print("entries added: %d plan decisions, %d blocker answers, %d failed deploys, %d stopped runs"
+          % (counts["plans"], counts["blockers"], counts["deploys"], counts["runs"]), file=out)
+    return 0

@@ -616,3 +616,21 @@ CREATE TABLE IF NOT EXISTS knowledge_revision (
     reason VARCHAR(500),
     changed_at VARCHAR(32) NOT NULL
 );
+
+-- Handover (decision record 0013, phase 4; knowledge_handover.py): when a person's account is disabled or they leave a
+-- project, one row per thing only they held there (an access item, a system, an open commitment as owner, or an
+-- unfinished task assigned to them). It stays open until a manager gives it to someone else or accepts it as it is.
+CREATE TABLE IF NOT EXISTS knowledge_handover (
+    id VARCHAR(64) PRIMARY KEY,
+    project_id VARCHAR(64) NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    cause VARCHAR(16) NOT NULL,
+    item_ref VARCHAR(200) NOT NULL,
+    label VARCHAR(300) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    resolution VARCHAR(500),
+    resolved_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    resolved_at VARCHAR(32),
+    created_at VARCHAR(32) NOT NULL,
+    UNIQUE (project_id, account_id, item_ref)
+);

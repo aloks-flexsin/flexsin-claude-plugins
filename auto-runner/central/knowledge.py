@@ -21,6 +21,7 @@ change is audited (`knowledge.record`, `knowledge.edit`, `knowledge.supersede`, 
 """
 import datetime
 import json
+import logging
 import re
 import secrets
 
@@ -28,7 +29,7 @@ from . import accounts, audit, ingest, projects
 from .db import schema_missing
 
 KINDS = {
-    "decision": {"attrs": ("context", "choice", "reason", "alternatives"), "states": ("active",)},
+    "decision": {"attrs": ("context", "choice", "reason", "alternatives", "status"), "states": ("active",)},
     "system": {"attrs": ("type", "url", "environment"), "states": ("active", "retired")},
     "commitment": {"attrs": ("client", "due_on"), "states": ("open", "met", "broken", "dropped")},
     "incident": {"attrs": ("happened_at", "impact", "cause", "fix"), "states": ("open", "resolved")},
@@ -57,6 +58,8 @@ class KnowledgeError(Exception):
 
 
 def _at(moment):
+    if isinstance(moment, str):             # an ISO time the caller already made
+        return moment
     return moment.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -286,11 +289,47 @@ def _add_edge(db, project, from_ref, rel, to_ref, by_id, at):
 
 # ---------- changes ----------
 
+def _by_source(db, project, source_ref):
+    return db.query_one(_SELECT + " WHERE n.project_id = ? AND n.source_ref = ?", (project["id"], source_ref))
+
+
+def _insert(db, project, by_id, kind, title, body, fields, state, owner_id, source, source_ref, links, at):
+    """Insert one node and its relations, without committing -> its number. A numbering clash (two writers at once)
+    retries inside its own savepoint, so the caller's uncommitted work is never rolled back; a source_ref that was
+    stored meanwhile returns that node's number."""
+    for _ in range(3):
+        number = (db.query_one("SELECT MAX(number) AS n FROM knowledge_node WHERE project_id = ?",
+                               (project["id"],))["n"] or 0) + 1
+        db.execute("SAVEPOINT knowledge_number")
+        try:
+            db.execute("INSERT INTO knowledge_node (id, project_id, number, kind, title, body, attrs, state, source,"
+                       " source_ref, owner_id, created_by, created_at, updated_at)"
+                       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (secrets.token_hex(16), project["id"], number, kind, title, body or None,
+                        json.dumps(fields, sort_keys=True) if fields else None, state, source, source_ref, owner_id,
+                        by_id, at, at))
+        except Exception as exc:            # noqa: BLE001 - a numbering clash (or a derivation that raced) retries
+            db.execute("ROLLBACK TO SAVEPOINT knowledge_number")
+            db.execute("RELEASE SAVEPOINT knowledge_number")
+            if schema_missing(exc):
+                raise
+            if source_ref:
+                done = _by_source(db, project, source_ref)
+                if done is not None:
+                    return done["number"]
+            continue
+        db.execute("RELEASE SAVEPOINT knowledge_number")
+        for rel, ref in links:
+            _add_edge(db, project, "node:%d" % number, rel, ref, by_id, at)
+        return number
+    raise KnowledgeError("could not number the entry; try again", 409)
+
+
 def record(db, project, by, kind, title, moment, body="", attrs=None, owner=None, state=None, links=(),
            role=None, source="recorded", source_ref=None, via=None):
     """Add a node and commit -> its row. `links` is a list of (rel, ref): relations from the new node, refs already
     resolved or in any form `resolve_ref` takes. A recorded node needs `role` developer or above; a derived one
-    (`source` derived, by central) needs a `source_ref` and returns the existing node when that ref was derived before."""
+    (`source` derived, by central) needs a `source_ref`. A node whose source_ref was stored before is returned as it is."""
     if source not in SOURCES:
         raise KnowledgeError("source is recorded or derived")
     if source == "recorded":
@@ -298,7 +337,7 @@ def record(db, project, by, kind, title, moment, body="", attrs=None, owner=None
     elif not source_ref:
         raise KnowledgeError("a derived node needs its source_ref")
     if source_ref:
-        done = db.query_one(_SELECT + " WHERE n.project_id = ? AND n.source_ref = ?", (project["id"], source_ref))
+        done = _by_source(db, project, source_ref)
         if done is not None:
             return done
     kind = _kind(kind)
@@ -308,34 +347,70 @@ def record(db, project, by, kind, title, moment, body="", attrs=None, owner=None
     state = _state(kind, state)
     owner_id = _owner(db, project, owner)
     resolved = [(rel, resolve_ref(db, project, ref)) for rel, ref in links]
+    for rel, _ in resolved:
+        if rel not in RELS:
+            raise KnowledgeError("rel is one of: %s" % ", ".join(RELS))
     by_id = by["id"] if by else None
     at = _at(moment)
-    for _ in range(3):                      # the number is per project; a clash just takes the next one
-        number = (db.query_one("SELECT MAX(number) AS n FROM knowledge_node WHERE project_id = ?",
-                               (project["id"],))["n"] or 0) + 1
-        try:
-            db.execute("INSERT INTO knowledge_node (id, project_id, number, kind, title, body, attrs, state, source,"
-                       " source_ref, owner_id, created_by, created_at, updated_at)"
-                       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (secrets.token_hex(16), project["id"], number, kind, title, body or None,
-                        json.dumps(fields, sort_keys=True) if fields else None, state, source, source_ref, owner_id,
-                        by_id, at, at))
-        except Exception as exc:            # noqa: BLE001 - a numbering clash (or a derivation that raced) retries
-            db.rollback()
-            if schema_missing(exc):
-                raise
-            if source_ref:
-                done = db.query_one(_SELECT + " WHERE n.project_id = ? AND n.source_ref = ?", (project["id"], source_ref))
-                if done is not None:
-                    return done
-            continue
-        for rel, ref in resolved:
-            _add_edge(db, project, "node:%d" % number, rel, ref, by_id, at)
+    try:
+        number = _insert(db, project, by_id, kind, title, body, fields, state, owner_id, source, source_ref, resolved, at)
         audit.record(db, "knowledge.record", at, account_id=by_id, project_id=project["id"],
                      detail=_detail({"number": number, "kind": kind, "source": source}, via))
-        db.commit()
-        return node(db, project, number)
-    raise KnowledgeError("could not number the entry; try again", 409)
+    except Exception:
+        db.rollback()
+        raise
+    db.commit()
+    return node(db, project, number)
+
+
+def _clip(value, limit):
+    value = (value or "").strip() if isinstance(value, str) else ""
+    return value if len(value) <= limit else value[:limit - 1].rstrip() + "\u2026"
+
+
+def derive(db, project, kind, title, moment, source_ref, body="", attrs=None, owner_id=None, links=(), state=None):
+    """Central's own entry (source derived, no person) from a row it already keeps, inside the caller's transaction:
+    never commits, and never fails the caller. Long text is cut, a secret is redacted, a link that does not resolve is
+    dropped; anything else that goes wrong (the tables missing before init-db included) rolls back only this entry,
+    is logged and returns None. The same source_ref returns the entry made before. -> the node row (with
+    `created` True when it was made now), or None."""
+    db.execute("SAVEPOINT knowledge_derive")
+    try:
+        out = _derive(db, project, kind, title, moment, source_ref, body, attrs, owner_id, links, state)
+    except Exception as exc:                # noqa: BLE001 - remembering never breaks the action it remembers
+        db.execute("ROLLBACK TO SAVEPOINT knowledge_derive")
+        db.execute("RELEASE SAVEPOINT knowledge_derive")
+        logging.getLogger(__name__).warning("knowledge entry %s skipped%s: %s", source_ref,
+                                            " (run python -m central init-db)" if schema_missing(exc) else "", exc)
+        return None
+    db.execute("RELEASE SAVEPOINT knowledge_derive")
+    return out
+
+
+def _derive(db, project, kind, title, moment, source_ref, body, attrs, owner_id, links, state):
+    if not source_ref or len(source_ref) > 200:
+        raise KnowledgeError("a derived entry needs a source_ref of at most 200 characters")
+    done = _by_source(db, project, source_ref)
+    if done is not None:
+        return dict(done, created=False)
+    kind = _kind(kind)
+    if kind == "access":
+        raise KnowledgeError("central never derives an access item")
+    title = _guard(kind, _clip(title, MAX_TITLE) or "Untitled", "the title")
+    body = _guard(kind, _clip(body, MAX_BODY), "the text")
+    fields = _attrs(kind, {k: _clip(v, MAX_ATTR) for k, v in (attrs or {}).items() if isinstance(v, str) and v.strip()})
+    resolved = []
+    for rel, ref in links:
+        try:
+            resolved.append((rel, resolve_ref(db, project, ref)))
+        except KnowledgeError:
+            continue                        # what it names is gone (or never was): keep the entry without the link
+    at = _at(moment)
+    number = _insert(db, project, None, kind, title, body, fields, _state(kind, state), owner_id, "derived", source_ref,
+                     [(rel, ref) for rel, ref in resolved if rel in RELS], at)
+    audit.record(db, "knowledge.record", at, project_id=project["id"],
+                 detail={"number": number, "kind": kind, "source": "derived", "ref": source_ref})
+    return dict(node(db, project, number), created=True)
 
 
 def _detail(detail, via):
@@ -384,6 +459,68 @@ def edit(db, project, by, role, number, moment, reason, title=None, body=None, a
                  detail=_detail({"number": number, "changed": sorted(changes), "reason": reason}, via))
     db.commit()
     return node(db, project, number)
+
+
+MAX_SYNC = 200
+ADR_STATUS = 60
+
+
+def sync_records(db, project, by, role, records, moment):
+    """A repository's decision records ([{path, title, status, body}], at most MAX_SYNC) -> {"added", "changed",
+    "unchanged", "entries": [K-n, ...]}. Each is one decision with source_ref `adr:<path>`; a record whose title, text
+    or status changed keeps its earlier version (reason: synced from <path>) and is audited `knowledge.edit` via sync.
+    Developers and above; commits once."""
+    _need(can_record(role), "sync decision records")
+    if not isinstance(records, list) or len(records) > MAX_SYNC:
+        raise KnowledgeError("records is a list of at most %d {path, title, status, body}" % MAX_SYNC)
+    checked = []
+    for r in records:
+        if not isinstance(r, dict) or set(r) - {"path", "title", "status", "body"} or not all(
+                isinstance(r.get(k, ""), str) for k in ("path", "title", "status", "body")):
+            raise KnowledgeError("each record is {path, title, status, body}: text")
+        path = _text(r.get("path"), 180, "a record's path", required=True)
+        title = _guard("decision", _text(r.get("title"), MAX_TITLE, "the title of %s" % path, required=True), "the title")
+        body = _guard("decision", _text(r.get("body"), MAX_BODY, "the text of %s" % path), "the text") or None
+        status = _text(r.get("status"), ADR_STATUS, "the status of %s" % path)
+        checked.append((path, title, body, status))
+    counts, refs, at = {"added": 0, "changed": 0, "unchanged": 0}, [], _at(moment)
+    try:
+        for path, title, body, status in checked:
+            source_ref = "adr:%s" % path
+            row = _by_source(db, project, source_ref)
+            if row is None:
+                fields = {"status": status} if status else {}
+                number = _insert(db, project, by["id"], "decision", title, body, fields, "active", None, "recorded",
+                                 source_ref, [], at)
+                audit.record(db, "knowledge.record", at, account_id=by["id"], project_id=project["id"],
+                             detail={"number": number, "kind": "decision", "source": "recorded", "via": "sync",
+                                     "ref": source_ref})
+                counts["added"] += 1
+            else:
+                number = row["number"]
+                fields = json.loads(row["attrs"] or "{}")
+                if status:
+                    fields["status"] = status
+                else:
+                    fields.pop("status", None)
+                attrs = json.dumps(fields, sort_keys=True) if fields else None
+                changes = {k: v for k, v in (("title", title), ("body", body), ("attrs", attrs)) if v != row[k]}
+                if not changes or row["state"] == SUPERSEDED:
+                    counts["unchanged"] += 1
+                else:
+                    _keep_revision(db, row, by, "synced from %s" % path, at)
+                    db.execute("UPDATE knowledge_node SET %s, updated_at = ? WHERE id = ?"
+                               % ", ".join("%s = ?" % k for k in changes), tuple(changes.values()) + (at, row["id"]))
+                    audit.record(db, "knowledge.edit", at, account_id=by["id"], project_id=project["id"],
+                                 detail={"number": number, "changed": sorted(changes), "reason": "synced from %s" % path,
+                                         "via": "sync"})
+                    counts["changed"] += 1
+            refs.append("K-%d" % number)
+    except Exception:
+        db.rollback()
+        raise
+    db.commit()
+    return dict(counts, entries=refs)
 
 
 def supersede(db, project, by, role, number, by_number, moment, reason, via=None):
