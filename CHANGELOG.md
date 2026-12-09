@@ -10,6 +10,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ### Changed
 - Runner safety: init now denies only changes to git remotes (`git remote add`, `set-url`, `remove`) instead of every `git remote` command, so a Claude session can read `git remote get-url origin` to find its central project. Preflight still accepts the old blanket rule; delete `Bash(git remote:*)` from `.claude/settings.json` to get the same in an existing project.
+- Central: the repository setup check now also asks for a blanket `git remote` deny (`Bash(git remote:*)` and similar) to be taken out in the setup pull request, because it blocks `git remote get-url origin`, which a Claude session uses to find its central project. Setup version 4: every repository confirmed at an earlier version is asked once more before `claim_next`, `post_plan` and `finish_task` work there.
 
 ### Fixed
 - Central (security): `python -m central init-db` turns on row-level security, with no policies, on every central table on Postgres, so Supabase's REST Data API can no longer read or change them (Supabase's "Table publicly accessible" warning). Central keeps working because it connects as the tables' owner. Run `python -m central init-db` against the live database.
