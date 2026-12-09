@@ -335,7 +335,7 @@ a repository with no remote simply is not published; `"push": true` written out 
 ## Safety preflight
 The runner refuses to start unless:
 - `AUTO_RUNNER_USER` and `AUTO_RUNNER_ACCOUNT` hold valid names (see "Team git rules");
-- `.claude/settings.json` denies `git remote`, `git reset --hard`, `git clean`, checking out or switching to the base branch, and reading `.env` files
+- `.claude/settings.json` denies changing git remotes (`git remote add`, `set-url`, `remove`; reading them, such as `git remote get-url origin`, stays allowed), `git reset --hard`, `git clean`, checking out or switching to the base branch, and reading `.env` files
   (`git push` is no longer demanded there: the runner blocks it for every agent itself; an existing rule is left alone)
   (not demanded with `"safety": {"allow_env_read": true}`; the suite and the app can load `.env` either way, since the rule only stops the agent reading it, and `env_files` puts it in the worktree);
 - every `env_files` entry is inside the project, exists, is ignored by git and is not tracked;

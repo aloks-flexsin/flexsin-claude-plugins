@@ -26,7 +26,19 @@ def ignored_env(p, text=ENV_TEXT, name='.env'):
 def test_allow_env_read_drops_only_the_env_rules():
     assert 'Read(./.env)' in safe.required_rules('main')
     rules = safe.required_rules('main', env_read=True)
-    assert not any('.env' in r for r in rules) and 'Bash(git remote:*)' in rules
+    assert not any('.env' in r for r in rules) and 'Bash(git remote add:*)' in rules and 'Bash(git remote:*)' not in rules
+
+
+def test_only_changes_to_remotes_are_denied_and_the_old_blanket_rule_still_passes():
+    """Reading a remote (`git remote get-url origin`, how a Claude session finds its central project) stays allowed."""
+    rules = safe.required_rules('main')
+    assert rules[:3] == ['Bash(git remote add:*)', 'Bash(git remote set-url:*)', 'Bash(git remote remove:*)']
+    assert not any(r.startswith('Bash(git remote get-url') or r == 'Bash(git remote:*)' for r in rules)
+    old = [r for r in rules if not r.startswith('Bash(git remote ')] + ['Bash(git remote:*)']
+    assert safe.missing_rules({'permissions': {'deny': rules}}, 'main') == []
+    assert safe.missing_rules({'permissions': {'deny': old}}, 'main') == []
+    none = [r for r in rules if not r.startswith('Bash(git remote')]
+    assert safe.missing_rules({'permissions': {'deny': none}}, 'main') == ['git remote']
 
 
 def test_preflight_honours_the_opt_out(project):
