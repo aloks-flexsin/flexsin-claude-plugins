@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Fixed
+- Central (security): `python -m central init-db` turns on row-level security, with no policies, on every central table on Postgres, so Supabase's REST Data API can no longer read or change them (Supabase's "Table publicly accessible" warning). Central keeps working because it connects as the tables' owner. Run `python -m central init-db` against the live database.
 - Central: in auto mode, a plan posted over MCP from a repository without `.claude/supervisor-policy.json` is now decided by the plan gate with the Supervisor's default policy (only secrets restricted) instead of waiting for a person; an invalid policy file still goes to a person.
 
 ## [0.40.0] - 2026-12-08

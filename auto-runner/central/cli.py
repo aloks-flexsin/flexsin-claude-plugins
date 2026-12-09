@@ -18,7 +18,7 @@ def build_parser():
     admin.add_argument("--email", required=True)
     supervisor = sub.add_parser("supervisor-create", help="create a supervisor account (asks for the password twice)")
     supervisor.add_argument("email")
-    sub.add_parser("init-db", help="apply schema.sql to DATABASE_URL and add columns an older database lacks (safe to run again)")
+    sub.add_parser("init-db", help="apply schema.sql to DATABASE_URL, add columns an older database lacks and, on Postgres, turn on row-level security on every table (safe to run again)")
     logo = sub.add_parser("brand", help="make the site and connector icons from a square PNG logo (needs Pillow)")
     logo.add_argument("--logo", required=True, help="a square PNG, 512 px or larger")
     smoke = sub.add_parser("mcp-smoke", help="check a live MCP endpoint as a client sees it (token in CENTRAL_MCP_TOKEN)")
@@ -28,8 +28,9 @@ def build_parser():
 
 
 def init_db(url, out=sys.stdout, err=sys.stderr):
+    report = {}
     try:
-        added = db.init_db(url)
+        added = db.init_db(url, lock_report=report)
     except db.DuplicateRepositories as exc:
         print("stopped, nothing changed: one project per repository, but these projects share one:", file=err)
         for key, slugs in sorted(exc.args[0].items()):
@@ -43,6 +44,13 @@ def init_db(url, out=sys.stdout, err=sys.stderr):
     print("schema applied (%d tables)" % len(db.TABLES), file=out)
     for column in added:
         print("added column %s" % column, file=out)
+    if report.get("locked"):
+        print("row-level security turned on (no access through the REST Data API): %s" % ", ".join(report["locked"]),
+              file=out)
+    if report.get("skipped"):
+        print("NOT locked, owned by another role (turning RLS on would lock central out too): %s. Run init-db as the "
+              "tables' owner, or give the role BYPASSRLS." % ", ".join(report["skipped"]), file=err)
+        return 4
     return 0
 
 
