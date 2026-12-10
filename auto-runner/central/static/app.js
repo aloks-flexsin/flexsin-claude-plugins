@@ -441,6 +441,41 @@
     if (pick) pick.addEventListener("click", function (e) {
       if (e.target.hasAttribute("data-pick-cancel") || e.target === pick) pick.close();
     });
+
+    /* Full screen: body.now-full hides the menus and lets the day fill the window; the browser's own full screen is asked
+       for too, when it exists. Remembered in localStorage so a wall screen that reloads comes back the same way. */
+    var fullBtn = document.querySelector("[data-now-full]");
+    if (fullBtn) {
+      var fullRead = function () { try { return window.localStorage.getItem("now-full") === "1"; } catch (e) { return false; } };
+      var fullWrite = function (on) { try { window.localStorage.setItem("now-full", on ? "1" : "0"); } catch (e) { /* not remembered */ } };
+      var recentre = function () {
+        if (scroller && nowLine && !nowLine.hidden) scroller.scrollTop = Math.max(0, nowLine.offsetTop - scroller.clientHeight / 3);
+      };
+      var setFull = function (on, fromBrowser) {
+        document.body.classList.toggle("now-full", on);
+        fullBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        fullBtn.textContent = on ? "Exit full screen" : "Full screen";
+        fullWrite(on);
+        if (!fromBrowser) {
+          var root = document.documentElement;
+          if (on && root.requestFullscreen && !document.fullscreenElement) { root.requestFullscreen().catch(function () { /* the page mode still works */ }); }
+          else if (!on && document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(function () { /* already out */ }); }
+        }
+        recentre();
+      };
+      fullBtn.hidden = false;
+      if (fullRead()) setFull(true, true);
+      fullBtn.addEventListener("click", function () { setFull(!document.body.classList.contains("now-full"), false); });
+      document.addEventListener("fullscreenchange", function () {
+        if (!document.fullscreenElement && document.body.classList.contains("now-full")) setFull(false, true);   /* Esc left it */
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        var a = document.activeElement, typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
+        if (e.key === "Escape" && document.body.classList.contains("now-full") && !document.querySelector("dialog[open]")) setFull(false, false);
+        else if ((e.key === "f" || e.key === "F") && !typing && !document.querySelector("dialog[open]")) setFull(!document.body.classList.contains("now-full"), false);
+      });
+    }
   }
 
   /* My to-dos (central task T-41). The page's offset from UTC for quick add and due dates. */

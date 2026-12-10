@@ -798,3 +798,16 @@ dialog.now-pick h2{font-size:17px;margin:0 0 12px}
 dialog.now-pick label{display:flex;margin:0}
 dialog.now-pick input[type=text]{width:100%;min-width:0}
 @media (max-width:860px){.now-hero,.now-layout{grid-template-columns:minmax(0,1fr)}.now-title{font-size:20px}}
+.now-full-btn{margin-left:auto}
+/* Full screen (static/app.js sets body.now-full): no menus, the day fills the window, Now and Next shrink to a strip. */
+body.now-full .topbar,body.now-full .side,body.now-full .push-ask,body.now-full .now-hint{display:none}
+body.now-full .shell main{max-width:none;padding:12px 18px 12px}
+body.now-full .now-hero{gap:10px;margin:0 0 8px}
+body.now-full .now-card{padding:8px 14px}
+body.now-full .now-title{font-size:17px;margin:0}
+body.now-full .now-card .now-chips,body.now-full .now-card .now-done,body.now-full .now-card p{display:none}
+body.now-full .now-card .now-when{display:inline;margin-right:8px}
+body.now-full .now-daybar{margin:0 0 6px}
+body.now-full .now-layout{align-items:stretch}
+body.now-full .now-day:has(.timeline){max-height:calc(100vh - 190px);min-height:320px}
+body.now-full .now-untimed{max-height:calc(100vh - 190px);overflow-y:auto}

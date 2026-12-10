@@ -112,6 +112,13 @@ def test_before_init_db_adds_the_guess_table_the_page_still_works(app, world, co
     assert "plan the week" in page and todos.get(conn, acct(conn, "owner"), 1)["priority"] == 2
 
 
+def test_the_page_has_a_full_screen_button_for_the_script(app, world):
+    app.config["CLOCK"] = lambda: NOW
+    page = world["clients"]["owner"].get("/now").get_data(as_text=True)
+    assert "data-now-full" in page and "Full screen" in page
+
+
+FULL = os.path.join(os.path.dirname(__file__), "browser", "now_full.js")
 DRAG = os.path.join(os.path.dirname(__file__), "browser", "now_drag.js")
 
 
@@ -127,3 +134,14 @@ def test_drag_down_the_day_adds_a_slot(server, conn):
     assert result.get("ok"), result.get("error") or run.stderr[-2000:]
     row = todos.get(conn, acct(conn, "owner"), 1)
     assert (row["title"], row["due_time"], row["est_minutes"]) == ("Dragged slot", "15:00", 60)
+
+
+def test_full_screen_hides_the_menus_and_esc_leaves_it(server):
+    """In Chromium: the button hides the top bar and sidebar and makes the day taller; Esc and a reload behave."""
+    if not shutil.which("node"):
+        pytest.skip("no Node")
+    run = subprocess.run(["node", FULL, server, "owner@example.com", PW], capture_output=True, text=True, timeout=120)
+    if run.returncode == 3:
+        pytest.skip(run.stdout.strip())
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    assert result.get("ok"), result.get("error") or run.stderr[-2000:]

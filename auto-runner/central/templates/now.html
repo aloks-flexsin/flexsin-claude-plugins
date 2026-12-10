@@ -82,6 +82,7 @@
   <h2>{{ "Today" if v.is_today else day_label }}{% if v.is_today %} <span class="muted">{{ day_label }}</span>{% endif %}</h2>
   <a class="btn" href="{{ url_for('now.now_page', day=next_day) }}" aria-label="Day after">›</a>
   {% if not v.is_today %}<a class="btn" href="{{ url_for('now.now_page') }}">Today</a>{% endif %}
+  <button type="button" class="btn now-full-btn" data-now-full aria-pressed="false" title="Hide the menus and give the day the whole screen (Esc leaves it, F toggles it)" hidden>Full screen</button>
 </div>
 
 <div class="now-layout">
