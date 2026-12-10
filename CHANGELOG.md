@@ -4,6 +4,8 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Fixed
+- Central: Groq's reasoning models (such as `openai/gpt-oss-20b`) no longer fail with `json_validate_failed`: the reply limit is raised so the JSON is not cut off, and their reasoning effort is set to low. A failed call now keeps more of Groq's error text. The default `CENTRAL_GROQ_MODEL` is `openai/gpt-oss-20b`, since `llama-3.1-8b-instant` is not available to every account.
+### Fixed
 - Central: Groq calls from `python -m central autofill-eval` and the Now page now send a User-Agent (Groq's front end refuses Python's default one with a 403), and a failed call keeps the reason Groq gave. `autofill-eval` prints each distinct failure under its table, instead of only an error percentage.
 
 ## [0.42.0] - 2026-12-10
