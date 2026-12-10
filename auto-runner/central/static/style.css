@@ -730,3 +730,71 @@ main .ts-day h2{margin-top:0}
 main .ts-day .ts-hours form.inline{display:flex;flex-flow:row nowrap;gap:6px;align-items:center}
 main .ts-day .ts-hours input[type=text]{width:84px;min-width:0;margin:0}
 @media (max-width:640px){.ts-hours{width:170px}main .ts-day .ts-hours input[type=text]{width:64px}}
+/* Now (decision record 0014): the present slot big, the next beside it, the day as a timeline (app.js places the
+   slots; without it the day is a list), chips that show a guess with "?". */
+.now-hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;margin:0 0 16px}
+.now-card{margin:0;padding:20px 22px}
+.now-current{border-left:4px solid var(--brand)}
+.now-current.free{border-left-color:var(--ok)}
+.now-kicker{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.now-when{font-size:14px;font-weight:600;color:var(--brand);margin:2px 0}
+.now-title{font-size:24px;line-height:1.25;margin:2px 0 10px}
+.now-next .now-title{font-size:17px}
+.now-title a{color:var(--text)}
+.now-done{margin-top:12px}
+.now-add{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 4px}
+.now-add label.grow{flex:1 1 280px;margin:0}
+.now-add input[type=text]{width:100%;min-width:0;font-size:16px;padding:11px 13px}
+.now-hint{font-size:13px;margin:4px 0 18px}
+.now-daybar{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.now-daybar h2{margin:0 6px;font-size:18px}
+.now-daybar .btn{min-height:34px;padding:6px 12px}
+.now-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
+.now-day{padding:12px 14px}
+.now-hours{display:none}
+.now-slots{list-style:none;margin:0;padding:0}
+.now-slot{padding:8px 10px;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;background:var(--surface);margin:0 0 8px}
+.now-slot.p1{border-left-color:var(--danger)}
+.now-slot.p2{border-left-color:var(--warn)}
+.now-slot.p3{border-left-color:var(--brand)}
+.now-slot.current{background:var(--brand-soft);border-color:var(--brand)}
+.now-slot.done{opacity:.55}
+.now-slot.done .now-slot-title{text-decoration:line-through}
+.now-slot-time{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.now-slot-title{font-weight:600;color:var(--text)}
+.now-empty{padding:16px 4px}
+.now-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.now-chip{position:relative}
+.now-chip summary{list-style:none;cursor:pointer;font-size:12px;font-weight:600;padding:3px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--muted);white-space:nowrap}
+.now-chip summary::-webkit-details-marker{display:none}
+.now-chip summary:hover{color:var(--text)}
+.now-chip.unsure summary{border-style:dashed;border-color:var(--warn);color:var(--warn)}
+.now-q{display:inline-block;margin-left:4px;font-weight:800;color:var(--warn)}
+.now-chip-form{position:absolute;z-index:15;top:calc(100% + 4px);left:0;display:flex;gap:6px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.14);padding:8px}
+.now-chip-form select,.now-chip-form input[type=text]{min-width:180px}
+.js .now-chip-form select[data-autosave] + .btn{display:none}
+.now-untimed{padding:16px 18px}
+.now-untimed h2{font-size:16px;margin:0 0 10px}
+.now-untimed-row{padding:8px 0;border-top:1px solid var(--line)}
+/* The timeline, once app.js has placed the slots (it sets the grid's height and each slot's top, height and column). */
+.now-day:has(.timeline){max-height:70vh;overflow-y:auto}
+.now-grid.timeline{position:relative}
+.now-grid.timeline .now-hours{display:block;list-style:none;margin:0;padding:0;position:absolute;inset:0 auto 0 0;width:52px}
+.now-grid.timeline .now-hours li{height:56px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:2px}
+.now-grid.timeline .now-slots{position:absolute;top:0;bottom:0;left:56px;right:0;cursor:crosshair;touch-action:pan-y;
+  background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 56px)}
+.now-grid.timeline .now-slot{position:absolute;margin:0;overflow:hidden;cursor:default;box-sizing:border-box;border-width:1px 1px 1px 4px;min-height:22px}
+.now-grid.timeline .now-slot.short{padding:2px 8px;display:flex;gap:8px;align-items:baseline;white-space:nowrap}
+.now-grid.timeline .now-slot.short .now-chips{display:none}
+.now-grid.timeline .now-slot.short .now-slot-time{display:inline;flex:none}
+.now-grid.timeline .now-slot.short .now-slot-title{overflow:hidden;text-overflow:ellipsis}
+.now-grid.timeline .now-slot:hover,.now-grid.timeline .now-slot:focus-within{overflow:visible;z-index:5}
+.now-grid.timeline .now-empty{position:absolute;top:8px;left:8px}
+.now-line{position:absolute;left:52px;right:0;height:0;border-top:2px solid var(--danger);z-index:6;pointer-events:none}
+.now-line span{position:absolute;left:-52px;top:-9px;width:48px;text-align:right;padding-right:4px;background:var(--surface);font-size:10px;font-weight:700;line-height:16px;color:var(--danger);text-transform:uppercase}
+.now-ghost{position:absolute;left:0;right:0;background:var(--brand-soft);border:2px dashed var(--brand);border-radius:8px;font-size:12px;font-weight:700;color:var(--brand);padding:4px 8px;pointer-events:none;z-index:7}
+dialog.now-pick{border:1px solid var(--line);border-radius:14px;padding:20px 22px;max-width:460px;width:calc(100% - 32px);background:var(--surface);color:var(--text)}
+dialog.now-pick h2{font-size:17px;margin:0 0 12px}
+dialog.now-pick label{display:flex;margin:0}
+dialog.now-pick input[type=text]{width:100%;min-width:0}
+@media (max-width:860px){.now-hero,.now-layout{grid-template-columns:minmax(0,1fr)}.now-title{font-size:20px}}

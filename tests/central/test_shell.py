@@ -23,9 +23,9 @@ def plan_waiting(world, conn, title='CSV export'):
     return t
 
 
-def test_home_is_my_work(world):
+def test_home_is_now(world):
     resp = world['clients']['viewer'].get('/')
-    assert resp.status_code == 302 and resp.headers['Location'].endswith('/my')
+    assert resp.status_code == 302 and resp.headers['Location'].endswith('/now')
 
 
 def test_top_bar_marks_the_page_and_counts_decisions(world, conn):

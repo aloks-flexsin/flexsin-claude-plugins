@@ -35,6 +35,7 @@ and an owner, manager or admin answers it there.
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
 | `taskplan.py` | Project tasks' due dates, labels and estimates, the board's filters, quick add and workload (central task T-55) |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
+| `now.py`, `autofill.py`, `templates/now.html` | Now (decision record 0014): the home page, a live day calendar of the person's to-dos; a time slot and a note in, the project, priority and labels guessed by rules (`todo_guess` keeps each guess and the person's corrections) |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `knowledge.py`, `mcp_knowledge.py` | Project memory (decision record 0013): decisions and why, systems, client commitments, incidents and the access inventory (who holds what, where it is kept, never the secret), with relations, history and supersede; the MCP tools `search_knowledge`, `get_knowledge`, `record_knowledge`, `edit_knowledge`, `link_knowledge`, `supersede_knowledge` |
 | `knowledge_derive.py` | Project memory that fills itself (record 0013, phase 2): plan decisions, blocker answers, failed deploys and stopped runs become entries inside the action's transaction; `python -m central knowledge-backfill`; decisions an agent sends with `post_plan` and `finish_task` |
@@ -672,7 +673,7 @@ Delivery words for real pushes are **unverified** until push is tried live.
 
 ## The frame (UX audit, PR 2; `shell.py`)
 
-- Signed in, `/` goes to **My work**. The frame follows `docs/designs`: a left sidebar (My work with the number of
+- Signed in, `/` goes to **Now** (decision record 0014; see "Now" below). The frame follows `docs/designs`: a left sidebar (Now; My work with the number of
   decisions waiting for you; one **Projects** list, by name, in an order that stays put as you move between projects
   (the open one is highlighted, and swapped in for the last when it would be past the limit), each with its marker:
   waits for you, running or blocked, and a legend of only the markers shown; Admin for admins, a Light | Dark switch,
@@ -774,6 +775,34 @@ What My to-dos had first, for project tasks. None of it changes which task a run
   empty; saving one answers the "needs a person" page.
 - **Tests:** `tests/central/test_taskplan.py`.
 
+## Now (decision record 0014; `now.py`, `autofill.py`)
+
+The home page (`/now`, first in the sidebar): a live day calendar of the person's own to-dos that answers "what do I
+do right now?". A person types only a time slot and a note; the project, priority and labels are filled in for them.
+
+- **Now and Next:** the to-do whose slot holds the present minute (the most urgent when several do), with **Done**,
+  and the next one to start; otherwise "Free until 15:00" or "Nothing planned for the rest of today".
+- **The day** (`?day=yyyy-mm-dd`, with ‹ › and Today): to-dos with a time on that day, placed by start and length
+  (the estimate, else 30 minutes, marked `?`), overlapping ones side by side, from 07:00 to 21:00 or wider when a
+  slot is outside. A red line marks the present minute and moves every 30 s. **No time yet** lists the day's open
+  to-dos without a time (and, on today, overdue ones). The page reloads every 2 minutes unless you are typing.
+- **Adding:** the box takes a slot and a note: `3-4pm call the vendor about the invoice`, `15:00-16:30 review`,
+  `10 to 11am standup`, `3pm 45m deploy` (all todoparse; `3-4` without am/pm or a colon stays text). Dragging down the
+  day (mouse or pen), or tapping it, picks a slot in 15-minute steps and asks only for the note. A note without a time
+  is due on that day with no time. `@project`, `!1` and `#label` typed in the note still win.
+- **Autofill** (`autofill.py`, rules only for now; no network): the project is scored by the note's words against
+  each visible project's name and slug, the person's past to-dos in it and its recent tasks, weighted by how rare each
+  word is; a to-do whose guess the person corrected counts double. With no matching word it is the person's most used
+  recent project, at low confidence. Labels come from the person's own labels (and `meeting`, `bug`, `email`,
+  `review` from everyday words); the priority from words (`urgent`, `asap` -> 1; `deadline`, `client` -> 2;
+  `someday`, `idea` -> 4), else the project's usual one, else 3.
+- **Chips** show each to-do's project, priority and labels; a field the guess filled below 0.5 confidence shows a
+  dashed chip with `?`. Clicking a chip changes it (`POST /now/todos/<n>/chip`), which marks the guess corrected.
+- **Table** `todo_guess` (made by `python -m central init-db`): each guess, which fields it filled, its confidence per
+  field and what the person changed. Before init-db the page works and nothing is kept.
+- Without JavaScript the day is a list in time order, chips are menus with Save, and the box adds slots.
+- **Tests:** `tests/central/test_now.py`, `tests/central/test_autofill.py`.
+
 ## My to-dos (central task T-41; `todos.py`)
 
 Each person's private to-do board for work outside central's projects: a meeting with a prospect, a demo to the CEO,
@@ -794,7 +823,8 @@ today or overdue.
   (1 is the most urgent), `#label` a label (at most 10), `@name` a project (a central project the person sees, by slug
   or name, else kept as a plain name). Dates: `today`, `tomorrow`, a weekday (the next one; today when it is today),
   `next week` (next Monday), `dd/mm` (next year when already past), `dd/mm/yyyy`, `yyyy-mm-dd`. Times: `3pm`,
-  `3:30pm`, `15:00`, optionally after `at`. A time without a date means today. The rest is the title.
+  `3:30pm`, `15:00`, optionally after `at`. A time without a date means today. A slot (`3-4pm`, `15:00-16:30`,
+  `3pm 45m`) also sets the estimate to its length. The rest is the title.
 - **Due dates** are the owner's local date and time (`due_on`, `due_time`). The page's script sends the browser's
   offset from UTC (`tz_offset`, minutes); without it the person's last offset is used. That offset decides "today",
   "overdue" (a past date, or today's time gone) and how the date reads ("Today 15:00", "Fri 4 Dec").

@@ -233,5 +233,5 @@ def theme_post():
 @bp.get("/")
 @login_required
 def home():
-    """Signed in, the first page is My work: what waits for you across projects."""
-    return redirect(url_for("mywork.my_page"))
+    """Signed in, the first page is Now: what to do at this minute (decision record 0014)."""
+    return redirect(url_for("now.now_page"))

@@ -353,6 +353,96 @@
       window.location.reload();
     }, every * 1000);
   }
+  /* Now (decision record 0014): the day's list becomes a timeline. Each slot is placed by its start and end (minutes
+     since midnight) and its column among the ones it overlaps; a line marks the present minute and moves every 30 s.
+     Dragging down the empty day (mouse or pen), or tapping it, picks a slot in 15-minute steps and opens the note box.
+     Without this file the day stays a list in time order and the box above it adds slots. */
+  var nowGrid = document.querySelector("[data-now-grid]");
+  if (nowGrid) {
+    var gStart = parseInt(nowGrid.getAttribute("data-start"), 10), gEnd = parseInt(nowGrid.getAttribute("data-end"), 10);
+    var span = gEnd - gStart, slotsBox = nowGrid.querySelector(".now-slots"), HOUR_PX = 56;
+    var pct = function (m) { return ((m - gStart) / span * 100) + "%"; };
+    var hhmm = function (m) { m = ((m % 1440) + 1440) % 1440; return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); };
+    nowGrid.classList.add("timeline");
+    nowGrid.style.height = (span / 60 * HOUR_PX) + "px";
+    nowGrid.querySelectorAll("[data-slot]").forEach(function (el) {
+      var s = parseInt(el.getAttribute("data-start"), 10), e = parseInt(el.getAttribute("data-end"), 10);
+      var col = parseInt(el.getAttribute("data-col"), 10) || 0, cols = parseInt(el.getAttribute("data-cols"), 10) || 1;
+      el.style.top = pct(s);
+      el.style.height = ((e - s) / span * 100) + "%";
+      el.style.left = (col / cols * 100) + "%";
+      el.style.width = (100 / cols) + "%";
+      if (e - s < 60) el.classList.add("short");
+    });
+    var nowLine = nowGrid.querySelector("[data-now-line]");
+    var placeLine = function () {
+      if (!nowLine) return;
+      var d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+      nowLine.hidden = m < gStart || m >= gEnd;
+      nowLine.style.top = pct(m);
+    };
+    placeLine();
+    setInterval(placeLine, 30000);
+    var scroller = nowGrid.closest(".now-day");
+    if (scroller && nowLine && !nowLine.hidden) scroller.scrollTop = Math.max(0, nowLine.offsetTop - scroller.clientHeight / 3);
+    else if (scroller) scroller.scrollTop = Math.max(0, (8 * 60 - gStart) / 60 * HOUR_PX);
+
+    var pick = document.querySelector("[data-now-pick]");
+    var minuteAt = function (y) {
+      var r = slotsBox.getBoundingClientRect();
+      var m = gStart + (y - r.top) / r.height * span;
+      return Math.max(gStart, Math.min(gEnd, Math.floor(m / 15) * 15));
+    };
+    var ghost = null, from = null, moved = false;
+    var showGhost = function (a, b) {
+      if (!ghost) { ghost = document.createElement("div"); ghost.className = "now-ghost"; slotsBox.appendChild(ghost); }
+      ghost.style.top = pct(a);
+      ghost.style.height = ((b - a) / span * 100) + "%";
+      ghost.textContent = hhmm(a) + "–" + hhmm(b);
+    };
+    var openPick = function (a, b) {
+      if (!pick || typeof pick.showModal !== "function") return;
+      pick.querySelector("[data-pick-start]").value = hhmm(a);
+      pick.querySelector("[data-pick-end]").value = hhmm(b);
+      pick.querySelector("[data-pick-title]").textContent = "New slot " + hhmm(a) + "–" + hhmm(b);
+      pick.showModal();
+      var note = pick.querySelector('input[name="text"]');
+      if (note) note.focus();
+    };
+    var range = function (y) {
+      var m = minuteAt(y), a = Math.min(from, m), b = Math.max(from, m) + 15;
+      return [a, Math.min(b, gEnd)];
+    };
+    var onBlank = function (e) { return !e.target.closest("[data-slot], a, button, details, input, select"); };
+    slotsBox.addEventListener("pointerdown", function (e) {
+      if (!onBlank(e) || e.button !== 0) return;
+      from = minuteAt(e.clientY);
+      moved = false;
+      if (e.pointerType === "touch") return;                 /* a finger scrolls the day; a tap still picks below */
+      slotsBox.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      showGhost(from, from + 30);
+    });
+    slotsBox.addEventListener("pointermove", function (e) {
+      if (from === null || !ghost || e.pointerType === "touch") return;
+      moved = true;
+      var r = range(e.clientY);
+      showGhost(r[0], r[1]);
+    });
+    slotsBox.addEventListener("pointerup", function (e) {
+      if (from === null) return;
+      var r = moved && e.pointerType !== "touch" ? range(e.clientY) : [from, Math.min(from + 30, gEnd)];
+      if (e.pointerType === "touch" && Math.abs(minuteAt(e.clientY) - from) > 15) { from = null; return; }   /* a scroll */
+      from = null;
+      if (ghost) { ghost.remove(); ghost = null; }
+      if (r[1] > r[0]) openPick(r[0], r[1]);
+    });
+    slotsBox.addEventListener("pointercancel", function () { from = null; if (ghost) { ghost.remove(); ghost = null; } });
+    if (pick) pick.addEventListener("click", function (e) {
+      if (e.target.hasAttribute("data-pick-cancel") || e.target === pick) pick.close();
+    });
+  }
+
   /* My to-dos (central task T-41). The page's offset from UTC for quick add and due dates. */
   document.cookie = "tz_offset=" + (-new Date().getTimezoneOffset()) + "; path=/; max-age=31536000; samesite=lax; secure";   /* what "due today" means here */
   document.querySelectorAll("input[data-tz-offset]").forEach(function (el) { el.value = String(-new Date().getTimezoneOffset()); });

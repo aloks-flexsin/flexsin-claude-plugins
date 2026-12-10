@@ -421,6 +421,27 @@ CREATE TABLE IF NOT EXISTS todo_link (
     created_at VARCHAR(32) NOT NULL
 );
 
+-- Autofill guesses for the Now page (decision record 0014): what a guesser (`source` rules or groq) said a to-do's
+-- project, priority and labels were, with a confidence per field (JSON), the fields it filled (`applied`, JSON), whether
+-- it was the one shown, and which fields the person changed afterwards (`corrected`, JSON; `corrected_at`).
+CREATE TABLE IF NOT EXISTS todo_guess (
+    id VARCHAR(64) PRIMARY KEY,
+    todo_id VARCHAR(64) NOT NULL REFERENCES todo (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    source VARCHAR(16) NOT NULL,
+    project_name VARCHAR(100),
+    priority INTEGER,
+    labels TEXT NOT NULL DEFAULT '[]',
+    confidence TEXT NOT NULL DEFAULT '{}',
+    applied TEXT NOT NULL DEFAULT '[]',
+    shown INTEGER NOT NULL DEFAULT 1,
+    model VARCHAR(100),
+    ms INTEGER,
+    corrected TEXT,
+    corrected_at VARCHAR(32),
+    created_at VARCHAR(32) NOT NULL
+);
+
 -- MCP tokens (central task T-53): one account's access for its own Claude through POST /mcp. Only the SHA-256 is
 -- kept. `access` is read, todos (read and change the person's own to-dos) or tasks (also add project tasks).
 CREATE TABLE IF NOT EXISTS mcp_token (
