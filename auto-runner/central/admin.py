@@ -9,7 +9,7 @@
 - The last enabled admin cannot be disabled or demoted (enforced in accounts.py).
 - Every action writes an audit row; the password is never in it. CSRF is checked for every POST in auth.py.
 """
-from flask import Blueprint, abort, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
 
 from . import (accounts, audit, auth, identities, invites, notifications, org, passwords, personal, push, retirement,
                sessions, ui)
@@ -330,6 +330,17 @@ def agent_token(account_id):
                  detail={"target_id": agent["id"], "email": agent["email"], "token": row["prefix"]})
     db.commit()
     return mcp.token_made_page(row, raw, agent=agent)
+
+
+@bp.get("/admin/autofill")
+def autofill_page():
+    """Admins only: which guesser the Now page uses (CENTRAL_AUTOFILL) and how each one did (decision record 0014)."""
+    _require_admin()
+    from . import autofill, config
+    settings = config.autofill(current_app.config)
+    return render_template("admin_autofill.html", settings=dict(settings, key=bool(settings["key"])),
+                           stats=autofill.report(get_db(), auth.now()), fields=autofill.FIELDS,
+                           settle=autofill.SETTLE_HOURS)
 
 
 @bp.get("/admin/retirement")

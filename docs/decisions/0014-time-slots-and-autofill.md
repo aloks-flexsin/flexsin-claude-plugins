@@ -24,15 +24,19 @@ and let central decide the project, priority and labels, including when the note
    shows a dashed `?` chip; one click corrects it, and a corrected to-do counts double in later guesses.
 6. **Every guess is kept** (`todo_guess`): the source, the fields it filled, the confidence per field and what the
    person changed. This is the ground truth for comparing guessers.
-7. **An LLM is next, behind a switch, and needs a person.** The plan is a free Groq model (an OpenAI-compatible
-   API). It would run side by side with the rules in a `compare` mode that alternates which guess is shown, and
-   `CENTRAL_AUTOFILL` (`rules` | `groq` | `compare`, default `rules`) would choose. Sending to-do text to an outside
-   service is a privacy question, and the key is a new secret (0010 §7, 0012), so a person adds `GROQ_API_KEY` to the
-   deployment. Only the redacted note (`ingest.redact_text`), project names and the person's own labels would go out.
-   Any failure falls back to the rules.
+7. **An LLM behind a switch, which a person turns on.** A free Groq model (an OpenAI-compatible API) is the second
+   guesser. `CENTRAL_AUTOFILL` chooses: `rules` (the default), `groq`, or `compare`, which runs both and alternates
+   which guess is shown so neither collects every accepted answer. Sending to-do text to an outside service is a
+   privacy question, and the key is a new secret (0010 §7, 0012), so a person adds `GROQ_API_KEY` to the deployment.
+   Only the redacted note (`ingest.redact_text`), project names and the person's own labels go out; past to-do titles
+   never do. A project or label that wasn't offered is not accepted, and any failure falls back to the rules.
+8. **The winner is chosen from evidence.** Admin > Autofill and `autofill-report` score each guesser against what
+   people kept, and `autofill-eval` replays a person's past to-dos through both. A person then sets
+   `CENTRAL_AUTOFILL`. It needs no code change and is reversible.
 
 ## Consequences
 
 - People enter less and find more. Wrong guesses are visible and cheap to fix, and each fix teaches the next guess.
-- Central still holds no shared secret until a person opts in to the LLM (decision 7).
+- Central still holds no shared secret until a person opts in to the LLM (decision 7). Groq's free tier limits
+  calls per minute; a rate-limited call simply shows the rules' guess.
 - `python -m central init-db` adds `todo_guess`. Until then the page works and keeps no guesses.

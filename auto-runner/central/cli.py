@@ -24,6 +24,13 @@ def build_parser():
     backfill = sub.add_parser("knowledge-backfill", help="turn past plan decisions, blocker answers, failed deploys and "
                               "stopped runs into project memory entries (safe to run again)")
     backfill.add_argument("--project", help="only this project's slug")
+    sub.add_parser("autofill-report", help="how the Now page's guessers did: per source, how often the project, "
+                   "priority and labels were right, how often people corrected them, fallbacks and speed")
+    replay = sub.add_parser("autofill-eval", help="score the rules (and Groq, when GROQ_API_KEY is set here) on one "
+                            "person's past to-dos that have a project")
+    replay.add_argument("--email", required=True)
+    replay.add_argument("--limit", type=int, default=100, help="the newest this many to-dos (default 100)")
+    replay.add_argument("--pause", type=float, default=2.1, help="seconds between Groq calls (default 2.1)")
     smoke = sub.add_parser("mcp-smoke", help="check a live MCP endpoint as a client sees it (token in CENTRAL_MCP_TOKEN)")
     smoke.add_argument("--url", required=True, help="the central service's https address")
     smoke.add_argument("--write", action="store_true", help="also add a to-do and mark it done")
@@ -104,7 +111,46 @@ def main(argv=None, environ=None, out=sys.stdout, err=sys.stderr):
         return init_db(url, out=out, err=err)
     if args.command == "knowledge-backfill":
         return knowledge_backfill(url, args.project, out=out, err=err)
+    if args.command == "autofill-report":
+        return autofill_report(url, out=out)
+    if args.command == "autofill-eval":
+        return autofill_eval(url, args.email, args.limit, args.pause, environ, out=out, err=err)
     return 2
+
+
+def autofill_report(url, out=sys.stdout):
+    """The guessers side by side, from what people kept or changed (decision record 0014)."""
+    import datetime
+    from . import autofill
+    conn = db.connect(url)
+    try:
+        stats = autofill.report(conn, datetime.datetime.now(datetime.timezone.utc))
+    finally:
+        conn.close()
+    for line in autofill.report_lines(stats):
+        print(line, file=out)
+    return 0
+
+
+def autofill_eval(url, email, limit, pause, environ, out=sys.stdout, err=sys.stderr, send=None, sleep=None):
+    """Replay one person's past to-dos through the guessers. Groq runs only with GROQ_API_KEY in this environment."""
+    from . import autofill, config
+    settings = config.autofill({name: environ.get(name) for name in config.AUTOFILL_VARS})
+    conn = db.connect(url)
+    try:
+        account = accounts.find_by_email(conn, email)
+        if account is None:
+            print("no account %s" % email, file=err)
+            return 1
+        stats = autofill.replay(conn, account, settings, send=send, limit=max(1, limit), pause=max(0.0, pause),
+                                sleep=sleep)
+    finally:
+        conn.close()
+    if not settings["key"]:
+        print("GROQ_API_KEY is not set here: the rules only", file=out)
+    for line in autofill.report_lines(stats):
+        print(line, file=out)
+    return 0
 
 
 def knowledge_backfill(url, slug=None, out=sys.stdout, err=sys.stderr):
