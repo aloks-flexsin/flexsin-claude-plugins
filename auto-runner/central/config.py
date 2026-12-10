@@ -8,7 +8,12 @@ REFLECTION_VARS = ("CENTRAL_REFLECTION_PROJECT", "CENTRAL_REFLECTION_ASSIGNEE", 
                    "CENTRAL_REFLECTION_MIN_PROJECTS", "CENTRAL_REFLECTION_DAILY")
 REFLECTION_DEFAULTS = {"min_count": 3, "min_projects": 2, "daily": 3}
 
-ENV_VARS = ("SECRET_KEY", "DATABASE_URL", "CENTRAL_ENV", "PUBLIC_URL", "VERCEL_ENV") + VAPID_VARS + REFLECTION_VARS
+AUTOFILL_VARS = ("CENTRAL_AUTOFILL", "GROQ_API_KEY", "CENTRAL_GROQ_MODEL")
+AUTOFILL_MODES = ("rules", "groq", "compare")
+GROQ_DEFAULT_MODEL = "llama-3.1-8b-instant"
+
+ENV_VARS = (("SECRET_KEY", "DATABASE_URL", "CENTRAL_ENV", "PUBLIC_URL", "VERCEL_ENV") + VAPID_VARS + REFLECTION_VARS
+            + AUTOFILL_VARS)
 
 
 def push_configured(cfg):
@@ -34,6 +39,18 @@ def reflection(cfg):
             "min_projects": _positive_int(cfg.get("CENTRAL_REFLECTION_MIN_PROJECTS"),
                                           REFLECTION_DEFAULTS["min_projects"]),
             "daily": _positive_int(cfg.get("CENTRAL_REFLECTION_DAILY"), REFLECTION_DEFAULTS["daily"])}
+
+
+def autofill(cfg):
+    """The Now page's guesser (decision record 0014) -> {"mode": rules|groq|compare, "asked": the mode as set, "key",
+    "model"}. `CENTRAL_AUTOFILL` unset or unknown is rules; groq and compare without GROQ_API_KEY are rules too
+    (`asked` keeps what was set, so the admin page can say why)."""
+    asked = (cfg.get("CENTRAL_AUTOFILL") or "").strip().lower() or "rules"
+    asked = asked if asked in AUTOFILL_MODES else "rules"
+    key = (cfg.get("GROQ_API_KEY") or "").strip() or None
+    return {"mode": asked if key or asked == "rules" else "rules", "asked": asked, "key": key,
+            "model": (cfg.get("CENTRAL_GROQ_MODEL") or "").strip() or GROQ_DEFAULT_MODEL}
+
 
 MIN_SECRET_KEY_LENGTH = 32
 

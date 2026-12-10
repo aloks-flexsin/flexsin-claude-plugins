@@ -35,7 +35,7 @@ and an owner, manager or admin answers it there.
 | `attachments.py` | Task screenshots (`task_attachment`): `add`, `for_task`, `get`, `delete`; upload, view and delete routes; the 4 MB request cap and its 413 page |
 | `taskplan.py` | Project tasks' due dates, labels and estimates, the board's filters, quick add and workload (central task T-55) |
 | `todos.py`, `todoparse.py`, `todofiles.py` | My to-dos (central task T-41): each person's private to-dos, the quick-add parser and the output-file rules |
-| `now.py`, `autofill.py`, `templates/now.html` | Now (decision record 0014): the home page, a live day calendar of the person's to-dos; a time slot and a note in, the project, priority and labels guessed by rules (`todo_guess` keeps each guess and the person's corrections) |
+| `now.py`, `autofill.py`, `templates/now.html` | Now (decision record 0014): the home page, a live day calendar of the person's to-dos; a time slot and a note in, the project, priority and labels guessed by rules or Groq (`CENTRAL_AUTOFILL`), `todo_guess` keeping each guess and the person's corrections; Admin > Autofill and `autofill-report` / `autofill-eval` compare the guessers |
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `knowledge.py`, `mcp_knowledge.py` | Project memory (decision record 0013): decisions and why, systems, client commitments, incidents and the access inventory (who holds what, where it is kept, never the secret), with relations, history and supersede; the MCP tools `search_knowledge`, `get_knowledge`, `record_knowledge`, `edit_knowledge`, `link_knowledge`, `supersede_knowledge` |
 | `knowledge_derive.py` | Project memory that fills itself (record 0013, phase 2): plan decisions, blocker answers, failed deploys and stopped runs become entries inside the action's transaction; `python -m central knowledge-backfill`; decisions an agent sends with `post_plan` and `finish_task` |
@@ -73,6 +73,9 @@ Listed in `.env.example`; no value is ever kept in the repo.
 | `CENTRAL_REFLECTION_MIN_COUNT` | Occurrences in 30 days that draft a task (default 3). |
 | `CENTRAL_REFLECTION_MIN_PROJECTS` | Projects in 30 days that draft a task (default 2). |
 | `CENTRAL_REFLECTION_DAILY` | At most this many drafts a UTC day (default 3). A missing or unusable number takes the default. |
+| `CENTRAL_AUTOFILL` | Which guesser fills a Now slot's project, priority and labels (decision record 0014): `rules` (default), `groq`, or `compare` (both, the shown one alternating). `groq` and `compare` without `GROQ_API_KEY` are `rules`. |
+| `GROQ_API_KEY` | Groq API key for `groq` and `compare`. A person adds it: notes then go to Groq (secret-looking text redacted, with project names and the person's labels). Never shown on a page. |
+| `CENTRAL_GROQ_MODEL` | Groq model (default `llama-3.1-8b-instant`). |
 
 ## Local run and tests
 
@@ -790,18 +793,31 @@ do right now?". A person types only a time slot and a note; the project, priorit
   `10 to 11am standup`, `3pm 45m deploy` (all todoparse; `3-4` without am/pm or a colon stays text). Dragging down the
   day (mouse or pen), or tapping it, picks a slot in 15-minute steps and asks only for the note. A note without a time
   is due on that day with no time. `@project`, `!1` and `#label` typed in the note still win.
-- **Autofill** (`autofill.py`, rules only for now; no network): the project is scored by the note's words against
+- **Autofill** (`autofill.py`; rules by default, no network): the project is scored by the note's words against
   each visible project's name and slug, the person's past to-dos in it and its recent tasks, weighted by how rare each
   word is; a to-do whose guess the person corrected counts double. With no matching word it is the person's most used
   recent project, at low confidence. Labels come from the person's own labels (and `meeting`, `bug`, `email`,
   `review` from everyday words); the priority from words (`urgent`, `asap` -> 1; `deadline`, `client` -> 2;
   `someday`, `idea` -> 4), else the project's usual one, else 3.
+- **Groq and the comparison** (`CENTRAL_AUTOFILL`, see Environment variables). `groq` asks Groq's OpenAI-compatible
+  API (4 s timeout) with the note (secret-looking text redacted by `ingest.redact_text`), the person's project names
+  and labels, and nothing else. A project or label not offered, or a priority outside 1–4, takes the rules' value; a
+  failed call (status, timeout, rate limit, a reply that is not JSON) shows the rules' guess and is kept with its
+  error. `compare` runs both on every slot and shows Groq's on odd to-do numbers and the rules' on even ones, so
+  neither collects every accepted answer. **Admin > Autofill** (`/admin/autofill`) and `python -m central
+  autofill-report` show, per guesser, how often each filled field matched what the to-do had once done or 24 h old,
+  how often people corrected the shown guess, how often Groq fell back, and the median time.
+  `python -m central autofill-eval --email <someone>` scores both at once on that person's past to-dos with a
+  project (each guessed from its title with itself left out; Groq only with `GROQ_API_KEY` in that shell, 2.1 s
+  apart for the free tier). Then a person sets `CENTRAL_AUTOFILL` to the winner.
 - **Chips** show each to-do's project, priority and labels; a field the guess filled below 0.5 confidence shows a
   dashed chip with `?`. Clicking a chip changes it (`POST /now/todos/<n>/chip`), which marks the guess corrected.
-- **Table** `todo_guess` (made by `python -m central init-db`): each guess, which fields it filled, its confidence per
-  field and what the person changed. Before init-db the page works and nothing is kept.
+- **Table** `todo_guess` (made by `python -m central init-db`, which also adds its `error` column to an older one):
+  each guess, its source and model, which fields it filled, its confidence per field, whether it was shown, the time
+  it took, an LLM error, and what the person changed. Before init-db the page works and nothing is kept.
 - Without JavaScript the day is a list in time order, chips are menus with Save, and the box adds slots.
-- **Tests:** `tests/central/test_now.py`, `tests/central/test_autofill.py`.
+- **Tests:** `tests/central/test_now.py`, `test_autofill.py`, `test_autofill_groq.py` (Groq through a fake sender; no
+  network).
 
 ## My to-dos (central task T-41; `todos.py`)
 

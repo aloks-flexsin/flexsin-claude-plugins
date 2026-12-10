@@ -14,5 +14,6 @@
   <a href="{{ url_for('frictions.frictions_page') }}"{% if active == "frictions" %} aria-current="page"{% endif %}>Runner frictions</a>
   <a href="{{ url_for('admin.agents_page') }}"{% if active == "agents" %} aria-current="page"{% endif %}>Agents</a>
   <a href="{{ url_for('admin.retirement_page') }}"{% if active == "retirement" %} aria-current="page"{% endif %}>Watcher retirement</a>
+  <a href="{{ url_for('admin.autofill_page') }}"{% if active == "autofill" %} aria-current="page"{% endif %}>Autofill</a>
 </nav>
 {%- endmacro %}

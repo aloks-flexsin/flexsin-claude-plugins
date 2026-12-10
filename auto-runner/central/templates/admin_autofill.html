@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_tabs.html" import admin_tabs %}
+{% block title %}Autofill{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="lead">Accounts of everyone who can sign in, the log of every notification sent, and where runners got stuck.</p>
+{{ admin_tabs('autofill') }}
+<div class="page-head">
+  <div><h2>Autofill</h2><p class="lead">On the Now page a person types only a time slot and a note; a guesser fills in
+    the project, priority and labels (decision record 0014). This compares the guessers on what people kept.</p></div>
+</div>
+<section class="block">
+  <h3>In use</h3>
+  <p><strong>{{ {"rules": "Rules", "groq": "Groq", "compare": "Rules and Groq side by side"}[settings.mode] }}</strong>
+    {%- if settings.mode != "rules" %} · model <code>{{ settings.model }}</code>{% endif %}</p>
+  {% if settings.asked != settings.mode %}
+  <p class="alert" role="status"><code>CENTRAL_AUTOFILL</code> is <code>{{ settings.asked }}</code>, but
+    <code>GROQ_API_KEY</code> is not set, so the rules are used.</p>
+  {% endif %}
+  <p class="muted">Set <code>CENTRAL_AUTOFILL</code> to <code>rules</code>, <code>groq</code> or <code>compare</code>
+    in the deployment's environment. Groq needs <code>GROQ_API_KEY</code> (a person adds it: to-do notes then go to
+    Groq, with secret-looking text redacted). In compare mode both guess every slot and the one shown alternates.</p>
+</section>
+<section class="block">
+  <h3>How they did</h3>
+  {% if stats %}
+  <table>
+    <thead><tr><th>Guesser</th><th>Guesses</th><th>Judged</th>{% for f in fields %}<th>{{ f | capitalize }} right</th>{% endfor %}<th>Corrected</th><th>Fell back</th><th>Median ms</th></tr></thead>
+    <tbody>
+    {% for source, s in stats | dictsort %}
+    <tr><td><strong>{{ source }}</strong></td><td>{{ s.guesses }}</td><td>{{ s.judged }}</td>
+      {%- for f in fields %}<td>{{ "–" if s.rate[f] is none else s.rate[f] ~ "%" }}</td>{% endfor %}
+      <td>{{ "–" if s.corrected_rate is none else s.corrected_rate ~ "%" }}</td>
+      <td>{{ "–" if s.error_rate is none else s.error_rate ~ "%" }}</td>
+      <td>{{ "–" if s.ms is none else s.ms }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">A guess is judged once its to-do is done or {{ settle }} hours old, against the values the to-do
+    has then, on the fields the guess filled. "Corrected" counts shown guesses a person changed; "Fell back" counts Groq
+    calls that gave nothing usable. To score both on past to-dos now, run
+    <code>python -m central autofill-eval --email &lt;someone&gt;</code> with <code>GROQ_API_KEY</code> set.</p>
+  {% else %}
+  <p class="empty">No guesses yet: they start when people add slots on the Now page.</p>
+  {% endif %}
+</section>
+{% endblock %}

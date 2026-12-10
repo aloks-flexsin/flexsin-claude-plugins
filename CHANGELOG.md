@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: the Now page can fill in a slot's project, priority and labels with a free Groq LLM as well as the rules (decision record 0014). Set `CENTRAL_AUTOFILL` to `groq`, or to `compare` to run both side by side, and add `GROQ_API_KEY`. Only the note (with secret-looking text redacted), project names and your labels go to Groq, and any failure falls back to the rules. **Admin > Autofill**, `python -m central autofill-report` and `python -m central autofill-eval --email <someone>` show which guesser is more often right, so you can keep the better one. Run `python -m central init-db` to add the new `error` column.
 
 ## [0.41.0] - 2026-12-10
 ### Added

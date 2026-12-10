@@ -402,11 +402,13 @@ def quick_add(db, account, text, moment, tz_offset=None):
                   repeat_days=got.get("repeat_days"), est=got.get("est"))
 
 
-def create_slot(db, account, text, moment, tz_offset=None, day=None, start=None, end=None):
+def create_slot(db, account, text, moment, tz_offset=None, day=None, start=None, end=None, cfg=None):
     """The Now page's add (decision record 0014): a time slot and a note -> the new to-do. The slot is `start`/`end`
     (hh:mm, from dragging on the day), else read from the note (`3-4pm`, `15:00 45m`; todoparse); it is on `day` (the
-    day shown, default today) unless the note names a date. A note with no time is due that day without one. Tokens typed in the note (`@project`, `!1`, `#label`) are kept;
-    autofill guesses the rest, and the guess is kept beside the to-do (autofill.record)."""
+    day shown, default today) unless the note names a date. A note with no time is due that day without one. Tokens
+    typed in the note (`@project`, `!1`, `#label`) are kept; autofill guesses the rest (`cfg`: the app's settings, which
+    pick rules, groq or compare; default the running app's), and every guess is kept beside the to-do
+    (autofill.record)."""
     from . import autofill
     offset = clean_offset(tz_offset, last_offset(db, account))
     today = local_now(offset, moment).date()
@@ -424,13 +426,17 @@ def create_slot(db, account, text, moment, tz_offset=None, day=None, start=None,
     title, notes = got["title"], ""
     if len(title) > MAX_TITLE:
         title, notes = title[:MAX_TITLE - 1].rsplit(" ", 1)[0] + "…", title
-    guess = autofill.guess(db, account, title)
+    if cfg is None:
+        from flask import current_app, has_app_context
+        cfg = current_app.config if has_app_context() else {}
+    number = db.query_one("SELECT COALESCE(MAX(number), 0) + 1 AS n FROM todo WHERE account_id = ?", (account["id"],))["n"]
+    guess, guesses = autofill.choose(db, account, title, number, cfg)
     applied = [f for f in autofill.FIELDS if not got[f]]
     row = create(db, account, title, moment, notes=notes,
                  priority=got["priority"] or guess["priority"], labels=got["labels"] or guess["labels"],
                  due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset,
                  project=got["project"] or guess["project"], repeat_days=got.get("repeat_days"), est=got.get("est"))
-    autofill.record(db, row, guess, applied, _at(moment))
+    autofill.record(db, row, guesses, applied, _at(moment))
     return row
 
 

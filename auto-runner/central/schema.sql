@@ -423,7 +423,8 @@ CREATE TABLE IF NOT EXISTS todo_link (
 
 -- Autofill guesses for the Now page (decision record 0014): what a guesser (`source` rules or groq) said a to-do's
 -- project, priority and labels were, with a confidence per field (JSON), the fields it filled (`applied`, JSON), whether
--- it was the one shown, and which fields the person changed afterwards (`corrected`, JSON; `corrected_at`).
+-- it was the one shown, and which fields the person changed afterwards (`corrected`, JSON; `corrected_at`). `error`
+-- says why an LLM call gave nothing usable (that row is never shown).
 CREATE TABLE IF NOT EXISTS todo_guess (
     id VARCHAR(64) PRIMARY KEY,
     todo_id VARCHAR(64) NOT NULL REFERENCES todo (id) ON DELETE CASCADE,
@@ -437,6 +438,7 @@ CREATE TABLE IF NOT EXISTS todo_guess (
     shown INTEGER NOT NULL DEFAULT 1,
     model VARCHAR(100),
     ms INTEGER,
+    error VARCHAR(200),
     corrected TEXT,
     corrected_at VARCHAR(32),
     created_at VARCHAR(32) NOT NULL

@@ -15,6 +15,12 @@ Rules (`guess_from`, pure: rows in, a dict out; nothing here reads a clock or th
 Each field has a confidence from 0 to 1; below LOW the Now page shows the chip with a `?`.
 `guess(db, account, note)` reads the rows and calls `guess_from`; `record` keeps what was guessed (table `todo_guess`)
 and `mark_corrected` notes when the person changed a guessed field, which makes that project count double next time.
+
+An LLM (Groq's OpenAI-compatible API, `groq_guess_from`) is used only when a person set `CENTRAL_AUTOFILL` to groq or
+compare and put GROQ_API_KEY in the deployment (config.autofill). It is sent the note with secret-looking text
+redacted, the person's project names and labels, and nothing else; any failure falls back to the rules. `choose`
+applies the mode; `report` scores each guesser against what the to-dos ended up with; `replay` scores both on a
+person's past to-dos.
 """
 import collections
 import json
@@ -194,17 +200,19 @@ def guess(db, account, note):
     return guess_from(note, visible, history, task_rows, corrected)
 
 
-def record(db, todo, got, applied, at, shown=True):
-    """Keep a guess for to-do `todo` (`applied`: the fields it filled) and commit. Before init-db made the table this
-    does nothing (the to-do is already saved)."""
+def record(db, todo, guesses, applied, at):
+    """Keep the guesses for to-do `todo` (each with "shown"; `applied`: the fields the shown one filled) and commit.
+    Before init-db made the table this does nothing (the to-do is already saved)."""
     from . import db as _db
     try:
-        db.execute("INSERT INTO todo_guess (id, todo_id, account_id, source, project_name, priority, labels, confidence,"
-                   " applied, shown, model, ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (secrets.token_hex(16), todo["id"], todo["account_id"], got.get("source") or "rules",
-                    got.get("project"), got.get("priority"), json.dumps(got.get("labels") or []),
-                    json.dumps(got.get("confidence") or {}), json.dumps(list(applied)), 1 if shown else 0,
-                    got.get("model"), got.get("ms"), at))
+        for got in guesses:
+            db.execute("INSERT INTO todo_guess (id, todo_id, account_id, source, project_name, priority, labels,"
+                       " confidence, applied, shown, model, ms, error, created_at)"
+                       " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (secrets.token_hex(16), todo["id"], todo["account_id"], got.get("source") or "rules",
+                        got.get("project"), got.get("priority"), json.dumps(got.get("labels") or []),
+                        json.dumps(got.get("confidence") or {}), json.dumps(list(applied)),
+                        1 if got.get("shown", True) else 0, got.get("model"), got.get("ms"), got.get("error"), at))
         db.commit()
     except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
         if not _db.schema_missing(exc):
@@ -251,3 +259,272 @@ def unsure(info, field):
     if not info or field not in info["applied"] or field in info["corrected"]:
         return False
     return (info["confidence"].get(field) or 0) < LOW
+
+
+# ---------- an LLM through Groq (decision record 0014, decision 7) ----------
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_TIMEOUT = 4                  # seconds; a slower answer falls back to the rules
+MAX_CANDIDATES = 60               # project names and labels sent with a note
+MAX_NOTE = 500
+PROMPT = ("You file a person's to-do. Reply with JSON only: {\"project\": one name from PROJECTS or null, "
+          "\"priority\": 1 (most urgent) to 4, \"labels\": up to 2 from LABELS, \"confidence\": {\"project\": 0..1, "
+          "\"priority\": 0..1, \"labels\": 0..1}}. Choose only from the lists; never invent a project or a label. Use "
+          "null for project when nothing fits.")
+
+
+class LLMError(RuntimeError):
+    """The LLM gave nothing usable (network, status, timeout, or a reply that is not the JSON asked for)."""
+
+
+def groq_sender(url, headers, body, timeout):
+    """POST `body` as JSON -> the parsed JSON reply; raises LLMError on any failure. Tests put a fake in
+    app.config["LLM_SENDER"] instead, so they never reach the network."""
+    import urllib.error
+    import urllib.request
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers=dict(headers, **{"Content-Type": "application/json"}))
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:      # noqa: S310 - a fixed https URL
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise LLMError("HTTP %d" % exc.code)
+    except (OSError, ValueError) as exc:
+        raise LLMError(type(exc).__name__)
+
+
+def _vocab(history):
+    """The labels a person can be given: their own (most recent first), then the everyday ones."""
+    seen = []
+    for h in history:
+        for label in _labels_of(h):
+            if label not in seen:
+                seen.append(label)
+    return (seen + [x for x in LABEL_WORDS if x not in seen])[:MAX_CANDIDATES]
+
+
+def _names(project_rows, history):
+    names = {p["name"].lower(): p["name"] for p in project_rows}
+    for h in history:
+        if h.get("project_name"):
+            names.setdefault(h["project_name"].lower(), h["project_name"])
+    return list(names.values())[:MAX_CANDIDATES]
+
+
+def _unit(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(min(1.0, max(0.0, number)), 2)
+
+
+def groq_guess_from(note, project_rows, history, rules, settings, send, clock=None):
+    """The LLM's guess for `note` -> the shape of `guess_from` with "source": "groq", "model", "ms" and "kept". A field
+    it left out or got wrong (a project or label not offered, a priority outside 1-4) takes the rules' value and is
+    listed in "kept". Only the redacted note, project names and the person's labels are sent. Raises LLMError when
+    nothing usable came back."""
+    import time
+    from . import ingest
+    names, labels = _names(project_rows, history), _vocab(history)
+    body = {"model": settings["model"], "temperature": 0, "max_tokens": 200, "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": PROMPT},
+                         {"role": "user", "content": "PROJECTS: %s\nLABELS: %s\nNOTE: %s" % (
+                             json.dumps(names), json.dumps(labels), ingest.redact_text((note or "")[:MAX_NOTE]))}]}
+    clock = clock or time.monotonic
+    started = clock()
+    reply = send(GROQ_URL, {"Authorization": "Bearer %s" % settings["key"]}, body, GROQ_TIMEOUT)
+    ms = int((clock() - started) * 1000)
+    try:
+        answer = json.loads(reply["choices"][0]["message"]["content"])
+        if not isinstance(answer, dict):
+            raise ValueError
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise LLMError("the reply is not the JSON asked for")
+    conf = answer.get("confidence") if isinstance(answer.get("confidence"), dict) else {}
+    out = {"source": "groq", "model": settings["model"], "ms": ms, "kept": [], "confidence": {}}
+
+    def keep(field):
+        out[field], out["confidence"][field] = rules[field], rules["confidence"][field]
+        out["kept"].append(field)
+
+    by_lower = {n.lower(): n for n in names}
+    project = answer.get("project")
+    if project is None or (isinstance(project, str) and project.strip().lower() in ("", "null", "none")):
+        out["project"], out["confidence"]["project"] = None, 0.0
+    elif isinstance(project, str) and project.strip().lower() in by_lower:
+        out["project"], out["confidence"]["project"] = by_lower[project.strip().lower()], _unit(conf.get("project"))
+    else:
+        keep("project")
+    priority = answer.get("priority")
+    if not isinstance(priority, bool) and str(priority).strip() in ("1", "2", "3", "4"):
+        out["priority"], out["confidence"]["priority"] = int(str(priority).strip()), _unit(conf.get("priority"))
+    else:
+        keep("priority")
+    got, allowed = answer.get("labels"), {x.lower(): x for x in labels}
+    if isinstance(got, list) and all(isinstance(x, str) and x.strip().lstrip("#").lower() in allowed for x in got):
+        picked = []
+        for x in got:
+            label = allowed[x.strip().lstrip("#").lower()]
+            if label not in picked:
+                picked.append(label)
+        out["labels"] = picked[:MAX_LABELS]
+        out["confidence"]["labels"] = _unit(conf.get("labels")) if picked else 0.0
+    else:
+        keep("labels")
+    if len(out["kept"]) == len(FIELDS):
+        raise LLMError("no usable field in the reply")
+    return out
+
+
+def choose(db, account, note, number, cfg):
+    """Every guess for a new to-do (number `number`) under the configured mode -> (the guess to apply, [each guess to
+    keep, with "shown"]). rules: the rules. groq: the LLM, else the rules. compare: both, the LLM's shown on odd numbers
+    and the rules' on even ones, so neither collects every accepted answer. A failed LLM call is kept with its error
+    (never shown) and the rules' guess is applied."""
+    from . import config
+    settings = config.autofill(cfg)
+    visible, history, task_rows, corrected = rows_for(db, account)
+    rules = guess_from(note, visible, history, task_rows, corrected)
+    if settings["mode"] == "rules":
+        return rules, [dict(rules, shown=True)]
+    try:
+        llm = groq_guess_from(note, visible, history, rules, settings, cfg.get("LLM_SENDER") or groq_sender)
+    except LLMError as exc:
+        failed = {"source": "groq", "model": settings["model"], "project": None, "priority": None, "labels": [],
+                  "confidence": {}, "error": str(exc)[:200], "shown": False}
+        return rules, [dict(rules, shown=True), failed]
+    show_llm = settings["mode"] == "groq" or number % 2 == 1
+    return (llm if show_llm else rules), [dict(rules, shown=not show_llm), dict(llm, shown=show_llm)]
+
+
+# ---------- comparing the guessers ----------
+
+SETTLE_HOURS = 24                 # a guess is judged once its to-do is done or this old
+
+
+def _same(field, guessed, actual):
+    if field == "project":
+        return (guessed or "").strip().lower() == (actual or "").strip().lower()
+    if field == "labels":
+        return sorted(guessed or []) == sorted(actual or [])
+    return guessed == actual
+
+
+def _median(values):
+    values = sorted(values)
+    if not values:
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) // 2
+
+
+def _empty_stats():
+    return {"guesses": 0, "judged": 0, "shown": 0, "corrected": 0, "errors": 0, "ms": [],
+            "fields": {f: [0, 0] for f in FIELDS}}
+
+
+def _finish(stats):
+    for s in stats.values():
+        s["ms"] = _median(s["ms"])
+        s["rate"] = {f: (round(100.0 * right / total) if total else None) for f, (right, total) in s["fields"].items()}
+        s["corrected_rate"] = round(100.0 * s["corrected"] / s["shown"]) if s["shown"] else None
+        s["error_rate"] = round(100.0 * s["errors"] / s["guesses"]) if s["guesses"] else None
+    return stats
+
+
+def report(db, moment, account_id=None):
+    """How each guesser did -> {source: {"guesses", "judged", "rate": {field: % right or None}, "corrected_rate" (% of
+    shown guesses the person changed), "error_rate" (% of calls that fell back), "ms" (median)}}. A guess is judged
+    against its to-do's values once the to-do is done or SETTLE_HOURS old, on the fields autofill filled (typed tokens
+    are no test). Before init-db: {}."""
+    import datetime
+    from . import db as _db, sessions
+    cut = sessions.iso(moment - datetime.timedelta(hours=SETTLE_HOURS))
+    sql = ("SELECT g.source, g.project_name, g.priority, g.labels, g.applied, g.shown, g.ms, g.error, g.corrected,"
+           " t.project_name AS t_project, t.priority AS t_priority, t.labels AS t_labels, t.status, t.created_at AS t_at"
+           " FROM todo_guess g JOIN todo t ON t.id = g.todo_id")
+    try:
+        rows = db.query(sql + (" WHERE g.account_id = ?" if account_id else ""), (account_id,) if account_id else ())
+    except Exception as exc:                            # noqa: BLE001 - only a missing table is forgiven
+        if not _db.schema_missing(exc):
+            raise
+        db.rollback()
+        return {}
+    stats = {}
+    for r in rows:
+        s = stats.setdefault(r["source"], _empty_stats())
+        s["guesses"] += 1
+        if r["error"]:
+            s["errors"] += 1
+            continue
+        if r["ms"] is not None:
+            s["ms"].append(r["ms"])
+        if r["shown"]:
+            s["shown"] += 1
+            s["corrected"] += 1 if json.loads(r["corrected"] or "[]") else 0
+        if r["status"] != "done" and (r["t_at"] or "") > cut:
+            continue
+        s["judged"] += 1
+        guessed = {"project": r["project_name"], "priority": r["priority"], "labels": json.loads(r["labels"] or "[]")}
+        actual = {"project": r["t_project"], "priority": r["t_priority"], "labels": _labels_of({"labels": r["t_labels"]})}
+        for f in json.loads(r["applied"] or "[]"):
+            if f in FIELDS:
+                s["fields"][f][1] += 1
+                s["fields"][f][0] += 1 if _same(f, guessed[f], actual[f]) else 0
+    return _finish(stats)
+
+
+def replay(db, account, settings, send=None, limit=100, pause=0.0, sleep=None):
+    """Score the guessers on the person's own past to-dos that have a project (newest `limit`): each is guessed from
+    its title alone, with itself left out of the history, and compared with what it has. The rules always; the LLM too
+    when `settings` (config.autofill) has a key, `pause` seconds apart (Groq's free tier allows about 30 calls a
+    minute). -> {source: stats as in `report`}."""
+    import time
+    sleep = sleep or time.sleep
+    visible, history, task_rows, corrected = rows_for(db, account)
+    targets = [h for h in history if h.get("project_name")][:limit]
+    stats = {"rules": _empty_stats()}
+    if settings.get("key"):
+        stats["groq"] = _empty_stats()
+    for i, t in enumerate(targets):
+        others = [h for h in history if h["id"] != t["id"]]
+        actual = {"project": t["project_name"], "priority": t["priority"], "labels": _labels_of(t)}
+        rules = guess_from(t["title"], visible, others, task_rows, corrected - {t["id"]})
+        guesses = {"rules": rules}
+        if "groq" in stats:
+            if i and pause:
+                sleep(pause)
+            try:
+                guesses["groq"] = groq_guess_from(t["title"], visible, others, rules, settings, send or groq_sender)
+            except LLMError:
+                stats["groq"]["guesses"] += 1
+                stats["groq"]["errors"] += 1
+        for source, got in guesses.items():
+            s = stats[source]
+            s["guesses"] += 1
+            s["judged"] += 1
+            if got.get("ms") is not None:
+                s["ms"].append(got["ms"])
+            for f in FIELDS:
+                if f != "project" and not actual[f]:
+                    continue                            # no priority or labels on it: nothing to compare
+                s["fields"][f][1] += 1
+                s["fields"][f][0] += 1 if _same(f, got[f], actual[f]) else 0
+    return _finish(stats)
+
+
+def report_lines(stats):
+    """The CLI's table of `report` or `replay`."""
+    if not stats:
+        return ["no guesses yet"]
+    lines = ["%-6s %7s %6s %8s %9s %7s %10s %8s %8s" % ("source", "guesses", "judged", "project", "priority", "labels",
+                                                        "corrected", "errors", "ms")]
+    pct = lambda v: "-" if v is None else "%d%%" % v                          # noqa: E731
+    for source in sorted(stats):
+        s = stats[source]
+        lines.append("%-6s %7d %6d %8s %9s %7s %10s %8s %8s" % (
+            source, s["guesses"], s["judged"], pct(s["rate"]["project"]), pct(s["rate"]["priority"]),
+            pct(s["rate"]["labels"]), pct(s["corrected_rate"]), pct(s["error_rate"]),
+            "-" if s["ms"] is None else s["ms"]))
+    return lines
