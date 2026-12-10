@@ -96,11 +96,15 @@ def test_nothing_usable_is_an_error(answer):
 
 
 def test_the_real_sender_turns_failures_into_llm_errors(monkeypatch):
+    seen = {}
+
     def refuse(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, None)
+        seen["agent"] = request.get_header("User-agent")
+        raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, io.BytesIO(b'{"error": "rate  limit"}'))
     monkeypatch.setattr("urllib.request.urlopen", refuse)
-    with pytest.raises(autofill.LLMError, match="HTTP 429"):
-        autofill.groq_sender(autofill.GROQ_URL, {}, {"a": 1}, 1)
+    with pytest.raises(autofill.LLMError, match=r'HTTP 429: \{"error": "rate limit"\}'):
+        autofill.groq_sender(autofill.GROQ_URL, {"Authorization": "Bearer gsk_x"}, {"a": 1}, 1)
+    assert seen["agent"] == autofill.USER_AGENT and "Python-urllib" not in seen["agent"]
 
     def offline(request, timeout):
         raise TimeoutError()
@@ -190,6 +194,8 @@ def test_replay_scores_both_on_past_todos(conn, world):
     stats = autofill.replay(conn, me, GROQ, send=fake, pause=2.1, sleep=slept.append)
     assert stats["rules"]["guesses"] == 4 and stats["groq"]["errors"] == 1 and slept == [2.1, 2.1, 2.1]
     assert stats["groq"]["rate"]["project"] == 100 and stats["groq"]["error_rate"] == 25
+    assert stats["groq"]["reasons"] == {"HTTP 429": 1}
+    assert "groq failed 1 time: HTTP 429" in autofill.report_lines(stats)
     only_rules = autofill.replay(conn, me, dict(GROQ, key=None))
     assert set(only_rules) == {"rules"} and only_rules["rules"]["rate"]["priority"] is not None
 

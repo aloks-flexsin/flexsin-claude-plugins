@@ -809,7 +809,9 @@ do right now?". A person types only a time slot and a note; the project, priorit
   how often people corrected the shown guess, how often Groq fell back, and the median time.
   `python -m central autofill-eval --email <someone>` scores both at once on that person's past to-dos with a
   project (each guessed from its title with itself left out; Groq only with `GROQ_API_KEY` in that shell, 2.1 s
-  apart for the free tier). Then a person sets `CENTRAL_AUTOFILL` to the winner.
+  apart for the free tier). Each distinct Groq failure is printed under the table with the reason Groq gave (a 403 or
+  401 means the key or the request was refused; Groq's front end needs the User-Agent central sends). The key must be
+  in the shell's environment: central reads no `.env` file. Then a person sets `CENTRAL_AUTOFILL` to the winner.
 - **Chips** show each to-do's project, priority and labels; a field the guess filled below 0.5 confidence shows a
   dashed chip with `?`. Clicking a chip changes it (`POST /now/todos/<n>/chip`), which marks the guess corrected.
 - **Table** `todo_guess` (made by `python -m central init-db`, which also adds its `error` column to an older one):
