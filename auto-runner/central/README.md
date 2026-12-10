@@ -783,6 +783,7 @@ What My to-dos had first, for project tasks. None of it changes which task a run
 The home page (`/now`, first in the sidebar): a live day calendar of the person's own to-dos that answers "what do I
 do right now?". A person types only a time slot and a note; the project, priority and labels are filled in for them.
 
+- **Full screen:** the day bar's button (or the F key) hides the menus and lets the day fill the window, with Now and Next shrunk to a strip; Esc leaves it, and the choice is remembered in the browser so a wall screen that reloads comes back the same way.
 - **Now and Next:** the to-do whose slot holds the present minute (the most urgent when several do), with **Done**,
   and the next one to start; otherwise "Free until 15:00" or "Nothing planned for the rest of today".
 - **The day** (`?day=yyyy-mm-dd`, with ‹ › and Today): to-dos with a time on that day, placed by start and length

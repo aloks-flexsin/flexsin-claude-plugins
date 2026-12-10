@@ -3,6 +3,9 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: the Now page has a Full screen mode (day bar button or the F key): no menus, the day fills the window, Esc leaves it.
+
 ### Fixed
 - Central: Groq's reasoning models (such as `openai/gpt-oss-20b`) no longer fail with `json_validate_failed`: the reply limit is raised so the JSON is not cut off, and their reasoning effort is set to low. A failed call now keeps more of Groq's error text. The default `CENTRAL_GROQ_MODEL` is `openai/gpt-oss-20b`, since `llama-3.1-8b-instant` is not available to every account.
 ### Fixed
