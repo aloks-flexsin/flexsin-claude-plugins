@@ -69,7 +69,7 @@ def test_a_good_answer_is_used_and_only_names_labels_and_the_redacted_note_go_ou
     call = fake.calls[0]
     assert call["url"] == autofill.GROQ_URL and call["headers"]["Authorization"] == "Bearer gsk_test"
     assert call["timeout"] == autofill.GROQ_TIMEOUT and call["body"]["model"] == GROQ["model"]
-    assert call["body"]["max_tokens"] == autofill.MAX_REPLY and "reasoning_effort" not in call["body"]
+    assert call["body"]["max_tokens"] == autofill.MAX_REPLY
     sent = call["body"]["messages"][1]["content"]
     assert "sk-aaaa" not in sent and "[redacted]" in sent
     assert '"Alpha"' in sent and '"Billing Portal"' in sent and '"Shop"' in sent and '"urgent-fix"' in sent
@@ -117,8 +117,10 @@ def test_the_real_sender_turns_failures_into_llm_errors(monkeypatch):
 def test_a_reasoning_model_gets_a_short_reasoning_effort_and_room_for_the_json():
     fake = Fake(reply(project="Alpha", priority=2, labels=[]))
     autofill.groq_guess_from("x", [ALPHA], [], rules_for("x"), dict(GROQ, model="openai/gpt-oss-20b"), fake)
-    body = fake.calls[0]["body"]
-    assert body["reasoning_effort"] == "low" and body["max_tokens"] >= 1000
+    autofill.groq_guess_from("x", [ALPHA], [], rules_for("x"), dict(GROQ, model="some/other-model"), fake)
+    reasoning, other = fake.calls[0]["body"], fake.calls[1]["body"]
+    assert reasoning["reasoning_effort"] == "low" and reasoning["max_tokens"] >= 1000
+    assert "reasoning_effort" not in other
 
 
 # ---------- the mode, with the database ----------
