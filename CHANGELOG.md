@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.41.0] - 2026-12-10
 ### Added
 - Central: **Now**, the new home page (decision record 0014). It is a live day calendar of your own to-dos: what to do this minute, what's next, and the day as a timeline with a line at the present time. Type only a time slot and a note (`3-4pm call the vendor about the invoice`), or drag down the day to pick the slot. Central fills in the project, priority and labels from your projects and past to-dos; a guess it is unsure of shows a `?` chip that one click corrects, and corrections improve later guesses. Quick add also reads slots such as `3-4pm` and `15:00 45m`. Run `python -m central init-db` to add the `todo_guess` table.
 - Central: the repository setup check (`whoami` with `repo`) now lists blanket deny rules that stop a Claude session from pushing its branch or opening its pull request, such as the `Bash(git push:*)` the runner's setup wrote before 0.14.0, and asks for them to be taken out in the setup pull request. Setup version 3: every repository confirmed at version 2 is asked once more before `claim_next`, `post_plan` and `finish_task` work there.
