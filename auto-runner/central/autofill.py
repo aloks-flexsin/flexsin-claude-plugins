@@ -264,6 +264,7 @@ def unsure(info, field):
 # ---------- an LLM through Groq (decision record 0014, decision 7) ----------
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+USER_AGENT = "auto-runner-central/1.0"   # Groq's front end refuses Python's default urllib agent with a 403
 GROQ_TIMEOUT = 4                  # seconds; a slower answer falls back to the rules
 MAX_CANDIDATES = 60               # project names and labels sent with a note
 MAX_NOTE = 500
@@ -283,12 +284,18 @@ def groq_sender(url, headers, body, timeout):
     import urllib.error
     import urllib.request
     request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers=dict(headers, **{"Content-Type": "application/json"}))
+                                     headers=dict(headers, **{"Content-Type": "application/json",
+                                                              "Accept": "application/json",
+                                                              "User-Agent": USER_AGENT}))
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:      # noqa: S310 - a fixed https URL
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise LLMError("HTTP %d" % exc.code)
+        try:                                            # Groq says why in the body; never the request, so no key
+            why = " ".join(exc.read(300).decode("utf-8", "replace").split())
+        except Exception:                               # noqa: BLE001 - the status alone is enough
+            why = ""
+        raise LLMError(("HTTP %d: %s" % (exc.code, why)) if why else "HTTP %d" % exc.code)
     except (OSError, ValueError) as exc:
         raise LLMError(type(exc).__name__)
 
@@ -420,7 +427,7 @@ def _median(values):
 
 
 def _empty_stats():
-    return {"guesses": 0, "judged": 0, "shown": 0, "corrected": 0, "errors": 0, "ms": [],
+    return {"guesses": 0, "judged": 0, "shown": 0, "corrected": 0, "errors": 0, "ms": [], "reasons": {},
             "fields": {f: [0, 0] for f in FIELDS}}
 
 
@@ -457,6 +464,7 @@ def report(db, moment, account_id=None):
         s["guesses"] += 1
         if r["error"]:
             s["errors"] += 1
+            s["reasons"][r["error"]] = s["reasons"].get(r["error"], 0) + 1
             continue
         if r["ms"] is not None:
             s["ms"].append(r["ms"])
@@ -497,9 +505,11 @@ def replay(db, account, settings, send=None, limit=100, pause=0.0, sleep=None):
                 sleep(pause)
             try:
                 guesses["groq"] = groq_guess_from(t["title"], visible, others, rules, settings, send or groq_sender)
-            except LLMError:
+            except LLMError as exc:
                 stats["groq"]["guesses"] += 1
                 stats["groq"]["errors"] += 1
+                why = str(exc)[:200]
+                stats["groq"]["reasons"][why] = stats["groq"]["reasons"].get(why, 0) + 1
         for source, got in guesses.items():
             s = stats[source]
             s["guesses"] += 1
@@ -527,4 +537,7 @@ def report_lines(stats):
             source, s["guesses"], s["judged"], pct(s["rate"]["project"]), pct(s["rate"]["priority"]),
             pct(s["rate"]["labels"]), pct(s["corrected_rate"]), pct(s["error_rate"]),
             "-" if s["ms"] is None else s["ms"]))
+    for source in sorted(stats):
+        for why, count in sorted(stats[source].get("reasons", {}).items(), key=lambda x: -x[1]):
+            lines.append("%s failed %d time%s: %s" % (source, count, "" if count == 1 else "s", why))
     return lines

@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: Groq calls from `python -m central autofill-eval` and the Now page now send a User-Agent (Groq's front end refuses Python's default one with a 403), and a failed call keeps the reason Groq gave. `autofill-eval` prints each distinct failure under its table, instead of only an error percentage.
 
 ## [0.42.0] - 2026-12-10
 ### Added
