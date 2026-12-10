@@ -75,7 +75,7 @@ Listed in `.env.example`; no value is ever kept in the repo.
 | `CENTRAL_REFLECTION_DAILY` | At most this many drafts a UTC day (default 3). A missing or unusable number takes the default. |
 | `CENTRAL_AUTOFILL` | Which guesser fills a Now slot's project, priority and labels (decision record 0014): `rules` (default), `groq`, or `compare` (both, the shown one alternating). `groq` and `compare` without `GROQ_API_KEY` are `rules`. |
 | `GROQ_API_KEY` | Groq API key for `groq` and `compare`. A person adds it: notes then go to Groq (secret-looking text redacted, with project names and the person's labels). Never shown on a page. |
-| `CENTRAL_GROQ_MODEL` | Groq model (default `llama-3.1-8b-instant`). |
+| `CENTRAL_GROQ_MODEL` | Groq model (default `openai/gpt-oss-20b`). |
 
 ## Local run and tests
 

@@ -268,6 +268,7 @@ USER_AGENT = "auto-runner-central/1.0"   # Groq's front end refuses Python's def
 GROQ_TIMEOUT = 4                  # seconds; a slower answer falls back to the rules
 MAX_CANDIDATES = 60               # project names and labels sent with a note
 MAX_NOTE = 500
+MAX_REPLY = 1500                  # tokens; a reasoning model spends part of them thinking before the JSON
 PROMPT = ("You file a person's to-do. Reply with JSON only: {\"project\": one name from PROJECTS or null, "
           "\"priority\": 1 (most urgent) to 4, \"labels\": up to 2 from LABELS, \"confidence\": {\"project\": 0..1, "
           "\"priority\": 0..1, \"labels\": 0..1}}. Choose only from the lists; never invent a project or a label. Use "
@@ -292,7 +293,7 @@ def groq_sender(url, headers, body, timeout):
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         try:                                            # Groq says why in the body; never the request, so no key
-            why = " ".join(exc.read(300).decode("utf-8", "replace").split())
+            why = " ".join(exc.read(700).decode("utf-8", "replace").split())
         except Exception:                               # noqa: BLE001 - the status alone is enough
             why = ""
         raise LLMError(("HTTP %d: %s" % (exc.code, why)) if why else "HTTP %d" % exc.code)
@@ -334,10 +335,12 @@ def groq_guess_from(note, project_rows, history, rules, settings, send, clock=No
     import time
     from . import ingest
     names, labels = _names(project_rows, history), _vocab(history)
-    body = {"model": settings["model"], "temperature": 0, "max_tokens": 200, "response_format": {"type": "json_object"},
+    body = {"model": settings["model"], "temperature": 0, "max_tokens": MAX_REPLY, "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": PROMPT},
                          {"role": "user", "content": "PROJECTS: %s\nLABELS: %s\nNOTE: %s" % (
                              json.dumps(names), json.dumps(labels), ingest.redact_text((note or "")[:MAX_NOTE]))}]}
+    if "gpt-oss" in settings["model"]:                  # a reasoning model: keep its thinking short so the JSON fits
+        body["reasoning_effort"] = "low"
     clock = clock or time.monotonic
     started = clock()
     reply = send(GROQ_URL, {"Authorization": "Bearer %s" % settings["key"]}, body, GROQ_TIMEOUT)

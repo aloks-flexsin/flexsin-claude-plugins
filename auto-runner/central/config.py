@@ -10,7 +10,7 @@ REFLECTION_DEFAULTS = {"min_count": 3, "min_projects": 2, "daily": 3}
 
 AUTOFILL_VARS = ("CENTRAL_AUTOFILL", "GROQ_API_KEY", "CENTRAL_GROQ_MODEL")
 AUTOFILL_MODES = ("rules", "groq", "compare")
-GROQ_DEFAULT_MODEL = "llama-3.1-8b-instant"
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-20b"
 
 ENV_VARS = (("SECRET_KEY", "DATABASE_URL", "CENTRAL_ENV", "PUBLIC_URL", "VERCEL_ENV") + VAPID_VARS + REFLECTION_VARS
             + AUTOFILL_VARS)
