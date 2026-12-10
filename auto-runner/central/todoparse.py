@@ -11,6 +11,9 @@ Tokens (each a whole word, anywhere in the line; the rest is the title):
 - A date: `today`, `tomorrow` (`tmrw`), a weekday (`mon` ... `sunday`: the next one, today when it is today),
   `next week` (next Monday), `dd/mm`, `dd/mm/yyyy` or `yyyy-mm-dd` (a dd/mm already past this year means next year).
 - A time: `3pm`, `3:30pm`, `15:00`, optionally after `at`.
+- A time slot (the Now page): `3-4pm`, `3pm-4:30pm`, `15:00-16:30`, `10 to 11am`, `3pm - 4pm`, or a time and a length
+  (`3pm 45m`, `15:00 1h30m`) -> `due_time` (the start) and `est` (the length, unless `~` gave one). The end needs am/pm
+  or a colon (`3-4` is text); a start without am/pm takes the end's, or the other one when that would start later.
 - An estimate (central task T-43): `~2h`, `~1.5h`, `~90m`, `~1h30m` -> `est` (the text after `~`).
 - A schedule (central task T-42): `every day`, `every weekday`, `every weekend`, `every mon wed fri` or
   `every mon,wed,fri` -> `repeat_days` (seven 0/1 characters, Monday first). `every` with no day after it is text.
@@ -31,6 +34,10 @@ ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 TIME12 = re.compile(r"^(\d{1,2})(?::(\d{2}))?(am|pm)$", re.I)
 TIME24 = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 MAX_LABELS = 10
+RANGE = re.compile(r"^(\d{1,2}(?::\d{2})?(?:am|pm)?)[-–](\d{1,2}(?::\d{2})?(?:am|pm)?)$", re.I)
+BARE = re.compile(r"^(\d{1,2})(?::(\d{2}))?$")
+RANGE_WORDS = ("-", "–", "to", "till", "until")
+LENGTH = re.compile(r"^(\d+(?:\.\d+)?h(?:\d+m)?|\d+m(?:in)?)$", re.I)
 ESTIMATE = re.compile(r"^~(\d+(?:\.\d+)?h(?:\d+m)?|\d+(?:\.\d+)?|\d+m)$", re.I)
 EVERY = {"day": "1111111", "days": "1111111", "weekday": "1111100", "weekdays": "1111100", "weekend": "0000011",
          "weekends": "0000011"}
@@ -99,7 +106,49 @@ def _time(word):
     return None
 
 
-TOKENS = ("priority", "label", "project", "date", "time", "estimate", "every")
+def _minutes(hhmm):
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
+def _range(start, end):
+    """Two words of a time slot -> (start "hh:mm", length in minutes) or None. The end must be a time with am/pm or a
+    colon; a bare start takes the end's am/pm (or the other one when that would start after the end). An end before the
+    start runs past midnight."""
+    to = _time(end)
+    if not to:
+        return None
+    frm = _time(start)
+    if not frm:
+        m = BARE.match(start)
+        if not m:
+            return None
+        suffix = TIME12.match(end)
+        if suffix:
+            options = [suffix.group(3).lower()] + [x for x in ("am", "pm") if x != suffix.group(3).lower()]
+            tries = [_time("%s%s" % (start, x)) for x in options]
+            frm = next((t for t in tries if t and _minutes(t) < _minutes(to)), tries[0])
+        elif 0 <= int(m.group(1)) <= 23 and int(m.group(2) or 0) <= 59:
+            frm = "%02d:%02d" % (int(m.group(1)), int(m.group(2) or 0))
+        if not frm:
+            return None
+    length = (_minutes(to) - _minutes(frm)) % (24 * 60)
+    return (frm, length) if length else None
+
+
+def _slot(words, i):
+    """A time slot starting at words[i] -> (start, length, how many words it used) or None."""
+    m = RANGE.match(words[i])
+    if m:
+        got = _range(m.group(1), m.group(2))
+        return (got[0], got[1], 1) if got else None
+    if i + 2 < len(words) and words[i + 1].lower() in RANGE_WORDS:
+        got = _range(words[i], words[i + 2])
+        if got:
+            return got[0], got[1], 3
+    return None
+
+
+TOKENS = ("priority", "label", "project", "date", "time", "estimate", "every", "slot")
 
 
 def parse(text, today, only=TOKENS):
@@ -110,6 +159,7 @@ def parse(text, today, only=TOKENS):
     out = {"title": "", "priority": None, "labels": [], "project": None, "due_on": None, "due_time": None,
            "repeat_days": None, "est": None}
     keep = []
+    slot_est = None
     i = 0
     while i < len(words):
         word, low = words[i], words[i].lower()
@@ -122,6 +172,16 @@ def parse(text, today, only=TOKENS):
             out["est"] = word[1:]
             i += 1
             continue
+        if "slot" in only and out["due_time"] is None and _slot(words, i):
+            out["due_time"], slot_est, used = _slot(words, i)
+            i += used
+            continue
+        if "slot" in only and out["due_time"] is None and (_time(word) or (low == "at" and _time(nxt))):
+            at = 1 if low == "at" else 0
+            if i + at + 1 < len(words) and LENGTH.match(words[i + at + 1]):
+                out["due_time"], slot_est = _time(words[i + at]), words[i + at + 1].lower()
+                i += at + 2
+                continue
         if "priority" in only and PRIORITY.match(word) and out["priority"] is None:
             out["priority"] = int(word[1])
         elif "label" in only and LABEL.match(word):
@@ -143,6 +203,8 @@ def parse(text, today, only=TOKENS):
         else:
             keep.append(word)
         i += 1
+    if slot_est is not None and out["est"] is None:
+        out["est"] = slot_est if isinstance(slot_est, str) else "%dm" % slot_est
     if out["due_time"] and not out["due_on"] and not out["repeat_days"]:
         out["due_on"] = today.isoformat()          # with a schedule the caller picks its first chosen day
     out["title"] = " ".join(keep) or " ".join(words)

@@ -14,7 +14,7 @@ const card = `[data-todo="${n}"]`;
     await page.goto(base + '/signin');
     await page.fill('input[name=email]', email);
     await page.fill('input[name=password]', password);
-    await Promise.all([page.waitForURL(base + '/my'), page.click('main form button[type=submit]')]);
+    await Promise.all([page.waitForURL(base + '/now'), page.click('main form button[type=submit]')]);
     await page.goto(base + '/todos');
 
     // Open the panel from the card's title; the address says so.

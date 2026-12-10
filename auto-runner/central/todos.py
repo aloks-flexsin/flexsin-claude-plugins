@@ -402,6 +402,38 @@ def quick_add(db, account, text, moment, tz_offset=None):
                   repeat_days=got.get("repeat_days"), est=got.get("est"))
 
 
+def create_slot(db, account, text, moment, tz_offset=None, day=None, start=None, end=None):
+    """The Now page's add (decision record 0014): a time slot and a note -> the new to-do. The slot is `start`/`end`
+    (hh:mm, from dragging on the day), else read from the note (`3-4pm`, `15:00 45m`; todoparse); it is on `day` (the
+    day shown, default today) unless the note names a date. A note with no time is due that day without one. Tokens typed in the note (`@project`, `!1`, `#label`) are kept;
+    autofill guesses the rest, and the guess is kept beside the to-do (autofill.record)."""
+    from . import autofill
+    offset = clean_offset(tz_offset, last_offset(db, account))
+    today = local_now(offset, moment).date()
+    got = todoparse.parse(text, today)
+    if start:
+        _, start = clean_due(today.isoformat(), start)
+        got["due_time"], got["est"] = start, None
+        if end:
+            _, end = clean_due(today.isoformat(), end)
+            length = (int(end[:2]) * 60 + int(end[3:]) - int(start[:2]) * 60 - int(start[3:])) % (24 * 60)
+            got["est"] = "%dm" % length if length else None
+    if day and not todoparse.parse(text, today, only=("date",))["due_on"]:     # a date typed in the note wins
+        got["due_on"] = clean_due(day, None)[0]
+    got["due_on"] = got["due_on"] or (today.isoformat() if not got.get("repeat_days") else None)
+    title, notes = got["title"], ""
+    if len(title) > MAX_TITLE:
+        title, notes = title[:MAX_TITLE - 1].rsplit(" ", 1)[0] + "…", title
+    guess = autofill.guess(db, account, title)
+    applied = [f for f in autofill.FIELDS if not got[f]]
+    row = create(db, account, title, moment, notes=notes,
+                 priority=got["priority"] or guess["priority"], labels=got["labels"] or guess["labels"],
+                 due_on=got["due_on"], due_time=got["due_time"], tz_offset=offset,
+                 project=got["project"] or guess["project"], repeat_days=got.get("repeat_days"), est=got.get("est"))
+    autofill.record(db, row, guess, applied, _at(moment))
+    return row
+
+
 def adds_for_others(account):
     """May `account` add to-dos to other people's lists? Enabled site admins only."""
     return bool(account) and account["role"] == projects.ADMIN and accounts.is_enabled(account)
@@ -472,6 +504,12 @@ def update(db, account, number, fields, moment):
         sets["updated_at"] = _at(moment)
         db.execute("UPDATE todo SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in sets), tuple(sets.values()) + (row["id"],))
         db.commit()
+        changed = [f for f, col in (("project", "project_name"), ("priority", "priority")) if col in sets and sets[col] != row[col]]
+        if "labels" in sets and json.loads(sets["labels"]) != row["labels"]:
+            changed.append("labels")
+        if changed:
+            from . import autofill
+            autofill.mark_corrected(db, row["id"], changed, sets["updated_at"])
     return get(db, account, number)
 
 

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Now{% endblock %}
+{% block body_attrs %} data-refresh="120"{% endblock %}
+{#- One chip of a to-do: its value, `?` when autofill was unsure, and a menu to change it (now.chip_set). -#}
+{% macro chip(t, field) -%}
+<details class="now-chip now-chip-{{ field }}{% if t.unsure[field] %} unsure{% endif %}">
+  <summary title="{% if t.unsure[field] %}A guess: check it{% else %}Change the {{ field }}{% endif %}">
+    {%- if field == "project" %}{{ ("@" ~ t.project_name) if t.project_name else "No project" }}
+    {%- elif field == "priority" %}{{ ("P" ~ t.priority) if t.priority else "No priority" }}
+    {%- else %}{% if t.labels %}{% for l in t.labels %}#{{ l }}{% if not loop.last %} {% endif %}{% endfor %}{% else %}No labels{% endif %}{% endif %}
+    {%- if t.unsure[field] %}<span class="now-q" aria-label="a guess">?</span>{% endif %}</summary>
+  <form method="post" action="{{ url_for('now.chip_set', number=t.number) }}" class="now-chip-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="field" value="{{ field }}"><input type="hidden" name="day" value="{{ v.day }}">
+    {%- if field == "project" %}
+    <select name="value" data-autosave aria-label="Project">
+      <option value="">No project</option>
+      {%- for name in project_names %}<option value="{{ name }}"{% if t.project_name == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    {%- elif field == "priority" %}
+    <select name="value" data-autosave aria-label="Priority">
+      <option value="">No priority</option>
+      {%- for p in (1, 2, 3, 4) %}<option value="{{ p }}"{% if t.priority == p %} selected{% endif %}>P{{ p }}</option>{% endfor %}
+    </select>
+    {%- else %}
+    <input type="text" name="value" value="{{ t.labels | join(', ') }}" list="now-labels" aria-label="Labels, separated by commas">
+    {%- endif %}
+    <button type="submit" class="btn">Save</button>
+  </form>
+</details>
+{%- endmacro %}
+{% macro chips(t) -%}
+<div class="now-chips">{{ chip(t, "project") }}{{ chip(t, "priority") }}{{ chip(t, "labels") }}</div>
+{%- endmacro %}
+{% macro done_button(t) -%}
+<form method="post" action="{{ url_for('now.done_post', number=t.number) }}" class="now-done">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ v.day }}">
+  <button type="submit" class="btn primary">Done</button>
+</form>
+{%- endmacro %}
+{% block content %}
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% if v.is_today %}
+<div class="now-hero">
+  <section class="now-card now-current{% if not v.current %} free{% endif %}" aria-label="Now">
+    <div class="now-kicker">Now</div>
+    {% if v.current %}
+    <div class="now-when">{{ v.current.start_text }}–{{ v.current.end_text }}</div>
+    <h1 class="now-title"><a href="{{ url_for('todos.todo_page', number=v.current.number) }}">{{ v.current.title }}</a></h1>
+    {{ chips(v.current) }}
+    {{ done_button(v.current) }}
+    {% elif v.free_until %}
+    <h1 class="now-title">Free until {{ v.free_until }}</h1>
+    <p class="muted">Add a slot below, or start on something from "No time yet".</p>
+    {% else %}
+    <h1 class="now-title">Nothing planned for the rest of today</h1>
+    <p class="muted">Type a time and a note, like <em>3-4pm call the vendor about the invoice</em>.</p>
+    {% endif %}
+  </section>
+  <section class="now-card now-next" aria-label="Next">
+    <div class="now-kicker">Next</div>
+    {% if v.next %}
+    <div class="now-when">{{ v.next.start_text }}–{{ v.next.end_text }}</div>
+    <h2 class="now-title"><a href="{{ url_for('todos.todo_page', number=v.next.number) }}">{{ v.next.title }}</a></h2>
+    {{ chips(v.next) }}
+    {% else %}<p class="muted">Nothing else today.</p>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('now.slot_add') }}" class="now-add">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="day" value="{{ v.day }}"><input type="hidden" name="tz_offset" value="" data-tz-offset>
+  <label class="grow">Time and note
+    <input type="text" name="text" required maxlength="1000" autocomplete="off" placeholder="3-4pm call the vendor about the invoice"{% if not v.current %} autofocus{% endif %}></label>
+  <button type="submit" class="btn primary">Add</button>
+</form>
+<p class="now-hint muted">Only the time and the note: the project, priority and labels are filled in for you. A chip with <span class="now-q">?</span> is a guess; click it to fix it. Drag down the day to pick a slot.</p>
+
+<div class="now-daybar">
+  <a class="btn" href="{{ url_for('now.now_page', day=prev_day) }}" aria-label="Day before">‹</a>
+  <h2>{{ "Today" if v.is_today else day_label }}{% if v.is_today %} <span class="muted">{{ day_label }}</span>{% endif %}</h2>
+  <a class="btn" href="{{ url_for('now.now_page', day=next_day) }}" aria-label="Day after">›</a>
+  {% if not v.is_today %}<a class="btn" href="{{ url_for('now.now_page') }}">Today</a>{% endif %}
+</div>
+
+<div class="now-layout">
+<section class="now-day" aria-label="The day">
+  <div class="now-grid" data-now-grid data-start="{{ v.start }}" data-end="{{ v.end }}" data-day="{{ v.day }}"{% if v.is_today %} data-today data-now="{{ v.now_min }}"{% endif %}>
+    <ol class="now-hours" aria-hidden="true">{% for h in v.hours %}<li>{{ h }}</li>{% endfor %}</ol>
+    <ol class="now-slots">
+    {%- for t in v.timed %}
+      <li class="now-slot p{{ t.priority or 0 }}{% if t.done %} done{% endif %}{% if v.current and v.current.number == t.number %} current{% endif %}" data-slot data-start="{{ t.start }}" data-end="{{ t.end }}" data-col="{{ t.col }}" data-cols="{{ t.cols }}">
+        <span class="now-slot-time">{{ t.start_text }}–{{ t.end_text }}{% if t.no_length %} <span class="muted" title="No length given; shown as 30 min">?</span>{% endif %}</span>
+        <a class="now-slot-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+        {{ chips(t) }}
+      </li>
+    {%- else %}
+      <li class="now-empty muted">No slots on this day yet.</li>
+    {%- endfor %}
+    </ol>
+    {% if v.is_today %}<div class="now-line" data-now-line hidden><span>now</span></div>{% endif %}
+  </div>
+</section>
+
+<section class="now-untimed" aria-label="No time yet">
+  <h2>No time yet {% if v.untimed %}<span class="pill">{{ v.untimed | length }}</span>{% endif %}</h2>
+  {% for t in v.untimed %}
+  <div class="now-untimed-row">
+    <a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
+    {% if t.due == "overdue" %}<div class="row-sub"><span class="todo-due overdue">Overdue · {{ t.due_text }}</span></div>{% endif %}
+    {{ chips(t) }}
+  </div>
+  {% else %}
+  <p class="muted">Everything on this day has a time.</p>
+  {% endfor %}
+  <p><a href="{{ url_for('todos.todos_page') }}">All my to-dos</a></p>
+</section>
+</div>
+
+<datalist id="now-labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>
+
+{#- The slot picked by dragging on the day (static/app.js fills start and end, then shows it). -#}
+<dialog class="now-pick" data-now-pick>
+  <form method="post" action="{{ url_for('now.slot_add') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="day" value="{{ v.day }}"><input type="hidden" name="tz_offset" value="" data-tz-offset>
+    <input type="hidden" name="start" data-pick-start><input type="hidden" name="end" data-pick-end>
+    <h2 data-pick-title>New slot</h2>
+    <label>Note<input type="text" name="text" required maxlength="1000" autocomplete="off" placeholder="What is this time for?"></label>
+    <div class="row-actions"><button type="button" class="btn" value="cancel" data-pick-cancel>Cancel</button><button type="submit" class="btn primary">Add</button></div>
+  </form>
+</dialog>
+{% endblock %}

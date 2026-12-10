@@ -12,7 +12,7 @@ const [base, email, password, first, second] = process.argv.slice(2);
     await page.goto(base + '/signin');
     await page.fill('input[name=email]', email);
     await page.fill('input[name=password]', password);
-    await Promise.all([page.waitForURL(base + '/my'), page.click('main form button[type=submit]')]);
+    await Promise.all([page.waitForURL(base + '/now'), page.click('main form button[type=submit]')]);
     await page.goto(base + '/todos');
     const handle = await page.locator(`[data-todo="${first}"] [data-drag-handle]`).boundingBox();
     const target = await page.locator('[data-col="doing"] [data-drop]').boundingBox();
