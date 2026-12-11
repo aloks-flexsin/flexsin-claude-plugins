@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.48.0] - 2026-12-11
 ### Added
 - Central: My work, Now and My to-dos use the board's icons and sizes: icons in section headings and before priorities, and sprite icons instead of emoji for estimates, repeats, checklists, outputs and the drag handle.
 ### Fixed
