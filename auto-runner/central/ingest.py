@@ -27,7 +27,7 @@ import threading
 
 from flask import Blueprint, current_app, g, jsonify, request
 
-from . import auth, frictions, identities, notifications, ratelimit, sessions, tokens
+from . import auth, frictions, identities, notifications, ratelimit, sessions, tokens, ui
 from .db import get_db
 
 bp = Blueprint("ingest", __name__)
@@ -229,7 +229,7 @@ def _upsert_task(db, project_id, item, at):
 
 def _question(event):
     content = event["detail"].get("blocker")
-    question = content.get("question") if isinstance(content, dict) else None
+    question = ui.plain(content.get("question")) if isinstance(content, dict) else None
     return question[:MAX_QUESTION] if isinstance(question, str) and question.strip() else None
 
 

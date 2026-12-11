@@ -655,7 +655,8 @@ Delivery words for real pushes are **unverified** until push is tried live.
   clock), one status vocabulary with tone and shape (`STATUS`), runner reasons in words (`reason_text`, `next_step`;
   for example `suite_red`: "stopped: the full suite was red before the push", next "Read the run log and fix the failing tests."),
   people (`display_name`, `initials`; `account.name` when set, else the email's local part), runners
-  (`runner_label`), and `md`, an escape-first Markdown subset for plans: headings, lists, bold, italic, code, fenced code blocks, pipe tables (in a sideways-scrolling `.table-wrap`) and `http(s)` links (`rel="noopener noreferrer"`; other URLs stay text); no HTML. `templates/_ui.html` holds
+  (`runner_label`), `plain` (text a runner sent without terminal colour codes or control characters; ingest applies it to
+  new blocker questions and the pages to stored ones), and `md`, an escape-first Markdown subset for plans: headings, lists, bold, italic, code, fenced code blocks, pipe tables (in a sideways-scrolling `.table-wrap`) and `http(s)` links (`rel="noopener noreferrer"`; other URLs stay text); no HTML. `templates/_ui.html` holds
   the matching macros (status chip, person, runner, time, progress, copy field, empty state, danger form).
 - **Actions that cannot be undone ask first:** remove a member, disable an account, revoke all of an account's tokens,
   revoke a personal or machine token, replace a machine token, reject a plan, take a task back or give it to someone

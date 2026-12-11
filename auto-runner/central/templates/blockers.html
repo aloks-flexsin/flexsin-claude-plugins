@@ -19,7 +19,7 @@
     {% for b in group %}
     <div class="list-row{% if b.waiting %} blocker-waiting{% endif %}">
       <div class="grow">
-        <a class="row-title" href="{{ url_for('blockers.blocker_page', slug=project.slug, blocker_id=b.blocker_id) }}">{{ b.question or "(no question sent)" }}</a>
+        <a class="row-title" href="{{ url_for('blockers.blocker_page', slug=project.slug, blocker_id=b.blocker_id) }}">{{ (b.question or "(no question sent)") | plain }}</a>
         <div class="row-sub muted"><span>{{ b.blocker_id }}</span>{% if b.task %}<span>· item {{ b.task }}</span>{% endif %}<span>· {{ b.describe }}</span><span>· raised {{ ui.when(b.created_at) }}</span></div>
       </div>
       {{ ui.status("blocker", b.status) }}

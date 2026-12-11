@@ -83,7 +83,7 @@
     {% else %}{% set b = w.blocker %}
     <div class="action-card bad">
       <div class="card-top">{{ ui.status("blocker", b.status, "item " ~ (b.task or "?")) }}<span class="muted">{{ b.project.name }}</span></div>
-      <div class="action-title"><a href="{{ url_for('blockers.blocker_page', slug=b.project.slug, blocker_id=b.blocker_id) }}">{{ b.question or "A runner is waiting for an answer" }}</a></div>
+      <div class="action-title"><a href="{{ url_for('blockers.blocker_page', slug=b.project.slug, blocker_id=b.blocker_id) }}">{{ (b.question or "A runner is waiting for an answer") | plain }}</a></div>
       <div class="muted">{{ b.blocker_id }} · raised {{ ui.when(b.created_at) }}</div>
       <div class="card-actions"><a class="btn primary" href="{{ url_for('blockers.blocker_page', slug=b.project.slug, blocker_id=b.blocker_id) }}">Answer</a></div>
     </div>

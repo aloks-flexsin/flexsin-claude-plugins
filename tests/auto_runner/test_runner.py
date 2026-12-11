@@ -1186,3 +1186,9 @@ def test_leftovers_keeps_full_path_of_first_line(tmp_path):
     (wt / 'QUEUE.md').write_text(QUEUE + '\nmore\n', encoding='utf-8')
     left = ar.leftovers(wt, {'queue_file': 'QUEUE.md', 'share_dirs': []})
     assert left == [' M a.py'] and left[0][3:] == 'a.py'
+
+
+def test_test_output_is_quoted_without_terminal_codes():
+    out = '\x1b[39m\x1b[32m33 passed\x1b[39m \x1b]8;;http://x\x07link\x1b]8;;\x07 done\x08\n\x1b[2mnext\tline'
+    assert ar.plain_output(out) == '33 passed link done\nnext\tline'
+    assert ar.plain_output(None) == ''
