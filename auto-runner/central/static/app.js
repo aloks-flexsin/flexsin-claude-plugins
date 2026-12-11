@@ -120,7 +120,16 @@
     });
     var drawerClose = function () { if (drawerOpen()) { drawer(false); sideBtn.focus(); } };
     if (sideBack) sideBack.addEventListener("click", drawerClose);
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") drawerClose(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") drawerClose();
+      if (e.key !== "Tab" || !phone.matches || !drawerOpen()) return;   /* the open drawer keeps Tab inside it */
+      var stops = Array.prototype.filter.call(side.querySelectorAll("a, button, summary, input, select"), function (el) {
+        return el.offsetParent !== null && !el.disabled;
+      }).concat([sideBtn]);
+      var at = stops.indexOf(document.activeElement);
+      if (e.shiftKey && at <= 0) { e.preventDefault(); stops[stops.length - 1].focus(); }
+      else if (!e.shiftKey && (at === stops.length - 1 || at < 0)) { e.preventDefault(); stops[0].focus(); }
+    });
     side.addEventListener("click", function (e) { if (phone.matches && e.target.closest("a")) drawer(false); });
     if (phone.addEventListener) phone.addEventListener("change", function () { if (!phone.matches) drawer(false); sideSync(); });
     sideSync();

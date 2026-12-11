@@ -16,7 +16,7 @@ def main_tag(page):
 def test_board_main_is_wide_and_list_is_not(team):
     add(team, title='One')
     c = team['clients']['dev']
-    assert 'wide' in main_tag(c.get(URL + '?view=board').get_data(as_text=True)).split('"')[1].split()
+    assert 'wide' in re.search(r'class="([^"]*)"', main_tag(c.get(URL + '?view=board').get_data(as_text=True))).group(1).split()
     assert 'wide' not in main_tag(c.get(URL + '?view=list').get_data(as_text=True))
     assert 'wide' not in main_tag(c.get('/my').get_data(as_text=True))
 

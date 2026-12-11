@@ -3,8 +3,10 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
-### Changed
+### Added
 - Central: My work, Now and My to-dos use the board's icons and sizes: icons in section headings and before priorities, and sprite icons instead of emoji for estimates, repeats, checklists, outputs and the drag handle.
+### Fixed
+- Central: accessibility and phone pass: a skip link on every page, focus rings on menus, Tab stays in the open phone menu, text colours meet WCAG AA in both themes, the task page's steps wrap on a phone and the Now chip menus stay on screen.
 
 ## [0.47.0] - 2026-12-11
 ### Added
