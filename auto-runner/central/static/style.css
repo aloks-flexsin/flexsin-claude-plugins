@@ -900,3 +900,48 @@ a.tcard-icon:hover{color:var(--brand)}
 .proj-tabs .ic{width:15px;height:15px}
 .proj-tabs .pill{margin-left:2px}
 @media (max-width:720px){.proj-title>.btn{width:100%}}
+
+/* Phase 3: the board's toolbar (search, people chips, Filter menu, Group by) and swimlanes (tasks.html `lanes`). A card
+   dragged to another priority lane (app.js) shows the lane it would land in; other columns refuse it. */
+.board-filters{gap:var(--sp-2);align-items:center}
+.search-box{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);padding:0 10px;color:var(--muted)}
+.search-box:focus-within{outline:2px solid var(--brand);outline-offset:1px}
+form.search .search-box input[type=search]{border:0;padding:7px 0;min-width:180px;outline:none;background:none}
+.who-chips{display:inline-flex;align-items:center;border:0;margin:0;padding:0 0 0 4px}
+.who-chip{position:relative;margin:0 0 0 -6px;cursor:pointer;flex-direction:row}
+.who-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.who-chip .av{width:30px;height:30px;font-size:11px;border:2px solid var(--surface);transition:transform .1s}
+.who-chip:hover .av{transform:translateY(-2px)}
+.who-chip input:checked+.av{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.who-chip input:focus-visible+.av{outline:2px solid var(--brand);outline-offset:2px}
+.filter-pop>summary.btn{min-height:36px;padding:6px 12px;position:relative}
+.filter-pop>summary.btn.on{border-color:var(--brand);color:var(--brand)}
+.dot-on{width:7px;height:7px;border-radius:50%;background:var(--brand);position:absolute;top:5px;right:5px}
+.filter-pop .pop-body{left:0;right:auto;width:260px}
+.filter-pop .pop-body label{font-size:var(--fs-sm)}
+label.group-by{flex-direction:row;align-items:center;gap:6px;margin:0;font-weight:500}
+label.group-by select{min-width:0;padding:6px 8px;font-size:var(--fs-md)}
+.clear-link{font-size:var(--fs-md)}
+.lanes{overflow-x:auto;margin:0 0 var(--sp-4)}
+.lanes-in{min-width:1060px}
+.lane-heads,.lane-grid{display:grid;grid-template-columns:repeat(5,minmax(200px,1fr));gap:var(--sp-2)}
+.lane-heads{position:sticky;top:0;z-index:3;background:var(--bg);padding:var(--sp-1) 0 var(--sp-2)}
+.lane-head{font-size:var(--fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:var(--sp-2) var(--sp-3);background:var(--neutral-soft);border-radius:var(--r-md)}
+.lane-head.attn{color:var(--attn)}
+.lane{margin:0 0 var(--sp-2)}
+.lane>summary{list-style:none;display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-1);font-weight:600;cursor:pointer}
+.lane>summary::-webkit-details-marker{display:none}
+.lane>summary::before{content:"";width:0;height:0;border:5px solid transparent;border-left-color:var(--muted);margin-right:2px;transition:transform .12s}
+.lane[open]>summary::before{transform:rotate(90deg) translateX(2px)}
+.lane .count{color:var(--muted);font-weight:500;font-size:var(--fs-sm)}
+.lane-cell{background:var(--neutral-soft);border-radius:var(--r-md);padding:var(--sp-2);min-height:64px}
+[data-theme="dark"] .lane-cell,[data-theme="dark"] .lane-head{background:#141922}
+.lane-cell .board-card:last-child{margin-bottom:0}
+.lanes.drag-on .lane-cell{outline:1px dashed var(--line);outline-offset:-1px}
+.lane-cell.drop-ok{outline:2px dashed var(--brand)!important;background:var(--brand-soft)}
+.lane-cell.drop-no{cursor:no-drop}
+.lanes[data-lanes=priority] .board-card[data-can-edit]{cursor:grab}
+.board-card[data-can-edit]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.board-card.dragging{opacity:.92;box-shadow:var(--elev-3);cursor:grabbing;z-index:50;pointer-events:none}
+.board-card.saving{opacity:.6}
+@media (max-width:720px){form.search .search-box{flex:1 1 100%}form.search .search-box input[type=search]{min-width:0;width:100%}}

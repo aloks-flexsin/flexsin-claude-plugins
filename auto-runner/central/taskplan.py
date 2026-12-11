@@ -89,13 +89,26 @@ def choices(rows):
             "priorities": sorted({r["priority"] for r in rows if r["priority"] is not None})}
 
 
+GROUPS = ("assignee", "priority", "label")
+MAX_WHO = 10
+NOBODY = "none"                                             # `who=none`: the pool (no assignee)
+
+
 def filters(args):
-    """The filters of a request's query -> {q, priority, label, due, sort}, unknown values empty."""
+    """The filters of a request's query -> {q, priority, label, due, sort, who, group}, unknown values empty. `who` is
+    a list of assignee emails (`?who=` repeated; `none` for the pool); `group` splits the board into lanes."""
     def arg(name, size):
         return (args.get(name) or "").strip()[:size]
-    due, sort = arg("due", 10), arg("sort", 10)
+    due, sort, group = arg("due", 10), arg("sort", 10), arg("group", 10)
+    getlist = getattr(args, "getlist", lambda name: [args[name]] if args.get(name) else [])
+    who = []
+    for w in getlist("who"):
+        w = (w or "").strip().lower()[:254]
+        if w and w not in who and len(who) < MAX_WHO:
+            who.append(w)
     return {"q": arg("q", tasks.MAX_TITLE), "priority": arg("priority", 10), "label": arg("label", 31).lower().lstrip("#"),
-            "due": due if due in ("today", "week", "overdue") else "", "sort": sort if sort in SORTS else ""}
+            "due": due if due in ("today", "week", "overdue") else "", "sort": sort if sort in SORTS else "",
+            "who": who, "group": group if group in GROUPS else ""}
 
 
 DUE_IN = {"overdue": ("overdue",), "today": ("overdue", "today"), "week": ("overdue", "today", "week")}
@@ -108,7 +121,44 @@ def filtered(rows, f):
             if (not q or q in r["title"].lower() or q in (r["description"] or "").lower())
             and (not f["priority"] or str(r["priority"]) == f["priority"])
             and (not f["label"] or f["label"] in r["labels"])
-            and (not f["due"] or r["due"] in DUE_IN[f["due"]])]
+            and (not f["due"] or r["due"] in DUE_IN[f["due"]])
+            and (not f.get("who") or (r["assignee_email"] or NOBODY).lower() in f["who"])]
+
+
+def lanes(columns, group, name_of):
+    """The board split into lanes by `group` (assignee, priority or label): [{key, label, total, cells: [{key, rows}]}],
+    one cell per column, in a fixed order: people by name with the pool last, P1 first with no priority last, labels A to
+    Z with no label last. A task with several labels shows in each of its labels' lanes. `name_of(email)` names a person."""
+    def keys(r):
+        if group == "assignee":
+            return [(r["assignee_email"] or "").lower()]
+        if group == "priority":
+            return [str(r["priority"]) if r["priority"] is not None else ""]
+        return list(r["labels"]) or [""]
+    found = {k: {} for k in ("1", "2", "3", "4", "")} if group == "priority" else {}   # every lane a card can be dragged to
+    for c in columns:
+        for r in c["rows"]:
+            for k in keys(r):
+                found.setdefault(k, {})
+                found[k].setdefault(c["key"], []).append(r)
+    def label(k):
+        if group == "assignee":
+            return name_of(k) if k else "Unassigned"
+        if group == "priority":
+            return "P" + k if k else "No priority"
+        return "#" + k if k else "No label"
+    def order(k):
+        if group == "assignee":
+            return (k == "", label(k).lower())
+        if group == "priority":
+            return (k == "", int(k) if k else 0)
+        return (k == "", k)
+    out = []
+    for k in sorted(found, key=order):
+        cells = [{"key": c["key"], "rows": found[k].get(c["key"], [])} for c in columns]
+        out.append({"key": k or NOBODY, "label": label(k), "total": len({r["number"] for cell in cells for r in cell["rows"]}),
+                    "cells": cells})
+    return out
 
 
 def ordered(rows, sort):

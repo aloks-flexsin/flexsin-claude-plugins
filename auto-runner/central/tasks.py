@@ -1236,6 +1236,9 @@ DONE_STATUSES = FINISHED  # finished tasks leave the board for the History panel
 
 RECENT_RUNS = 6                     # rows in the board's Runs panel
 DONE_CAP = 20                       # rows shown in the board's History panel
+COLUMN_CAP = 50                     # cards a board column shows; the rest are a link to the list
+BOARD_LIST_STATE = {"open": "open", "planning": "progress", "approval": "approval", "ready": "progress",
+                    "building": "progress"}       # a board column's tab in the list view
 TASK_VIEW_MAX_AGE = 365 * 24 * 3600
 
 
@@ -1251,6 +1254,8 @@ def _list_page(error=None, status=200, quick_text=""):
     from . import taskplan
     offset = taskplan.viewer_offset(db, g.account)
     mine, f = request.args.get("mine") == "1", taskplan.filters(request.args)
+    if "group" not in request.args and request.cookies.get("task_group") in taskplan.GROUPS:
+        f["group"] = request.cookies.get("task_group")             # the last grouping chosen here
     every = [taskplan.shaped(dict(r, live=claim_live(r, moment)), moment, offset) for r in for_project(db, g.project["id"])]
     rows = [r for r in every if not mine or r["assignee_id"] == g.account["id"]]
     rows = taskplan.ordered(taskplan.filtered(rows, f), f["sort"])
@@ -1261,13 +1266,22 @@ def _list_page(error=None, status=200, quick_text=""):
     if view not in ("board", "list"):
         saved = request.cookies.get("task_view")
         view = "list" if state else (saved if saved in ("board", "list") else "board")
-    columns = None
+    columns = lanes = None
     if view == "board":
         columns = [{"key": k, "label": label,
                     "rows": taskplan.ordered([r for r in rows if r["status"] in statuses], f["sort"] or "updated")}
                    for k, label, statuses in BOARD_COLUMNS]
         for c in columns:
             c["total"] = len(c["rows"])
+            c["more"] = max(0, c["total"] - COLUMN_CAP) if not f["group"] else 0
+            c["state"] = BOARD_LIST_STATE[c["key"]]
+        manager = projects.allows(projects.effective_role(db, g.project, g.account), APPROVER_ROLE) \
+            or g.account["role"] == accounts.SUPERVISOR
+        for c in columns:                                          # who may drag a card to another priority (can_manage)
+            for r in c["rows"]:
+                r["can_edit"] = manager or r["assignee_id"] == g.account["id"]
+        if f["group"]:
+            lanes = taskplan.lanes(columns, f["group"], ui.display_name)
         finished = sorted((r for r in rows if r["status"] in DONE_STATUSES), key=lambda r: r["updated_at"], reverse=True)
         closed_n = sum(1 for r in finished if r["status"] in ("closed", "rejected"))
         done = {"rows": finished[:DONE_CAP], "total": len(finished) - closed_n, "closed": closed_n}
@@ -1303,14 +1317,29 @@ def _list_page(error=None, status=200, quick_text=""):
             lower["runs"] = _runs.summarise(_runs.project_events(db, g.project["id"]), moment)[:RECENT_RUNS]
     response = make_response(render_template("tasks.html", project=g.project, tabs=tabs, state=state, tasks=shown,
                                              mine=mine, f=f, choices=taskplan.choices(every), view=view,
-                                             columns=columns, lower=lower, error=error, quick_text=quick_text,
+                                             columns=columns, lanes=lanes, people=_people(every, g.account),
+                                             lower=lower, error=error, quick_text=quick_text,
                                              workload=taskplan.workload(db, g.project, g.account, moment, offset),
                                              assignees=_runners(db, g.project) if can_assign(db, g.project, g.account) else [],
                                              any_tasks=bool(every), can_add=_can_add(db)), status)
+    if "group" in request.args:                                 # remembered like the view; "none" forgets it
+        response.set_cookie("task_group", f["group"] or "none", max_age=TASK_VIEW_MAX_AGE, path="/", secure=True,
+                            httponly=True, samesite="Lax")
     if chosen in ("board", "list"):
         response.set_cookie("task_view", chosen, max_age=TASK_VIEW_MAX_AGE, path="/", secure=True, httponly=True,
                             samesite="Lax")
     return response
+
+
+def _people(rows, me):
+    """The toolbar's assignee chips: you first, then everyone with a task here by name, then the pool when it has tasks."""
+    emails = {(r["assignee_email"] or "").lower() for r in rows}
+    mine = (me["email"] or "").lower()
+    out = [{"email": mine, "label": "Me"}] if mine in emails else []
+    out += sorted(({"email": e, "label": ui.display_name(e)} for e in emails if e and e != mine), key=lambda p: p["label"].lower())
+    if "" in emails:
+        out.append({"email": "none", "label": "Unassigned"})
+    return out
 
 
 def _new_page(error=None, status=200, form=None):
@@ -1621,15 +1650,22 @@ def task_decide(slug, number):
 def task_edit(slug, number):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
+    board = request.headers.get("X-Task-Board") == "1"         # a card dragged to another priority lane (app.js)
     if row is None or not can_manage(db, g.project, row, g.account):
+        if board:
+            return jsonify(error="you cannot change this task"), 404
         abort(404)
     try:
         links = {k: request.form[k] for k in LINKS + PLANNING if k in request.form}
         change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment, **links)
     except TaskError as e:
+        if board:
+            return jsonify(error=str(e)), e.status
         return _detail(number, error=str(e), status=e.status)
     _audit_edit(db, g.project, g.account, number, change, moment)
     db.commit()
+    if board:
+        return jsonify(number=number, priority=get(db, g.project["id"], number)["priority"])
     warn = title_warnings(request.form.get("title")) if request.form.get("title") is not None else []
     return redirect(url_for("tasks.task_page", slug=slug, number=number, **({"warn": warn} if warn else {})))
 

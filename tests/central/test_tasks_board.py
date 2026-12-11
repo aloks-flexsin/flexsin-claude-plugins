@@ -164,7 +164,7 @@ def test_open_column_offers_add_only_to_those_who_can_add(team, conn):
 
 
 def card(page, number):
-    return re.search(r'<div class="board-card tcard[^"]*" data-task="%d">(.*?)</div>\s*</div>' % number, page, re.S).group(1)
+    return re.search(r'<div class="board-card tcard[^"]*" data-task="%d"[^>]*>(.*?)</div>\s*</div>' % number, page, re.S).group(1)
 
 
 def test_the_compact_card_shows_title_number_priority_status_and_assignee(team, conn):

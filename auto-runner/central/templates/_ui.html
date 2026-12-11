@@ -96,7 +96,7 @@
 {% macro task_card(t, project) -%}
 {%- set s = ui_status("task", t.status) -%}
 {%- set quiet = not t.live and t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') -%}
-<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}">
+<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}"{% if t.can_edit %} data-can-edit tabindex="0"{% endif %}>
   <a class="row-title tcard-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}" data-task-open="{{ t.number }}">{{ t.title }}</a>
   {%- if t.labels or t.est_text or t.due_on %}
   <div class="tcard-meta">
