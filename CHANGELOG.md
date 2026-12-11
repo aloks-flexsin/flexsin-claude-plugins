@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.47.0] - 2026-12-11
 ### Added
 - Central: the board reloads in place when you filter, group or search (grey placeholder cards meanwhile), has keyboard shortcuts (c, /, j, k, Enter, ?), says what goes in each empty column, and shows "no runner watching" once above the columns instead of on every card.
 
