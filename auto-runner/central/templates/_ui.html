@@ -92,30 +92,41 @@
 {%- endmacro %}
 
 {#- One task on the board: the title (two lines at most), its planning fields, the runner's progress, and a footer of
-    number, priority, status, the run's links and the assignee. Keeps the hooks app.js uses (data-task, data-task-open). -#}
+    number, priority, status, the run's links and the assignee. Keeps the hooks app.js uses (data-task, data-task-open).
+    On a card its viewer may change (`t.can_edit`) the title, priority, due date and assignee are buttons (`data-tchip`)
+    that open a small editor (app.js, phase 4); the card carries their current values. -#}
 {% macro task_card(t, project) -%}
 {%- set s = ui_status("task", t.status) -%}
 {%- set quiet = not t.live and t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') -%}
-<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}"{% if t.can_edit %} data-can-edit tabindex="0"{% endif %}>
+{%- set edit = t.can_edit -%}
+<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}"{% if edit %} data-can-edit tabindex="0" data-priority="{{ t.priority if t.priority is not none else '' }}" data-due-on="{{ t.due_on or '' }}" data-assignee="{{ t.assignee_email or '' }}"{% endif %}>
+  {%- if edit %}<div class="tcard-head">{% endif %}
   <a class="row-title tcard-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}" data-task-open="{{ t.number }}">{{ t.title }}</a>
+  {%- if edit and not t.due_on %}<button type="button" class="tchip tchip-add tchip-pen" data-tchip="due" aria-label="Set a due date" title="Set a due date">{{ icon("calendar") }}</button>{% endif %}
+  {%- if edit %}<button type="button" class="tchip tchip-pen" data-tchip="title" aria-label="Rename T-{{ t.number }}" title="Rename">{{ icon("pencil") }}</button></div>{% endif %}
   {%- if t.labels or t.est_text or t.due_on %}
   <div class="tcard-meta">
     {%- for l in t.labels %}<span class="lozenge tone-neutral">#{{ l }}</span>{% endfor %}
     {%- if t.est_text %}<span class="tcard-fact" title="Estimated work">{{ icon("clock") }}{{ t.est_text }}</span>{% endif %}
-    {%- if t.due_on %}<span class="tcard-fact todo-due{% if t.due %} {{ t.due }}{% endif %}" title="Due {{ t.due_on }}">{{ icon("calendar") }}{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text }}</span>{% endif %}
+    {%- if t.due_on %}{% set when %}{{ icon("calendar") }}{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text }}{% endset %}
+    {%- if edit %}<button type="button" class="tchip tcard-fact todo-due{% if t.due %} {{ t.due }}{% endif %}" data-tchip="due" title="Due {{ t.due_on }}" aria-label="Due {{ t.due_text }}, change">{{ when }}</button>
+    {%- else %}<span class="tcard-fact todo-due{% if t.due %} {{ t.due }}{% endif %}" title="Due {{ t.due_on }}">{{ when }}</span>{% endif %}{% endif %}
   </div>
   {%- endif %}
   {{ estimate(t.estimate) }}
   {%- if t.progress %}{{ progress(t.progress.done, t.progress.total, ("on " ~ t.progress.current) if t.progress.current else "") }}{% endif %}
   <div class="tcard-foot">
-    <span class="task-no">T-{{ t.number }}</span>{{ priority_icon(t) }}
+    <span class="task-no">T-{{ t.number }}</span>
+    {%- if edit %}<button type="button" class="tchip{% if t.priority is none %} tchip-add{% endif %}" data-tchip="priority" aria-label="{{ 'Change priority' if t.priority is not none else 'Set a priority' }}">{% if t.priority is not none %}{{ priority_icon(t) }}{% else %}{{ icon("pri-medium") }}{% endif %}</button>
+    {%- else %}{{ priority_icon(t) }}{% endif %}
     {{ status("task", t.status) }}
     <span class="grow"></span>
     {%- if t.live and t.claim_runner %}<span class="tcard-icon" title="Running on {{ t.claim_runner | runner_label }}">{{ icon("runner", "Running on " ~ (t.claim_runner | runner_label)) }}</span>
     {%- elif quiet %}<span class="tcard-icon warn-line" title="Runner quiet, claim expired">{{ icon("blocked", "Runner quiet, claim expired") }}</span>{% endif %}
     {%- if t.pr_url %}<a class="tcard-icon" href="{{ t.pr_url }}" rel="noopener noreferrer" title="PR {{ t.pr_url | pr_label }}">{{ icon("pr") }}<span class="sr-only">PR {{ t.pr_url | pr_label }}</span></a>{% endif %}
     {%- if t.merged_at %}<span class="tcard-icon ok" title="Merged {{ t.merged_at | when_abs }}">{{ icon("merged", "Merged " ~ (t.merged_at | when_abs)) }}</span>{% endif %}
-    {{ avatar(t.assignee_email) }}
+    {%- if edit %}<button type="button" class="tchip tchip-av" data-tchip="assignee" aria-label="Assignee: {{ (t.assignee_email | display_name) if t.assignee_email else 'nobody' }}, change">{{ avatar(t.assignee_email) }}</button>
+    {%- else %}{{ avatar(t.assignee_email) }}{% endif %}
   </div>
 </div>
 {%- endmacro %}

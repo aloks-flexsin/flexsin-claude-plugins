@@ -1163,4 +1163,202 @@
       laneSave(card, from, to);
     });
   }
+
+  /* Toasts (phase 4): a short message at the bottom, gone after 5 s unless hovered or focused; `undo` adds an Undo
+     button. Errors stay in the page's own message line (role=alert). */
+  var toastBox = document.querySelector("[data-toasts]");
+  function toast(text, undo) {
+    if (!toastBox) return;
+    var t = document.createElement("div"), timer = null;
+    t.className = "toast";
+    var span = document.createElement("span"); span.textContent = text; t.appendChild(span);
+    var gone = function () { if (timer) clearTimeout(timer); t.remove(); };
+    if (undo) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "toast-undo"; b.textContent = "Undo";
+      b.addEventListener("click", function () { gone(); undo(); });
+      t.appendChild(b);
+    }
+    var x = document.createElement("button"); x.type = "button"; x.className = "toast-x"; x.setAttribute("aria-label", "Dismiss");
+    x.textContent = "×"; x.addEventListener("click", gone); t.appendChild(x);
+    var later = function () { timer = setTimeout(gone, 5000); };
+    t.addEventListener("mouseenter", function () { clearTimeout(timer); });
+    t.addEventListener("mouseleave", later);
+    t.addEventListener("focusin", function () { clearTimeout(timer); });
+    t.addEventListener("focusout", later);
+    while (toastBox.children.length >= 3) toastBox.firstElementChild.remove();
+    toastBox.appendChild(t);
+    later();
+  }
+
+  /* Editing on the card (phase 4): on a card you may change, the title (pencil), priority, due date and assignee are
+     buttons (data-tchip) that open a small editor. Saves go to the task's edit route as JSON (X-Task-Board: 1) and
+     offer Undo; giving a task to someone else asks first (the server's own question) and has no Undo, because work
+     goes back one step. Pages without this file edit on the task page. */
+  var cardInfo = document.querySelector("[data-card-base]");
+  if (cardInfo && taskPanel && window.fetch && window.FormData) {
+    var cardBase = cardInfo.getAttribute("data-card-base"), cardPick = null;
+    var cardPost = function (n, path, fields) {
+      var data = new FormData();
+      data.append("csrf_token", cardInfo.getAttribute("data-card-csrf"));
+      Object.keys(fields).forEach(function (k) { data.append(k, fields[k] == null ? "" : String(fields[k])); });
+      return fetch(cardBase + "/" + n + "/" + path, {
+        method: "POST", credentials: "same-origin", body: data, headers: { "X-Task-Board": "1", "Accept": "application/json" }
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (b) { return { status: r.status, ok: r.ok, body: b }; });
+      });
+    };
+    var cardRefresh = function (n, focusChip) {
+      taskRefreshBoard(function () {
+        var card = document.querySelector('[data-task="' + n + '"]');
+        var target = card && (focusChip && card.querySelector('[data-tchip="' + focusChip + '"]') || card);
+        if (target) target.focus();
+      });
+    };
+    var NAMES = { title: "Title", priority: "Priority", due_on: "Due date" };
+    var closeCardPick = function (back) {
+      if (!cardPick) return;
+      var anchor = cardPick.anchor;
+      cardPick.el.remove(); cardPick = null;
+      if (back && anchor && document.contains(anchor)) anchor.focus();
+    };
+    var cardSave = function (n, fields, chip) {
+      closeCardPick();
+      return cardPost(n, "edit", fields).then(function (res) {
+        if (!res.ok) throw new Error(res.body.error || ("not saved (" + res.status + ")"));
+        taskSay("");
+        var undo = res.body.undo || {}, keys = Object.keys(undo);
+        if (keys.length) {
+          toast(NAMES[keys[0]] + " of T-" + n + " saved.", function () {
+            cardPost(n, "edit", undo).then(function (r) {
+              if (!r.ok) throw new Error(r.body.error || "not undone");
+              toast("Undone.");
+              cardRefresh(n, chip);
+            }).catch(function (err) { taskSay("Not undone: " + err.message + "."); });
+          });
+        }
+        cardRefresh(n, chip);
+      }).catch(function (err) { taskSay("T-" + n + " not saved: " + (err && err.message || "the connection failed") + "."); });
+    };
+    var pickButton = function (box, label, onClick, cls) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "todo-pick" + (cls ? " " + cls : "");
+      b.textContent = label; b.addEventListener("click", onClick); box.appendChild(b); return b;
+    };
+    var isoDay = function (d) {
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    };
+    var openCardPick = function (chip, label) {
+      closeCardPick();
+      var el = document.createElement("div");
+      el.className = "todo-picker tpicker"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", label);
+      document.body.appendChild(el);
+      cardPick = { el: el, anchor: chip };
+      el.addEventListener("keydown", function (k) { if (k.key === "Escape") { k.stopPropagation(); closeCardPick(true); } });
+      return el;
+    };
+    var placePick = function () {
+      var r = cardPick.anchor.getBoundingClientRect(), el = cardPick.el;
+      el.style.top = (window.scrollY + r.bottom + 4) + "px";
+      el.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - el.offsetWidth - 8)) + "px";
+      var first = el.querySelector("button, input"); if (first) first.focus();
+    };
+    var people = function () {
+      var t = document.querySelector("template[data-card-people]");
+      return t ? Array.prototype.map.call(t.content.querySelectorAll("option"), function (o) {
+        return { id: o.value, email: o.getAttribute("data-email"), name: o.textContent };
+      }) : [];
+    };
+    var giveTo = function (n, value, name, el) {
+      var send = function (fields) {
+        return cardPost(n, "release", fields).then(function (res) {
+          if (res.status === 409 && res.body.confirm) {              /* ask first, in the picker */
+            el.textContent = "";
+            var q = document.createElement("p"); q.className = "tpicker-q"; q.textContent = res.body.confirm; el.appendChild(q);
+            var d = document.createElement("p"); d.className = "muted small"; d.textContent = res.body.detail || ""; el.appendChild(d);
+            pickButton(el, res.body.action || "Confirm", function () { send({ assignee: value, confirm: "1" }); }, "primary");
+            pickButton(el, "Cancel", function () { closeCardPick(true); });
+            el.querySelector("button").focus();
+            return;
+          }
+          if (!res.ok) throw new Error(res.body.error || ("not saved (" + res.status + ")"));
+          closeCardPick();
+          taskSay("");
+          toast(value === "pool" ? "T-" + n + " is back in the pool." : "T-" + n + " given to " + name + ".");
+          cardRefresh(n, "assignee");
+        }).catch(function (err) { closeCardPick(); taskSay("T-" + n + " not reassigned: " + (err && err.message || "the connection failed") + "."); });
+      };
+      send({ assignee: value });
+    };
+    var renameCard = function (card, n) {
+      var link = card.querySelector(".tcard-title");
+      if (!link || card.querySelector(".tcard-rename")) return;
+      var old = link.textContent, done = false;
+      var inp = document.createElement("input");
+      inp.type = "text"; inp.className = "tcard-rename"; inp.value = old; inp.maxLength = 200;
+      inp.setAttribute("aria-label", "New title for T-" + n);
+      link.hidden = true;
+      link.parentElement.insertBefore(inp, link);
+      inp.focus(); inp.select();
+      var finish = function (save) {
+        if (done) return;
+        done = true;
+        var v = inp.value.trim();
+        inp.remove(); link.hidden = false;
+        if (save && v && v !== old) { link.textContent = v; cardSave(n, { title: v }, "title"); }
+        else { var pen = card.querySelector('[data-tchip="title"]'); if (pen) pen.focus(); }
+      };
+      inp.addEventListener("keydown", function (k) {
+        if (k.key === "Enter") { k.preventDefault(); finish(true); }
+        if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); finish(false); }
+      });
+      inp.addEventListener("blur", function () { finish(true); });
+    };
+    document.addEventListener("click", function (e) {
+      if (cardPick && !e.target.closest(".tpicker") && !e.target.closest("[data-tchip]")) closeCardPick();
+      var chip = e.target.closest("[data-tchip]");
+      if (!chip) return;
+      var card = chip.closest("[data-task][data-can-edit]");
+      if (!card) return;
+      e.preventDefault(); e.stopPropagation();
+      var n = card.getAttribute("data-task"), kind = chip.getAttribute("data-tchip");
+      if (cardPick && cardPick.anchor === chip) { closeCardPick(true); return; }
+      if (kind === "title") { closeCardPick(); renameCard(card, n); return; }
+      var el;
+      if (kind === "priority") {
+        el = openCardPick(chip, "Priority of T-" + n);
+        var now = card.getAttribute("data-priority");
+        [1, 2, 3, 4].forEach(function (p) {
+          var b = pickButton(el, "P" + p, function () { cardSave(n, { priority: String(p) }, "priority"); }, "p" + p);
+          if (now === String(p)) b.setAttribute("aria-pressed", "true");
+        });
+        pickButton(el, "None", function () { cardSave(n, { priority: "" }, "priority"); });
+      } else if (kind === "due") {
+        el = openCardPick(chip, "Due date of T-" + n);
+        var today = new Date(), tomorrow = new Date(today), mon = new Date(today);
+        tomorrow.setDate(today.getDate() + 1);
+        mon.setDate(today.getDate() + ((8 - today.getDay()) % 7 || 7));
+        pickButton(el, "Today", function () { cardSave(n, { due_on: isoDay(today) }, "due"); });
+        pickButton(el, "Tomorrow", function () { cardSave(n, { due_on: isoDay(tomorrow) }, "due"); });
+        pickButton(el, "Next Mon", function () { cardSave(n, { due_on: isoDay(mon) }, "due"); });
+        var day = document.createElement("input"); day.type = "date"; day.setAttribute("aria-label", "Pick a date");
+        day.value = card.getAttribute("data-due-on") || "";
+        day.addEventListener("change", function () { if (day.value) cardSave(n, { due_on: day.value }, "due"); });
+        el.appendChild(day);
+        if (card.getAttribute("data-due-on")) pickButton(el, "Clear", function () { cardSave(n, { due_on: "" }, "due"); });
+      } else if (kind === "assignee") {
+        el = openCardPick(chip, "Assignee of T-" + n);
+        var current = (card.getAttribute("data-assignee") || "").toLowerCase();
+        var me = cardInfo.getAttribute("data-card-me");
+        people().forEach(function (m) {
+          if (m.email.toLowerCase() === current) return;
+          pickButton(el, m.id === me ? "Me" : m.name, function () { giveTo(n, m.id, m.id === me ? "you" : m.name, el); });
+        });
+        if (current) pickButton(el, "Pool", function () { giveTo(n, "pool", "", el); });
+        if (!el.children.length) {
+          var none = document.createElement("p"); none.className = "muted small"; none.textContent = "Nobody else can run tasks here.";
+          el.appendChild(none);
+        }
+      }
+      if (el) placePick();
+    }, true);
+  }
 })();

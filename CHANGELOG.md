@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: edit a task from its board card: rename it with the pencil, or change its priority, due date or assignee from small pickers. A message offers Undo for the title, priority and due date; giving a task to someone else asks first.
 
 ## [0.45.0] - 2026-12-11
 ### Added

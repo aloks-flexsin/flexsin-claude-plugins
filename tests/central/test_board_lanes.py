@@ -126,7 +126,8 @@ def board_post(client, number, priority):
 def test_a_dragged_card_saves_its_priority_as_json(team, conn):
     n = add(team, title='Move me', priority='3')
     resp = board_post(team['clients']['dev'], n, '1')
-    assert resp.status_code == 200 and resp.get_json() == {'number': n, 'priority': 1}
+    assert resp.status_code == 200 and resp.get_json() == {'number': n, 'title': 'Move me', 'priority': 1, 'due_on': None,
+                                                          'undo': {'priority': 3}}
     assert conn.query_one('SELECT priority FROM project_task WHERE number = ?', (n,))['priority'] == 1
     assert audit.rows(conn, 'task.edit')[-1]['detail']
     resp = board_post(team['clients']['dev'], n, '')                                   # the No priority lane

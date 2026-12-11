@@ -91,6 +91,11 @@
 <a href="{{ url_for('tasks.tasks_page', **args) }}#lower"{% if lower[key] == value %} aria-current="page"{% endif %}>{{ label }}</a>
 {%- endmacro %}
 <p class="alert error" data-task-msg role="alert" hidden></p>
+{%- if card_people %}
+{#- The people a card can be given to (the assignee chip's picker in app.js): developers and above. -#}
+<template data-card-people>{% for m in card_people %}<option value="{{ m.account_id }}" data-email="{{ m.email }}">{{ m.email | display_name }}</option>{% endfor %}</template>
+<span hidden data-card-me="{{ g.account.id }}" data-card-csrf="{{ csrf_token() }}" data-card-base="{{ url_for('tasks.tasks_page', slug=project.slug) }}"></span>
+{%- endif %}
 <div data-task-board>
 {% if workload %}
 <details class="workload"{% if workload | selectattr("over") | list %} open{% endif %}>
