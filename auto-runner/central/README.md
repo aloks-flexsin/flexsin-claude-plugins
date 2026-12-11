@@ -797,6 +797,14 @@ What My to-dos had first, for project tasks. None of it changes which task a run
   moved with Alt+Up/Down when focused. Columns are never drop targets: runners own status. The move shows at once and
   posts `priority` to `/tasks/<n>/edit` with `X-Task-Board: 1`, which answers JSON (`{number, priority}`, or `{error}`
   with 404 or 400); on failure the card goes back and the board message says why. Touch screens edit on the task page.
+- **Editing on the card** (phase 4): on a card its viewer may change, the title (a pencil), the priority, the due date
+  and the avatar are buttons (`data-tchip`) that open a small editor (`app.js`). Title, priority and due save through
+  `/tasks/<n>/edit` with `X-Task-Board: 1`, whose JSON now carries `undo` (the old values of what changed; "nothing to
+  change" is a 200 with no undo), and a toast offers Undo for 5 s. The assignee picker lists the developers and above
+  (`<template data-card-people>`), Me and Pool; `/tasks/<n>/release` with the same header answers 409 with the
+  question (`confirm`, `detail`, `action`) until it is posted again with `confirm=1`, so the wording is the confirm
+  page's own, and reassigning has no Undo. Toasts live in `base.html`'s `[data-toasts]` (polite); errors stay in the
+  board's `[data-task-msg]` (alert). Read-only cards render as before.
 - **Long columns:** an ungrouped column shows its first 50 cards (`COLUMN_CAP`) and an "N more in the list" link to the
   matching List tab.
 - **Quick add** (`POST /projects/<slug>/tasks/quick`): `Fix the login page fri !1 #bug ~2h`, for yourself, the pool or

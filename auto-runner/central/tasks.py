@@ -1318,6 +1318,7 @@ def _list_page(error=None, status=200, quick_text=""):
     response = make_response(render_template("tasks.html", project=g.project, tabs=tabs, state=state, tasks=shown,
                                              mine=mine, f=f, choices=taskplan.choices(every), view=view,
                                              columns=columns, lanes=lanes, people=_people(every, g.account),
+                                             card_people=_runners(db, g.project) if columns is not None else [],
                                              lower=lower, error=error, quick_text=quick_text,
                                              workload=taskplan.workload(db, g.project, g.account, moment, offset),
                                              assignees=_runners(db, g.project) if can_assign(db, g.project, g.account) else [],
@@ -1650,7 +1651,7 @@ def task_decide(slug, number):
 def task_edit(slug, number):
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
-    board = request.headers.get("X-Task-Board") == "1"         # a card dragged to another priority lane (app.js)
+    board = request.headers.get("X-Task-Board") == "1"         # a card edited on the board (app.js): JSON in and out
     if row is None or not can_manage(db, g.project, row, g.account):
         if board:
             return jsonify(error="you cannot change this task"), 404
@@ -1659,13 +1660,15 @@ def task_edit(slug, number):
         links = {k: request.form[k] for k in LINKS + PLANNING if k in request.form}
         change = edit(db, g.project, row, g.account, request.form.get("title"), request.form.get("description"), moment, **links)
     except TaskError as e:
+        if board and str(e) == "nothing to change":
+            return jsonify(_board_reply(get(db, g.project["id"], number), {}))
         if board:
             return jsonify(error=str(e)), e.status
         return _detail(number, error=str(e), status=e.status)
     _audit_edit(db, g.project, g.account, number, change, moment)
     db.commit()
     if board:
-        return jsonify(number=number, priority=get(db, g.project["id"], number)["priority"])
+        return jsonify(_board_reply(get(db, g.project["id"], number), change["from"]))
     warn = title_warnings(request.form.get("title")) if request.form.get("title") is not None else []
     return redirect(url_for("tasks.task_page", slug=slug, number=number, **({"warn": warn} if warn else {})))
 
@@ -1700,6 +1703,16 @@ def task_close(slug, number):
     return redirect(url_for("tasks.task_page", slug=slug, number=number))
 
 
+BOARD_UNDO = ("title", "priority", "due_on")          # the fields a card's Undo can put back exactly
+
+
+def _board_reply(row, before):
+    """The board's JSON after an edit: the task's card fields and `undo`, the old values of what changed (for Undo)."""
+    undo = {f: before[f] for f in BOARD_UNDO if f in before}
+    return {"number": row["number"], "title": row["title"], "priority": row["priority"], "due_on": row.get("due_on"),
+            "undo": undo}
+
+
 @bp.post("/projects/<slug>/tasks/<int:number>/release")
 @project_access("viewer")
 def task_release(slug, number):
@@ -1707,7 +1720,10 @@ def task_release(slug, number):
     manager or above, or an admin. Anyone else gets 404."""
     db, moment = get_db(), auth.now()
     row = get(db, g.project["id"], number)
+    board = request.headers.get("X-Task-Board") == "1"         # the card's assignee picker (app.js): JSON in and out
     if row is None or not can_manage(db, g.project, row, g.account):
+        if board:
+            return jsonify(error="you cannot change this task"), 404
         abort(404)
     chosen = (request.form.get("assignee") or "").strip()
     pool = chosen == "pool" and row["assignee_id"] is not None
@@ -1716,13 +1732,16 @@ def task_release(slug, number):
         question = ("Give task %s to %s?" % (task_ref(number), to["email"]) if to else
                     "Put task %s back in the pool?" % task_ref(number) if pool
                     else "Take task %s back from its runner?" % task_ref(number))
-        return ui.confirm_page(question,
-                               "The runner working on it stops at its next step. Work goes back one step (planning to open, "
-                               "building to approved); branch and pull request are kept"
-                               + ("; the next person plans it afresh." if (to or pool) else "."),
-                               "Give it to them" if to else "Put it in the pool" if pool else "Release it",
-                               url_for("tasks.task_page", slug=slug, number=number))
+        detail = ("The runner working on it stops at its next step. Work goes back one step (planning to open, "
+                  "building to approved); branch and pull request are kept"
+                  + ("; the next person plans it afresh." if (to or pool) else "."))
+        action = "Give it to them" if to else "Put it in the pool" if pool else "Release it"
+        if board:                                               # the card asks, then posts again with confirm=1
+            return jsonify(confirm=question, detail=detail, action=action), 409
+        return ui.confirm_page(question, detail, action, url_for("tasks.task_page", slug=slug, number=number))
     if chosen and chosen != "pool" and chosen != row["assignee_id"] and (to is None or not _can_run(db, g.project, to)):
+        if board:
+            return jsonify(error="choose a member who is a developer or above"), 400
         return _detail(number, error="choose a member who is a developer or above", status=400)
     release(db, g.project, row, to, moment, pool=pool)
     audit.record(db, "task.reassign" if (to or pool) else "task.release", _at(moment), account_id=g.account["id"],
@@ -1730,6 +1749,8 @@ def task_release(slug, number):
                                                      "from": row["assignee_email"],
                                                      "to": to["email"] if to else None, "pool": pool})
     db.commit()
+    if board:
+        return jsonify(number=number, assignee=to["email"] if to else None if pool else row["assignee_email"])
     return redirect(url_for("tasks.task_page", slug=slug, number=number))
 
 
