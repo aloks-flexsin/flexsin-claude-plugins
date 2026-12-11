@@ -674,6 +674,11 @@ Delivery words for real pushes are **unverified** until push is tried live.
   when dark. It posts `theme` and `next` (the current path) to `POST /theme` (`auth.py`, CSRF checked like every form),
   which accepts only `light` or `dark` (anything else is 400 and sets nothing), sets the `theme` cookie for one year
   (`Secure; HttpOnly; SameSite=Lax; Path=/`) and redirects to `next` through `ui.safe_next` (default `/my`).
+- **The other pages on the same blocks (phase 4c).** My work's section headings carry icons, its task rows show the
+  number as on the board (`.task-no`) with the shared `ui.avatar` and `ui.priority`; priority marks everywhere
+  (`ui.priority`, `_todo.html`, Now's chip) put the board's priority icon before the P-number; to-dos use sprite icons
+  for the estimate, repeat, checklist, outputs, due chip and drag handle instead of emoji (`repeat`, `paperclip`,
+  `grip` added to `icons.svg`). Cards and action cards share the radius and elevation tokens.
 - **UI building blocks (phase 1 of the board redesign).** `static/style.css` starts with scale tokens: spacing
   `--sp-1`…`--sp-6` (4–24px), type `--fs-xs`…`--fs-lg`, radius `--r-sm`/`--r-md`/`--r-lg` and elevation
   `--elev-1`…`--elev-3` (with dark variants). New components use them; older rules move over page by page.

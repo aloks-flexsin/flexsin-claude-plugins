@@ -504,7 +504,7 @@ def test_quick_add_page_and_the_edit_form(world, conn):
     t = todos.get(conn, me, 1)
     assert t['repeats'] == 'days' and t['repeat_days'] == '1010100' and t['due_time'] == '07:00'
     assert t['due_on'] >= datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    assert '↻ Mon Wed Fri' in c.get('/todos').get_data(as_text=True)
+    assert re.search(r'#i-repeat"></use></svg>Mon Wed Fri<', c.get('/todos').get_data(as_text=True))
     c.post('/todos/1', data={'csrf_token': re.search(r'name="csrf_token" value="([^"]+)"', c.get('/todos/1').get_data(as_text=True)).group(1),
                             'title': 'Gym', 'repeats': 'days', 'days': ['1', '3']})
     assert todos.get(conn, me, 1)['repeat_days'] == '0101000'

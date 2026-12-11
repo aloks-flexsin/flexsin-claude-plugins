@@ -992,3 +992,15 @@ dialog.keys dl{display:grid;grid-template-columns:auto 1fr;gap:var(--sp-2) var(-
 dialog.keys dt{text-align:right}
 dialog.keys dd{margin:0}
 kbd{font:inherit;font-size:var(--fs-xs);font-weight:600;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:var(--r-sm);background:var(--bg)}
+
+/* Phase 4c: the other pages on the same icons and scale. Section headings carry an icon; the small facts of to-dos and
+   task rows (priority, estimate, repeat, checklist, outputs) use the sprite instead of emoji. */
+.block-head h2{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-lg)}
+.block-head h2>.ic{color:var(--muted);flex:none}
+.todo-pri .ic,.todo-est .ic,.todo-fact .ic,.todo-repeat .ic,.todo-chip .ic,.now-chip summary .ic{width:12px;height:12px;vertical-align:-2px;margin-right:3px}
+.todo-pri{display:inline-flex;align-items:center}
+.todo-handle .ic{width:14px;height:14px;vertical-align:-3px}
+.list-row .task-no,.feed .task-no{font-weight:600;color:var(--muted)}
+.list-row,.action-card,.now-card,.todo-card{border-radius:var(--r-md)}
+.action-card,.now-card{box-shadow:var(--elev-1)}
+.progress-row .av{flex:none}
