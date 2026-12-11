@@ -11,6 +11,7 @@
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body{% block body_attrs %}{% endblock %}>
+<a class="skip-link" href="#main">Skip to content</a>
 {% import "_ui.html" as ui %}
 {%- set ep = nav_endpoint or "" %}
 {%- macro theme_switch(cls) %}
@@ -105,7 +106,7 @@
   </div>
 </div>
 {% endif %}
-<main class="{% block main_class %}{% endblock %}">
+<main id="main" tabindex="-1" class="{% block main_class %}{% endblock %}">
 {% block content %}{% endblock %}
 </main>
 <div class="toasts" data-toasts aria-live="polite" aria-atomic="false"></div>
