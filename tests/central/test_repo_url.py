@@ -84,7 +84,7 @@ def test_members_page_shows_the_repo_url_and_the_form_only_to_owners(world):
     for who in ('owner', 'admin', 'manager', 'viewer'):
         page = world['clients'][who].get('/projects/alpha/settings/repository').get_data(as_text=True)
         assert REPO in page
-        assert ('/projects/alpha/repo' in page) == (who in ('owner', 'admin'))
+        assert ('action="/projects/alpha/repo"' in page) == (who in ('owner', 'admin'))
 
 
 def test_admin_create_form_asks_for_the_repo_url(world):

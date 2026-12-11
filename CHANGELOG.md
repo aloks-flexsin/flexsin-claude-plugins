@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: every project page has the same head and a row of tabs (Board, Blockers, Runs, Knowledge, Report, Timesheet for managers, Settings) with counts of open tasks, waiting blockers and live runs, in place of the row of buttons. A menu button folds the sidebar to a strip of icons (remembered across visits) and opens it as a slide-in menu on a phone.
 
 ## [0.43.0] - 2026-12-11
 ### Added

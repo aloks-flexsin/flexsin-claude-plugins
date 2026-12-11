@@ -856,3 +856,47 @@ a.tcard-icon:hover{color:var(--brand)}
 .tcard-icon.ok{color:var(--okc)}
 .tcard-icon.warn-line{color:var(--bad)}
 @media (max-width:720px){.board-col{max-height:none;overflow-y:visible}.board-col h2{position:static}}
+
+/* Phase 2: the frame. The menu button, the icon rail (html.side-rail, from the `side` cookie), the phone drawer
+   (body.side-open; only with app.js, else the strip above stays), and the project head with its tabs (_project.html). */
+.side-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;margin-left:-8px;padding:0;border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--muted);cursor:pointer}
+.side-toggle:hover{background:var(--bg);color:var(--text);filter:none}
+.side-toggle .ic{width:18px;height:18px}
+.side a.side-item .ic,.side-btn .ic{color:var(--muted)}
+.side a.side-item[aria-current=page] .ic{color:var(--brand)}
+.proj-sq{width:20px;height:20px;flex:none;border-radius:var(--r-sm);background:var(--info-soft);color:var(--info);font-size:9px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.side .rail-only{display:none}
+@media (min-width:821px){
+  .side{transition:flex-basis .15s}
+  .side-rail .side{flex-basis:60px;padding:12px 8px;gap:12px}
+  .side-rail .side .side-text{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .side-rail .side .side-label,.side-rail .side .legend,.side-rail .side .theme-form{display:none}
+  .side-rail .side a.side-item,.side-rail .side .side-btn{justify-content:center;padding:8px 0;position:relative}
+  .side-rail .side .pill{position:absolute;top:1px;right:1px;min-width:16px;padding:2px 4px;font-size:10px}
+  .side-rail .side .mk{position:absolute;top:3px;right:5px;width:8px;height:8px}
+  .side-rail .side .side-admin .side-item:not(.rail-only){display:none}
+  .side-rail .side .side-admin .rail-only{display:flex}
+  .side-rail .side-item.sub{padding-left:0}
+}
+@media (max-width:820px){
+  .js .side{position:fixed;z-index:45;top:57px;left:0;bottom:0;width:min(280px,85vw);flex-direction:column;flex-wrap:nowrap;gap:20px;padding:16px 12px;
+    border-right:1px solid var(--line);border-bottom:0;overflow-y:auto;box-shadow:var(--elev-3);transform:translateX(-105%);visibility:hidden;transition:transform .18s,visibility .18s}
+  .js .side-open .side{transform:none;visibility:visible}
+  .js .side>div{display:block}
+  .js .side .side-label{display:block}
+  .js .side a.side-item,.js .side .side-btn{width:100%}
+  .js .side .legend{display:flex}
+  .js .side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:14px;flex-direction:column;align-items:stretch}
+  .side-backdrop{position:fixed;inset:57px 0 0 0;z-index:44;background:rgba(16,20,27,.45)}
+}
+.proj-head{display:block;margin:0 0 var(--sp-5)}
+.proj-head>.crumb{margin-bottom:2px}
+.proj-title{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--sp-4);flex-wrap:wrap}
+.proj-title h1{margin:0 0 4px}
+.proj-title .btn .ic{width:16px;height:16px}
+.tabs.proj-tabs{margin-top:var(--sp-3);scrollbar-width:none}
+.proj-head.detail .proj-tabs{margin-top:var(--sp-1)}
+.proj-tabs a{display:inline-flex;align-items:center;gap:6px;padding:10px 12px;font-size:var(--fs-md)}
+.proj-tabs .ic{width:15px;height:15px}
+.proj-tabs .pill{margin-left:2px}
+@media (max-width:720px){.proj-title>.btn{width:100%}}

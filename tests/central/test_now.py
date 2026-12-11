@@ -62,7 +62,7 @@ def test_home_is_now_and_the_page_shows_the_day(app, world, conn):
     assert resp.status_code == 302 and resp.headers["Location"].endswith("/now")
     make(conn, title="Write the brief", due_on="2026-12-02", due_time="09:30", est="1h")
     page = c.get("/now").get_data(as_text=True)
-    assert "data-now-grid" in page and "Write the brief" in page and 'aria-current="page"><span class="grow">Now' in page
+    assert "data-now-grid" in page and "Write the brief" in page and 'aria-current="page">' in page and '<span class="grow side-text">Now</span>' in page
     assert "<h1 class=\"now-title\"><a href=\"/todos/1\">Write the brief</a>" in page        # now: 09:30-10:30
     assert 'data-start="570" data-end="630"' in page
 

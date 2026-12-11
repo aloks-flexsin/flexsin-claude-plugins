@@ -3,36 +3,52 @@
     The board (`header(project, "tasks")`) gets the project head: name, repository, role, members and the Blockers,
     Project settings and New task buttons. Every other project page gets a breadcrumb back to the board (plus `crumb`,
     a (label, url) pair, when given) and, with `title`, the page's own name as its heading. -#}
+{% import "_ui.html" as ui %}
 {% macro repo_short(project) -%}
 {{ (project.repo_url or "") | replace("https://", "") | replace(".git", "") }}
 {%- endmacro %}
 
+{#- The project's tabs (phase 2 of the board redesign): one row on every project page, the current section marked. A
+    task page and a new task count as the Board. Counts come from `pnav` (shell.project_nav). -#}
+{% macro tabs(project, active) -%}
+{%- set on = "tasks" if active == "task" else active -%}
+<nav class="tabs proj-tabs" aria-label="Project">
+  <a href="{{ url_for('tasks.tasks_page', slug=project.slug) }}"{% if on == "tasks" %} aria-current="page"{% endif %}>{{ ui.icon("board") }}Board{% if pnav.open_tasks %} <span class="count">{{ pnav.open_tasks }}</span>{% endif %}</a>
+  <a href="{{ url_for('blockers.blockers_page', slug=project.slug) }}"{% if on == "blockers" %} aria-current="page"{% endif %}>{{ ui.icon("blocked") }}Blockers{% if pnav.blockers %} <span class="pill bad" title="blockers waiting for an answer">{{ pnav.blockers }}</span>{% endif %}</a>
+  <a href="{{ url_for('runs.runs_page', slug=project.slug) }}"{% if on == "runs" %} aria-current="page"{% endif %}>{{ ui.icon("runs") }}Runs{% if pnav.live_runs %} <span class="pill info" title="runs live now">{{ pnav.live_runs }} live</span>{% endif %}</a>
+  <a href="{{ url_for('knowledge.knowledge_page', slug=project.slug) }}"{% if on == "knowledge" %} aria-current="page"{% endif %}>{{ ui.icon("knowledge") }}Knowledge</a>
+  <a href="{{ url_for('reports.report_page', slug=project.slug) }}"{% if on == "report" %} aria-current="page"{% endif %}>{{ ui.icon("report") }}Report</a>
+  {%- if pnav.can_timesheet %}
+  <a href="{{ url_for('timesheet.timesheet_page', slug=project.slug) }}"{% if on == "timesheet" %} aria-current="page"{% endif %}>{{ ui.icon("timesheet") }}Timesheet</a>
+  {%- endif %}
+  <a href="{{ url_for('projects.members_page', slug=project.slug) }}"{% if on == "settings" %} aria-current="page"{% endif %}>{{ ui.icon("settings") }}Settings</a>
+</nav>
+{%- endmacro %}
+
+{#- Section pages (no `crumb`) get the project head: name, repository, role, members and New task, then the tabs; the
+    tab says which section, so `title` is not repeated as a heading. Detail pages (with `crumb`, or a new task) get the
+    breadcrumb, the tabs with their section marked, and `title` as their heading when given. -#}
 {% macro header(project, active, crumb=None, title=None) -%}
-{% if active == "tasks" and not crumb and not title %}
-<div class="proj-head">
-  <div>
-    <div class="crumb"><a href="{{ url_for('projects.projects_page') }}">Projects</a> /</div>
-    <h1>{{ project.name }}{% if project.repo_url %} <small>{{ repo_short(project).rsplit("/", 1)[-1] }}</small>{% elif pnav.show_slug %} <small>{{ project.slug }}</small>{% endif %}</h1>
-    <div class="project-meta">
-      {% if project.repo_url %}<span>{{ repo_short(project) }}</span><span aria-hidden="true">·</span>{% endif %}
-      {% if pnav.sees_roles %}<span>You are <strong>{{ pnav.role | role_label }}</strong></span><span aria-hidden="true">·</span>
-      {% elif pnav.designation %}<span>{{ pnav.designation }}</span><span aria-hidden="true">·</span>{% endif %}
-      <span>{{ pnav.members }} member{{ "s" if pnav.members != 1 }}</span>
+{% set detail = crumb or active == "task" %}
+<div class="proj-head{% if detail %} detail{% endif %}">
+  <div class="crumb"><a href="{{ url_for('projects.projects_page') }}">Projects</a> /{% if detail %} <a href="{{ url_for('tasks.tasks_page', slug=project.slug) }}">{{ project.name }}</a> /{% if crumb %} <a href="{{ crumb[1] }}">{{ crumb[0] }}</a> /{% endif %}{% endif %}</div>
+  {% if not detail %}
+  <div class="proj-title">
+    <div class="grow">
+      <h1>{{ project.name }}{% if project.repo_url %} <small>{{ repo_short(project).rsplit("/", 1)[-1] }}</small>{% elif pnav.show_slug %} <small>{{ project.slug }}</small>{% endif %}</h1>
+      <div class="project-meta">
+        {% if project.repo_url %}<span>{{ repo_short(project) }}</span><span aria-hidden="true">·</span>{% endif %}
+        {% if pnav.sees_roles %}<span>You are <strong>{{ pnav.role | role_label }}</strong></span><span aria-hidden="true">·</span>
+        {% elif pnav.designation %}<span>{{ pnav.designation }}</span><span aria-hidden="true">·</span>{% endif %}
+        <span>{{ pnav.members }} member{{ "s" if pnav.members != 1 }}</span>
+      </div>
     </div>
+    {% if pnav.can_run %}<a class="btn primary" href="{{ url_for('tasks.task_new', slug=project.slug) }}">{{ ui.icon("plus") }}New task</a>{% endif %}
   </div>
-  <nav class="head-actions" aria-label="Project">
-    <a class="btn{% if pnav.blockers %} blockers{% endif %}" href="{{ url_for('blockers.blockers_page', slug=project.slug) }}">Blockers{% if pnav.blockers %} <span class="pill bad" title="blockers waiting for an answer">{{ pnav.blockers }}</span>{% endif %}</a>
-    <a class="btn" href="{{ url_for('reports.report_page', slug=project.slug) }}">Report</a>
-    <a class="btn" href="{{ url_for('knowledge.knowledge_page', slug=project.slug) }}">Knowledge</a>
-    {% if pnav.can_timesheet %}<a class="btn" href="{{ url_for('timesheet.timesheet_page', slug=project.slug) }}">Timesheet</a>{% endif %}
-    <a class="btn" href="{{ url_for('projects.members_page', slug=project.slug) }}">Project settings</a>
-    {% if pnav.can_run %}<a class="btn primary" href="{{ url_for('tasks.task_new', slug=project.slug) }}">New task</a>{% endif %}
-  </nav>
+  {% endif %}
+  {{ tabs(project, active) }}
 </div>
-{% else %}
-<div class="crumb page-crumb"><a href="{{ url_for('tasks.tasks_page', slug=project.slug) }}">{{ project.name }}</a> /{% if crumb %} <a href="{{ crumb[1] }}">{{ crumb[0] }}</a> /{% endif %}</div>
-{% if title %}<h1>{{ title }}</h1>{% endif %}
-{% endif %}
+{% if detail and title %}<h1>{{ title }}</h1>{% endif %}
 {%- endmacro %}
 
 {% macro settings_nav(project, active) -%}

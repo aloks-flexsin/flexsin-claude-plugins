@@ -344,6 +344,12 @@ def theme():
     return "dark" if request.cookies.get("theme") == "dark" else "light"
 
 
+def side_rail():
+    """True when the sidebar is collapsed to its icon rail: the `side` cookie (static/app.js writes it) says exactly
+    `rail`. Rendered on <html> by the server so a page never flashes the wide sidebar first."""
+    return request.cookies.get("side") == "rail"
+
+
 def role_label(role):
     """A role's name as people read it: "owner" -> "Project Manager", "delivery_manager" -> "Delivery Manager"."""
     from . import accounts, projects
@@ -352,7 +358,7 @@ def role_label(role):
 
 def init_app(app):
     from markupsafe import Markup
-    app.context_processor(lambda: {"theme": theme()})
+    app.context_processor(lambda: {"theme": theme(), "side_rail": side_rail()})
     env = app.jinja_env
     env.filters.update(ago=ago, when_abs=when_abs, iso=iso, reason_text=reason_text, next_step=next_step,
                        runner_label=runner_label, display_name=display_name, initials=initials, pr_label=pr_label,
