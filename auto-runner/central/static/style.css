@@ -974,3 +974,21 @@ label.group-by select{min-width:0;padding:6px 8px;font-size:var(--fs-md)}
 .toast-undo:focus-visible,.toast-x:focus-visible{outline:2px solid currentColor}
 @keyframes toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.toast{animation:none}}
+
+/* Phase 4b: the board's waiting note, empty columns, skeleton cards while the board reloads in place, the shortcut
+   list. The shimmer stops for people who ask for less motion. */
+.board-note{display:flex;align-items:center;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--neutral-soft);color:var(--muted);font-size:var(--fs-sm)}
+.board-note a{margin-left:var(--sp-2)}
+.col-empty{font-size:var(--fs-sm);padding:var(--sp-3) var(--sp-2);text-align:center;border:1px dashed var(--line);border-radius:var(--r-md);margin:0}
+.tcard-skel{height:84px;border-radius:var(--r-md);margin:0 0 var(--sp-2);background:linear-gradient(90deg,var(--neutral-soft) 25%,var(--line) 50%,var(--neutral-soft) 75%);background-size:200% 100%;animation:skel 1.2s linear infinite}
+[data-task-board].loading .board-card,[data-task-board].loading .col-empty,[data-task-board].loading .col-foot{display:none}
+@keyframes skel{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.tcard-skel{animation:none}}
+.board-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+dialog.keys{max-width:360px;border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-4) var(--sp-5);background:var(--surface);color:var(--text);box-shadow:var(--elev-3)}
+dialog.keys::backdrop{background:rgba(10,14,22,.35)}
+dialog.keys h2{margin:0 0 var(--sp-3);font-size:var(--fs-lg)}
+dialog.keys dl{display:grid;grid-template-columns:auto 1fr;gap:var(--sp-2) var(--sp-4);margin:0 0 var(--sp-4)}
+dialog.keys dt{text-align:right}
+dialog.keys dd{margin:0}
+kbd{font:inherit;font-size:var(--fs-xs);font-weight:600;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:var(--r-sm);background:var(--bg)}

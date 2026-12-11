@@ -40,7 +40,7 @@
   {% endif %}
   {#- One form holds every filter: search, the people chips (checkboxes), the Filter menu and Group by. With app.js a
       change applies at once (data-autosave); without it the Apply button does. -#}
-  <form method="get" action="{{ url_for('tasks.tasks_page', slug=project.slug) }}" class="search todo-filters board-filters" role="search">
+  <form method="get" action="{{ url_for('tasks.tasks_page', slug=project.slug) }}" class="search todo-filters board-filters" role="search"{% if view == 'board' %} data-board-filters{% endif %}>
     {% if view == 'board' %}<input type="hidden" name="view" value="board">{% else %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
     <label class="sr-only" for="task-q">Search titles and descriptions</label>
     <span class="search-box">{{ ui.icon("search") }}<input id="task-q" type="search" name="q" value="{{ f.q }}" placeholder="Search tasks" maxlength="200"></span>
@@ -96,6 +96,21 @@
 <template data-card-people>{% for m in card_people %}<option value="{{ m.account_id }}" data-email="{{ m.email }}">{{ m.email | display_name }}</option>{% endfor %}</template>
 <span hidden data-card-me="{{ g.account.id }}" data-card-csrf="{{ csrf_token() }}" data-card-base="{{ url_for('tasks.tasks_page', slug=project.slug) }}"></span>
 {%- endif %}
+{%- if view == 'board' %}
+<dialog class="keys" data-keys aria-labelledby="keys-title">
+  <h2 id="keys-title">Keyboard shortcuts</h2>
+  <dl>
+    {%- if can_add %}<dt><kbd>c</kbd></dt><dd>Add a task</dd>{% endif %}
+    <dt><kbd>/</kbd></dt><dd>Search</dd>
+    <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next or previous card</dd>
+    <dt><kbd>Enter</kbd></dt><dd>Open the card</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Close the panel or a picker</dd>
+    <dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Change priority (grouped by priority)</dd>
+    <dt><kbd>?</kbd></dt><dd>This list</dd>
+  </dl>
+  <form method="dialog"><button class="btn" type="submit">Close</button></form>
+</dialog>
+{%- endif %}
 <div data-task-board>
 {% if workload %}
 <details class="workload"{% if workload | selectattr("over") | list %} open{% endif %}>
@@ -108,6 +123,15 @@
   {% endfor %}
   <p class="muted small">Open tasks with an estimate, on their due date, in every project you can see. Overdue tasks, and tasks in work without a date, count on today.</p>
 </details>
+{% endif %}
+{% if view == 'board' and waiting %}
+{#- Why waiting tasks show no estimate, once for the board instead of on every card (picktime.quiet). -#}
+{%- set n = waiting.values() | sum -%}
+<p class="board-note" data-board-note>{{ ui.icon("runner") }}<span>
+  {%- if waiting.get("no runner watching") %}No runner is watching here, so {{ n }} waiting task{{ "s" if n != 1 }} will start when one checks in.
+  {%- elif waiting.get("paused") %}A runner here is paused, so {{ n }} waiting task{{ "s" if n != 1 }} will not start yet.
+  {%- else %}A runner here has gone quiet, so {{ n }} waiting task{{ "s" if n != 1 }} will not start yet.{% endif %}
+  <a href="{{ url_for('runs.runs_page', slug=project.slug) }}">See runs</a></span></p>
 {% endif %}
 {% if view == 'board' and any_tasks and lanes %}
 {#- Swimlanes (`?group=`): the column heads once, then one row of the five columns per assignee, priority or label. Grouped
@@ -136,7 +160,11 @@
   <section class="board-col{% if c.key == 'approval' and c.total %} attn{% endif %}" aria-labelledby="col-{{ c.key }}">
     <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.total }}</span></span>
       {%- if c.key == 'open' and can_add %}<a class="col-add" href="{{ url_for('tasks.task_new', slug=project.slug) }}" aria-label="Add a task" title="Add a task">+</a>{% endif %}</h2>
-    {% for t in c.rows[:c.total - c.more] %}{{ ui.task_card(t, project) }}{% else %}<p class="muted">Nothing here.</p>{% endfor %}
+    {% for t in c.rows[:c.total - c.more] %}{{ ui.task_card(t, project) }}{% else %}
+    {%- if filtering %}<p class="muted col-empty">No task matches the filters. <a href="{{ url_for('tasks.tasks_page', slug=project.slug, view='board') }}">Clear</a></p>
+    {%- else %}<p class="muted col-empty">{{ {"open": "No open tasks." ~ (" Press c to add one." if can_add else ""), "planning": "Runners plan tasks here.",
+      "approval": "Plans waiting for a decision show here.", "ready": "Approved tasks wait here for a runner.",
+      "building": "Nothing is being built."}[c.key] }}</p>{% endif %}{% endfor %}
     {%- if c.more %}<p class="col-foot"><a href="{{ url_for('tasks.tasks_page', view='list', state=c.state, **keep) }}">{{ c.more }} more in the list</a></p>{% endif %}
   </section>
   {% endfor %}

@@ -133,7 +133,7 @@ def test_empty_project_and_empty_filter(team):
     assert 'No tasks yet.' in page and 'class="board"' not in page
     add(team, title='Dark sidebar')
     page = team['clients']['dev'].get(URL + '?q=zzz').get_data(as_text=True)
-    assert page.count('Nothing here.') == 5 and page.count('class="board-col"') == 5
+    assert page.count('No task matches the filters.') == 5 and page.count('class="board-col"') == 5
 
 
 def test_board_has_recent_activity_and_runners_below_it_but_the_list_does_not(team, conn):

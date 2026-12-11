@@ -129,8 +129,10 @@
   /* Auto-save: a <select data-autosave> (or a checkbox, such as the board's people chips) sends its form when changed;
      its Save or Apply button is only for pages without JS. */
   document.documentElement.classList.add("js");
-  document.querySelectorAll("select[data-autosave], input[data-autosave]").forEach(function (sel) {
-    sel.addEventListener("change", function () { if (sel.form) sel.form.submit(); });
+  document.addEventListener("change", function (e) {      /* delegated, so a toolbar swapped in place keeps it */
+    var el = e.target;
+    if (!el.matches || !el.matches("select[data-autosave], input[data-autosave]") || !el.form) return;
+    if (el.form.hasAttribute("data-board-filters") && el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit();
   });
 
   /* Passwords: a Show button next to the field, and a live checklist (length, both the same). The server still decides. */
@@ -1360,5 +1362,102 @@
       }
       if (el) placePick();
     }, true);
+  }
+
+  /* The board reloads in place (phase 4b): a filter, people chip, Group by or search sends the toolbar's form, and the
+     board and toolbar are swapped from the fetched page while grey placeholder cards stand in; the address changes
+     with history.pushState, and Back reloads the board the same way. Anything going wrong falls back to a normal page
+     load. The task panel's own refresh (taskRefreshBoard) stays silent. */
+  var boardForm = function () { return document.querySelector("form[data-board-filters]"); };
+  if (boardForm() && taskPanel && window.fetch && window.DOMParser && window.history && window.history.pushState) {
+    var boardQuery = function (href) { var u = new URL(href, window.location.href); u.searchParams.delete("open"); return u.search; };
+    var boardShown = boardQuery(window.location.href);
+    var skeleton = function () {
+      var board = document.querySelector("[data-task-board]");
+      if (!board) return;
+      board.classList.add("loading");
+      board.setAttribute("aria-busy", "true");
+      board.querySelectorAll(".board-col, .lane-cell").forEach(function (col) {
+        for (var i = 0; i < (col.classList.contains("lane-cell") ? 1 : 3); i++) {
+          var sk = document.createElement("div"); sk.className = "tcard-skel"; sk.setAttribute("aria-hidden", "true"); col.appendChild(sk);
+        }
+      });
+    };
+    var loadBoard = function (href, push) {
+      var focusId = document.activeElement && document.activeElement.id;
+      skeleton();
+      return fetch(href, { credentials: "same-origin" }).then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var fresh = doc.querySelector("[data-task-board]"), bar = doc.querySelector(".board-toolbar");
+        var here = document.querySelector("[data-task-board]"), hereBar = document.querySelector(".board-toolbar");
+        if (!fresh || !bar || !here || !hereBar) throw new Error("no board");
+        here.replaceWith(document.importNode(fresh, true));
+        hereBar.replaceWith(document.importNode(bar, true));
+        var next = doc.querySelector("form.todo-quick input[name=next]"), nextHere = document.querySelector("form.todo-quick input[name=next]");
+        if (next && nextHere) nextHere.value = next.value;
+        if (push) window.history.pushState(null, "", href);
+        boardShown = boardQuery(href);
+        taskMark();
+        var again = focusId && document.getElementById(focusId);
+        if (again) again.focus();
+      }).catch(function () { window.location.href = href; });
+    };
+    document.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (!form.hasAttribute || !form.hasAttribute("data-board-filters")) return;
+      e.preventDefault();
+      var u = new URL(form.action, window.location.href);
+      new FormData(form).forEach(function (v, k) { if (v !== "") u.searchParams.append(k, v); });
+      var open = new URL(window.location.href).searchParams.get("open");
+      if (open) u.searchParams.set("open", open);
+      loadBoard(u.pathname + u.search, true);
+    });
+    window.addEventListener("popstate", function () {
+      if (boardQuery(window.location.href) !== boardShown) loadBoard(window.location.pathname + window.location.search, false);
+    });
+  }
+
+  /* Keyboard shortcuts on the board (phase 4b): c adds a task, / searches, j and k move between cards, Enter opens
+     the focused card, ? lists them. Off while typing, with a modifier key, or while a dialog or picker is open. */
+  var keys = document.querySelector("dialog[data-keys]");
+  if (keys && taskPanel) {
+    document.addEventListener("keydown", function (e) {
+      var a = document.activeElement || {};
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || "") || a.isContentEditable) return;
+      if (document.querySelector("dialog[open]") || document.querySelector(".tpicker, .todo-picker")) return;
+      var cardHere = a.closest && a.closest("[data-task-board] [data-task]");
+      if (e.key === "Enter" && cardHere && a === cardHere) {
+        e.preventDefault();
+        taskShow(cardHere.getAttribute("data-task"), true);
+        return;
+      }
+      if (e.key === "?") { e.preventDefault(); keys.showModal(); return; }
+      if (e.key === "/") {
+        var q = document.getElementById("task-q");
+        if (q) { e.preventDefault(); q.focus(); q.select(); }
+        return;
+      }
+      if (e.key === "c") {
+        var quick = document.getElementById("task-quick"), add = document.querySelector(".col-add");
+        if (quick) { e.preventDefault(); quick.focus(); } else if (add) { e.preventDefault(); window.location.href = add.href; }
+        return;
+      }
+      if (e.key !== "j" && e.key !== "k") return;
+      var cards = Array.prototype.filter.call(document.querySelectorAll("[data-task-board] [data-task]"), function (c) {
+        return c.offsetParent !== null;                          /* not in a folded lane */
+      });
+      if (!cards.length) return;
+      e.preventDefault();
+      var from = cardHere || (taskCurrent && document.querySelector('[data-task-board] [data-task="' + taskCurrent + '"]'));
+      var i = cards.indexOf(from);
+      var to = cards[i < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, i + (e.key === "j" ? 1 : -1)))];
+      to.focus();
+      to.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (!taskPanel.hidden) taskShow(to.getAttribute("data-task"), "replace");
+    });
   }
 })();

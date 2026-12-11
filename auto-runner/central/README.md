@@ -805,6 +805,17 @@ What My to-dos had first, for project tasks. None of it changes which task a run
   question (`confirm`, `detail`, `action`) until it is posted again with `confirm=1`, so the wording is the confirm
   page's own, and reassigning has no Undo. Toasts live in `base.html`'s `[data-toasts]` (polite); errors stay in the
   board's `[data-task-msg]` (alert). Read-only cards render as before.
+- **Board feel** (phase 4b):
+  - **Reloading in place:** with `app.js`, the toolbar's form (`data-board-filters`) reloads only the board and the
+    toolbar, with grey placeholder cards meanwhile, and `pushState`s the address; Back reloads the same way, and any
+    failure falls back to a normal page load. Autosave is one delegated `change` listener, so a swapped toolbar keeps it.
+  - **Shortcuts** (board only, off while typing, with a modifier or while a dialog or picker is open): `c` add a task,
+    `/` search, `j`/`k` next or previous card (every card takes focus; read-only ones with `tabindex="-1"`), `Enter`
+    open the focused card, `?` the list (`dialog[data-keys]`).
+  - **Empty columns** say what goes there; with filters on they say so, with a Clear link.
+  - **Waiting note:** estimates that predict nothing ("paused", "runner silent", "no runner watching";
+    `picktime.quiet`) leave the board's cards and become one note above the columns with the count and a Runs link.
+    The list and the task page keep the full text.
 - **Long columns:** an ungrouped column shows its first 50 cards (`COLUMN_CAP`) and an "N more in the list" link to the
   matching List tab.
 - **Quick add** (`POST /projects/<slug>/tasks/quick`): `Fix the login page fri !1 #bug ~2h`, for yourself, the pool or

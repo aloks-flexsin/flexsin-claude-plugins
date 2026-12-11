@@ -104,6 +104,14 @@ class Lane:
 
 RANK = {"idle": 0, "busy": 0, "limited": 1, "weekly": 1}
 QUIET = (("paused", "paused"), ("silent", "runner silent"))
+QUIET_TEXTS = ("paused", "runner silent", "no runner watching")   # labels that predict nothing, only say why
+
+
+def quiet(label):
+    """The reason of a label that predicts nothing ("paused", "runner silent", "no runner watching"), else None."""
+    text = (label or {}).get("text") or ""
+    reason = text[len(PREFIX):] if text.startswith(PREFIX) else ""
+    return reason if reason in QUIET_TEXTS else None
 
 
 def _lane(db, project, account_id, rows, moment):

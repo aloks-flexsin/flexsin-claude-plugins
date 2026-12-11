@@ -99,7 +99,7 @@
 {%- set s = ui_status("task", t.status) -%}
 {%- set quiet = not t.live and t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') -%}
 {%- set edit = t.can_edit -%}
-<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}"{% if edit %} data-can-edit tabindex="0" data-priority="{{ t.priority if t.priority is not none else '' }}" data-due-on="{{ t.due_on or '' }}" data-assignee="{{ t.assignee_email or '' }}"{% endif %}>
+<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}"{% if not edit %} tabindex="-1"{% endif %}{% if edit %} data-can-edit tabindex="0" data-priority="{{ t.priority if t.priority is not none else '' }}" data-due-on="{{ t.due_on or '' }}" data-assignee="{{ t.assignee_email or '' }}"{% endif %}>
   {%- if edit %}<div class="tcard-head">{% endif %}
   <a class="row-title tcard-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}" data-task-open="{{ t.number }}">{{ t.title }}</a>
   {%- if edit and not t.due_on %}<button type="button" class="tchip tchip-add tchip-pen" data-tchip="due" aria-label="Set a due date" title="Set a due date">{{ icon("calendar") }}</button>{% endif %}
