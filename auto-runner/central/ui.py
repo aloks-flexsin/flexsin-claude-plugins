@@ -338,6 +338,18 @@ def safe_next(value):
     return value
 
 
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def plain(text):
+    """Text a runner sent, as people read it: terminal colour codes (test output quoted in a blocker question) and other
+    control characters removed. The `plain` filter; ingest applies it to new questions too."""
+    if not isinstance(text, str):
+        return text
+    return _CONTROL.sub("", _ANSI.sub("", text))
+
+
 def theme():
     """The colour theme for this request: `dark` only when the `theme` cookie says exactly that, else `light`.
     Light is the default; a missing or unknown cookie value never changes it."""
@@ -362,5 +374,5 @@ def init_app(app):
     env = app.jinja_env
     env.filters.update(ago=ago, when_abs=when_abs, iso=iso, reason_text=reason_text, next_step=next_step,
                        runner_label=runner_label, display_name=display_name, initials=initials, pr_label=pr_label,
-                       role_label=role_label, md=lambda t: Markup(md(t)))
+                       role_label=role_label, plain=plain, md=lambda t: Markup(md(t)))
     env.globals.update(ui_status=status, ui_duration=duration)

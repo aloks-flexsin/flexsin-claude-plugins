@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- When the suite stays red after the automatic fix rounds, the blocker quotes the test output as plain text without terminal colour codes, and central shows such questions cleanly (including ones already stored); a long question wraps and is cut to three lines on My work.
 ### Added
 - Central: every project page has the same head and a row of tabs (Board, Blockers, Runs, Knowledge, Report, Timesheet for managers, Settings) with counts of open tasks, waiting blockers and live runs, in place of the row of buttons. A menu button folds the sidebar to a strip of icons (remembered across visits) and opens it as a slide-in menu on a phone.
 

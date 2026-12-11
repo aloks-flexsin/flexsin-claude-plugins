@@ -397,7 +397,8 @@ the gate. A red suite reopens the item (its box is unticked, with a queue commit
 is never left marked done), keeps any uncommitted changes as a handover, and gives it up to `review.max_fix_rounds` (default
 2) fix rounds: the next iteration works the same item with the end of the failing output in its prompt, and does not use up
 an iteration. After the last round the runner raises a blocker with that output (it shows on the central service when that
-is on) and stops with reason `red`. A handover is a commit `wip(<ITEM>): unfinished <why> (<stamp>)` on the run branch
+is on) and stops with reason `red`. Quoted output is plain text: terminal colour codes and other control characters are
+removed first (`plain_output`), and the blocker's question keeps only its last 600 characters. A handover is a commit `wip(<ITEM>): unfinished <why> (<stamp>)` on the run branch
 (`set_aside`), pushed with it, so whichever runner works the item next, here or on another computer, continues from it.
 Content that holds a generated test credential is never committed: it goes to a local stash labelled
 `auto-runner: <ITEM> unfinished ...` instead. Before the item's next attempt the runner undoes a `wip(<ITEM>)` commit at

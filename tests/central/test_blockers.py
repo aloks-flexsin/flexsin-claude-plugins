@@ -204,3 +204,16 @@ def test_an_answer_is_remembered_once_as_a_decision_about_the_blocker(w):
     assert [(x['rel'], x['ref']) for x in knowledge.edges(w['conn'], w['alpha'], 'node:%d' % e['number'])['out']] == \
         [('about', 'blocker:B-colour')]
     assert knowledge_derive.backfill(w['conn'], START)['blockers'] == 0
+
+
+def test_terminal_colour_codes_never_reach_a_question(w):
+    """A red-suite blocker quotes test output; its colour codes are dropped when it arrives and, for rows stored
+    earlier, when it is shown (My work, the list, the blocker page)."""
+    coloured = 'The suite is red. The end: \x1b[39m\x1b[32m33 passed\x1b[39m \x1b[31m1 failed\x1b[0m\x08'
+    post_event(w['app'], w['ingest'], 'alpha', 'A4', {'action': 'raised', 'id': 'B-ansi', 'blocker': dict(CONTENT, question=coloured)})
+    assert blocker_row(w, 'B-ansi')['question'] == 'The suite is red. The end: 33 passed 1 failed'
+    w['conn'].execute('UPDATE blocker SET question = ? WHERE project_id = ? AND blocker_id = ?', (coloured, w['alpha']['id'], 'B-ansi'))
+    w['conn'].commit()
+    for url in ('/projects/alpha/blockers/B-ansi', '/projects/alpha/blockers', '/my'):
+        text = w['clients']['owner'].get(url).get_data(as_text=True)
+        assert '33 passed 1 failed' in text and '\x1b' not in text and '[39m' not in text, url

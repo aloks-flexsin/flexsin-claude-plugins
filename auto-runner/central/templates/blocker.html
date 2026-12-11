@@ -5,7 +5,7 @@
 {% block content %}
 {{ header(project, "blockers", ("Blockers", url_for("blockers.blockers_page", slug=project.slug))) }}
 
-<h1 class="page-title">{{ content.question or blocker.question or "A runner is waiting for an answer" }}</h1>
+<h1 class="page-title">{{ (content.question or blocker.question or "A runner is waiting for an answer") | plain }}</h1>
 <p class="blocker-meta">
   {{ ui.status("blocker", blocker.status) }}
   <span class="muted">{{ blocker.blocker_id }}{% if blocker.task %} · item <code>{{ blocker.task }}</code>{% endif %}

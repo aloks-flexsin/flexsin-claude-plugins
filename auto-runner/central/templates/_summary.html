@@ -21,7 +21,7 @@
   <h3>Tests per item</h3>
   {% if d.tests %}<ul>{% for t in d.tests %}<li><code>{{ t.id }}</code> {{ t.title }}: {{ nr(t.result) }}{% if t.added %} · added {% for a in t.added %}<code>{{ a }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
   <h3>Decisions and blocker answers</h3>
-  {% if d.blocker_answers %}<ul>{% for b in d.blocker_answers %}<li>{{ b.question }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  {% if d.blocker_answers %}<ul>{% for b in d.blocker_answers %}<li>{{ b.question | plain }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
   <h3>How to verify</h3>
   {% if d.verify %}<ul>{% for v in d.verify %}<li><code>{{ v.id }}</code> {{ nr(v.acceptance) }}</li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
   <h3>Follow-ups</h3>{{ listing(d.follow_ups) }}
@@ -48,7 +48,7 @@
   {% if p.evidence %}<h3>Browser evidence</h3><ul>{% for e in p.evidence %}<li>{{ e.caption }} <code>{{ e.path }}</code></li>{% endfor %}</ul>{% endif %}
   {% if p.screenshots %}<h3>Screenshots on this task</h3>{{ listing(p.screenshots) }}{% endif %}
   <h3>Product decisions</h3>
-  {% if p.decisions %}<ul>{% for b in p.decisions %}<li>{{ b.question }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
+  {% if p.decisions %}<ul>{% for b in p.decisions %}<li>{{ b.question | plain }} <strong>{{ b.answer }}</strong></li>{% endfor %}</ul>{% else %}<p class="muted">not recorded</p>{% endif %}
   <h3>Limitations</h3>
   {% if p.limitations %}<ul>{% for s in p.limitations %}<li><code>{{ s.id }}</code> {{ s.title }}: {{ s.detail }}</li>{% endfor %}</ul>{% else %}<p class="muted">none recorded</p>{% endif %}
   <h3>Follow-ups</h3>{{ listing(p.follow_ups) }}
