@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
 {% block title %}Now{% endblock %}
 {% block body_attrs %} data-refresh="120"{% endblock %}
 {#- One chip of a to-do: its value, `?` when autofill was unsure, and a menu to change it (now.chip_set). -#}
@@ -6,7 +7,7 @@
 <details class="now-chip now-chip-{{ field }}{% if t.unsure[field] %} unsure{% endif %}">
   <summary title="{% if t.unsure[field] %}A guess: check it{% else %}Change the {{ field }}{% endif %}">
     {%- if field == "project" %}{{ ("@" ~ t.project_name) if t.project_name else "No project" }}
-    {%- elif field == "priority" %}{{ ("P" ~ t.priority) if t.priority else "No priority" }}
+    {%- elif field == "priority" %}{% if t.priority %}{{ ui.icon("pri-" ~ ("highest", "high", "medium", "low")[(t.priority if t.priority in (1, 2, 3) else 4) - 1]) }}P{{ t.priority }}{% else %}No priority{% endif %}
     {%- else %}{% if t.labels %}{% for l in t.labels %}#{{ l }}{% if not loop.last %} {% endif %}{% endfor %}{% else %}No labels{% endif %}{% endif %}
     {%- if t.unsure[field] %}<span class="now-q" aria-label="a guess">?</span>{% endif %}</summary>
   <form method="post" action="{{ url_for('now.chip_set', number=t.number) }}" class="now-chip-form">

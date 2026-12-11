@@ -4,7 +4,7 @@
 {% block title %}My work{% endblock %}
 {% block body_attrs %} data-refresh="30"{% endblock %}
 {% macro task_link(t) -%}
-  <a href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}">T-{{ t.number }} {{ t.title }}</a>
+  <a href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}"><span class="task-no">T-{{ t.number }}</span> {{ t.title }}</a>
 {%- endmacro %}
 {% block content %}
 <div class="page-head">
@@ -30,10 +30,10 @@
 {% if due %}
 {#- The person's project tasks due today or overdue (taskplan.py). -#}
 <section class="block todo-due-block">
-  <div class="block-head"><h2>Tasks due <span class="pill attention">{{ due | length }}</span></h2></div>
+  <div class="block-head"><h2>{{ ui.icon("calendar") }}Tasks due <span class="pill attention">{{ due | length }}</span></h2></div>
   <div class="list">{% for t in due %}
     <div class="list-row todo-row">{{ ui.priority(t) }}
-      <div class="grow"><a class="row-title" href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}">T-{{ t.number }} {{ t.title }}</a>
+      <div class="grow"><a class="row-title" href="{{ url_for('tasks.task_page', slug=t.project.slug, number=t.number) }}"><span class="task-no">T-{{ t.number }}</span> {{ t.title }}</a>
         <div class="row-sub">{{ ui.due(t) }} <span class="muted">· {{ t.project.name }}</span></div></div>
       {{ ui.status("task", t.status) }}
     </div>{% endfor %}
@@ -43,10 +43,10 @@
 {% if todo_items %}
 {#- My to-dos due today or overdue (central task T-41). -#}
 <section class="block todo-due-block">
-  <div class="block-head"><h2>To-dos due <span class="pill attention">{{ todo_items | length }}</span></h2><a href="{{ url_for('todos.todos_page', view='list', due='today') }}">All due</a></div>
+  <div class="block-head"><h2>{{ ui.icon("todos") }}To-dos due <span class="pill attention">{{ todo_items | length }}</span></h2><a href="{{ url_for('todos.todos_page', view='list', due='today') }}">All due</a></div>
   <div class="list">{% for t in todo_items %}
     <div class="list-row todo-row">
-      {%- if t.priority %}<span class="todo-pri p{{ t.priority }}">P{{ t.priority }}</span>{% endif %}
+      {{- ui.priority(t) }}
       <div class="grow"><a class="row-title" href="{{ url_for('todos.todo_page', number=t.number) }}">{{ t.title }}</a>
         <div class="row-sub"><span class="todo-due {{ t.due }}">{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text }}</span>{% if t.project_name %} <span class="todo-project">@{{ t.project_name }}</span>{% endif %}</div></div>
     </div>{% endfor %}
@@ -58,7 +58,7 @@
 <div class="col">
 {% if waiting %}
 <section class="block">
-  <div class="block-head"><h2>Waiting for you{% if waiting %} <span class="pill attention">{{ waiting | length }}</span>{% endif %}</h2></div>
+  <div class="block-head"><h2>{{ ui.icon("blocked") }}Waiting for you{% if waiting %} <span class="pill attention">{{ waiting | length }}</span>{% endif %}</h2></div>
   {% if waiting %}
   <div class="cards">
     {% for w in waiting %}
@@ -95,7 +95,7 @@
 {% endif %}
 
 <section class="block">
-  <div class="block-head"><h2>Recently done</h2></div>
+  <div class="block-head"><h2>{{ ui.icon("check") }}Recently done</h2></div>
   {% if done %}
   <ul class="feed">
     {% for t in done %}
@@ -112,7 +112,7 @@
 <div class="col">
 {% if live_sessions %}
 <section class="block" data-live-sessions>
-  <div class="block-head"><h2>Live sessions <span class="pill info">{{ live_sessions | length }}</span></h2><span class="muted">Your Claude sessions connected to central</span></div>
+  <div class="block-head"><h2>{{ ui.icon("runner") }}Live sessions <span class="pill info">{{ live_sessions | length }}</span></h2><span class="muted">Your Claude sessions connected to central</span></div>
   <div class="list">
     {% for s in live_sessions %}
     <div class="list-row" data-session-state="{{ s.state }}">
@@ -125,14 +125,14 @@
 </section>
 {% endif %}
 <section class="block">
-  <div class="block-head"><h2>In progress</h2><span class="muted">Yours first, then the team's</span></div>
+  <div class="block-head"><h2>{{ ui.icon("runs") }}In progress</h2><span class="muted">Yours first, then the team's</span></div>
   {% if progress %}
   {% for group, rows in (("My progress", mine), ("Team progress", team)) %}{% if rows %}
   <h3 class="label-h">{{ group }} <span class="pill off">{{ rows | length }}</span></h3>
   <div class="list">
     {% for t in rows %}
     <div class="list-row progress-row">
-      <span class="av" aria-hidden="true" title="{{ t.assignee_email }}">{{ t.assignee_email | display_name | initials }}</span>
+      {{ ui.avatar(t.assignee_email) }}
       <div class="grow"><div>{{ task_link(t) }}</div>
         <div class="row-sub muted">{{ t.project.name }} · {{ (t.claim_runner | runner_label) if t.live and t.claim_runner else (t.assignee_email | display_name) }}</div>
         {% if t.quiet %}<div class="warn-line">Its runner has been quiet since {{ ui.when(t.heartbeat_at) }}; it can be taken again.</div>{% endif %}</div>
