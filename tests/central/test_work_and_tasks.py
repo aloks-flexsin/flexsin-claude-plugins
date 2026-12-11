@@ -2,6 +2,8 @@
 (a short plan is approved from its My work card, which returns there), the Tasks list has state tabs, "Mine only" and a
 search, a task is added on its own page, and the task page shows where the task is, its items' live state and its
 history."""
+import re
+
 from central import audit, runs, tasks, ui
 
 from .test_access import post
@@ -119,7 +121,7 @@ def test_an_empty_project_offers_the_first_task(team):
 
 def test_new_task_page_and_done_when(team, conn):
     c = team['clients']['dev']
-    assert 'href="/projects/alpha/tasks/new">New task' in c.get('/projects/alpha/tasks').get_data(as_text=True)
+    assert re.search(r'href="/projects/alpha/tasks/new">(<svg.*?</svg>)?New task', c.get('/projects/alpha/tasks').get_data(as_text=True))
     page = c.get('/projects/alpha/tasks/new').get_data(as_text=True)
     assert 'How we know it' in page and 'value="pool"' in page                       # me or the pool
     assert team['accounts']['viewer']['id'] not in page                              # only PMs, DMs and admins choose someone else

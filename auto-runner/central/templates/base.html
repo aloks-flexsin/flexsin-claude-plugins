@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{ theme }}">
+<html lang="en" data-theme="{{ theme }}"{% if side_rail %} class="side-rail"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,7 @@
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body{% block body_attrs %}{% endblock %}>
+{% import "_ui.html" as ui %}
 {%- set ep = nav_endpoint or "" %}
 {%- macro theme_switch(cls) %}
 <form method="post" class="theme-form {{ cls }}" action="{{ url_for('auth.theme_post') }}" aria-label="Theme">
@@ -26,6 +27,7 @@
 {%- elif m == "running" %}<svg class="mk mk-run" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="Running"><title>Running</title><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor"/></svg>{% endif %}
 {%- endmacro %}
 <header class="topbar"><div class="topbar-in">
+  {% if g.account %}<button type="button" class="side-toggle" data-side-toggle aria-controls="side" aria-expanded="{{ 'false' if side_rail else 'true' }}" aria-label="Menu" title="Collapse or expand the menu" hidden>{{ ui.icon("panel") }}</button>{% endif %}
   <a class="brand" href="{{ url_for('auth.home') }}">auto-runner <span>central</span></a>
   {% if g.account %}
   <span class="updated"><span class="live-dot" aria-hidden="true"></span><span data-updated>Updated just now</span></span>
@@ -50,24 +52,25 @@
 <div class="shell">
 {% block side %}
 {% if g.account %}
-<nav class="side" aria-label="Main">
+<nav class="side" id="side" aria-label="Main">
   <div>
-    <a class="side-item head" href="{{ url_for('now.now_page') }}"{% if ep.startswith("now.") %} aria-current="page"{% endif %}><span class="grow">Now</span></a>
-    <a class="side-item head" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" %} aria-current="page"{% endif %}><span class="grow">My work</span>{% if nav_badge %}<span class="pill attention" title="decisions waiting for you">{{ nav_badge }}</span>{% endif %}</a>
-    <a class="side-item head" href="{{ url_for('todos.todos_page') }}"{% if ep.startswith("todos.") %} aria-current="page"{% endif %}><span class="grow">My to-dos</span>{% if todo_due %}<span class="pill attention" title="to-dos due today or overdue">{{ todo_due }}</span>{% endif %}</a>
-    <a class="side-item head" href="{{ url_for('mytime.page') }}"{% if ep.startswith("mytime.") %} aria-current="page"{% endif %}><span class="grow">My timesheet</span></a>
+    <a class="side-item head" title="Now" href="{{ url_for('now.now_page') }}"{% if ep.startswith("now.") %} aria-current="page"{% endif %}>{{ ui.icon("now") }}<span class="grow side-text">Now</span></a>
+    <a class="side-item head" title="My work" href="{{ url_for('mywork.my_page') }}"{% if ep == "mywork.my_page" %} aria-current="page"{% endif %}>{{ ui.icon("my-work") }}<span class="grow side-text">My work</span>{% if nav_badge %}<span class="pill attention" title="decisions waiting for you">{{ nav_badge }}</span>{% endif %}</a>
+    <a class="side-item head" title="My to-dos" href="{{ url_for('todos.todos_page') }}"{% if ep.startswith("todos.") %} aria-current="page"{% endif %}>{{ ui.icon("todos") }}<span class="grow side-text">My to-dos</span>{% if todo_due %}<span class="pill attention" title="to-dos due today or overdue">{{ todo_due }}</span>{% endif %}</a>
+    <a class="side-item head" title="My timesheet" href="{{ url_for('mytime.page') }}"{% if ep.startswith("mytime.") %} aria-current="page"{% endif %}>{{ ui.icon("timesheet") }}<span class="grow side-text">My timesheet</span></a>
   </div>
   <div>
     <div class="side-label">Projects</div>
     {% for p in side["items"] %}
-    <a class="side-item" href="{{ url_for('tasks.tasks_page', slug=p.slug) }}" title="{{ p.name }}"{% if g.project and g.project.slug == p.slug %} aria-current="page"{% endif %}><span class="grow ellip">{{ p.name }}</span>{{ marker(p.marker) }}</a>
+    <a class="side-item" href="{{ url_for('tasks.tasks_page', slug=p.slug) }}" title="{{ p.name }}"{% if g.project and g.project.slug == p.slug %} aria-current="page"{% endif %}><span class="proj-sq" aria-hidden="true">{{ p.name | initials }}</span><span class="grow ellip side-text">{{ p.name }}</span>{{ marker(p.marker) }}</a>
     {% endfor %}
-    <a class="side-item side-more" href="{{ url_for('projects.projects_page') }}"{% if ep == "projects.projects_page" %} aria-current="page"{% endif %}>{% if side.total > side["items"] | length %}See all {{ side.total }} projects{% else %}All projects{% endif %}</a>
+    <a class="side-item side-more" href="{{ url_for('projects.projects_page') }}" title="All projects"{% if ep == "projects.projects_page" %} aria-current="page"{% endif %}>{{ ui.icon("folder") }}<span class="grow side-text">{% if side.total > side["items"] | length %}See all {{ side.total }} projects{% else %}All projects{% endif %}</span></a>
     {% if side.markers %}<div class="legend" aria-hidden="true">{% for m in side.markers %}<span>{{ marker(m) }} {{ {"waits": "waits for you", "running": "running", "blocked": "blocked"}[m] }}</span>{% endfor %}</div>{% endif %}
   </div>
   {% if g.account.role == "admin" %}
-  <div>
+  <div class="side-admin">
     <div class="side-label">Admin</div>
+    <a class="side-item rail-only" href="{{ url_for('admin.accounts_page') }}" title="Admin">{{ ui.icon("admin") }}<span class="grow side-text">Admin</span></a>
     <a class="side-item" href="{{ url_for('admin.accounts_page') }}"{% if ep == "admin.accounts_page" %} aria-current="page"{% endif %}>Accounts</a>
     <a class="side-item" href="{{ url_for('mytime.team_page') }}"{% if ep in ("mytime.team_page", "mytime.member_page") %} aria-current="page"{% endif %}>Team timesheet</a>
     <a class="side-item" href="{{ url_for('mcp_sessions.admin_page') }}"{% if ep == "mcp_sessions.admin_page" %} aria-current="page"{% endif %}>Live sessions</a>
@@ -80,12 +83,13 @@
   {% endif %}
   <div class="side-foot">
     {{ theme_switch("seg") }}
-    <a class="side-item" href="{{ url_for('admin.account_page') }}"{% if ep in ("admin.account_page", "personal.tokens_page", "admin.own_password") %} aria-current="page"{% endif %}>Settings</a>
+    <a class="side-item" href="{{ url_for('admin.account_page') }}" title="Settings"{% if ep in ("admin.account_page", "personal.tokens_page", "admin.own_password") %} aria-current="page"{% endif %}>{{ ui.icon("settings") }}<span class="grow side-text">Settings</span></a>
     <form method="post" action="{{ url_for('auth.signout') }}" class="side-out">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="side-btn">Log out</button>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="side-btn" title="Log out">{{ ui.icon("logout") }}<span class="grow side-text">Log out</span></button>
     </form>
   </div>
 </nav>
+<div class="side-backdrop" data-side-backdrop hidden></div>
 {% endif %}
 {% endblock %}
 <div class="content">

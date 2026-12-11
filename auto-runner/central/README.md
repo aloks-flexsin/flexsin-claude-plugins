@@ -691,10 +691,19 @@ Delivery words for real pushes are **unverified** until push is tried live.
   Settings, Log out) and a top bar (brand, "Updated … ago", the bell, the account menu with Account, My tokens, Sign
   out). My work filters by project with chips on the page itself (`?project=<slug>`), not in the sidebar, so each
   project is listed once.
-- `/projects/<slug>` opens the project's board, which replaced the Overview. The board's head shows the name,
-  repository, your role and members, with Blockers (waiting count), Project settings and New task; below the board,
-  Recent activity | History and Runners | Runs (`shell.board_lower`). Every other project page has a breadcrumb back to
-  the board and its own heading. Counts come from `shell.project_nav`, injected into every page that has `g.project`.
+- `/projects/<slug>` opens the project's board, which replaced the Overview. **Every project page has the same head
+  and tabs** (`_project.html` `header`, phase 2 of the board redesign): section pages (Board, Blockers, Runs, Knowledge,
+  Report, Timesheet for managers, Settings) show the project's name, repository, your role and members with New task,
+  then the tab row with the section marked; detail pages (a task, a blocker, a knowledge entry, a new task, a client
+  link) show the breadcrumb `Projects / <project> / <section> /`, the tabs with their section marked, and their own
+  heading. The tabs carry the counts from `shell.project_nav`: open tasks on Board, blockers waiting on Blockers, live
+  runs on Runs. Below the board, Recent activity | History and Runners | Runs (`shell.board_lower`).
+- **The sidebar folds.** The menu button at the left of the top bar (shown by `static/app.js`) folds the sidebar to an
+  icon rail on a wide screen and remembers it in the `side` cookie (`rail` or `full`, one year); `ui.side_rail()` puts
+  `class="side-rail"` on `<html>` so the page renders folded from the start. In the rail every item is its icon with
+  its name as a tooltip, projects are squares of their initials with their marker, and Admin is one shield that opens
+  Accounts. On a phone (820px or narrower) the same button opens the sidebar as a drawer over the page; Esc, the
+  backdrop or a link closes it. Without JavaScript the sidebar shows in full, as a strip on a phone.
 - **Settings**: Members (`/settings/members`), Repository (`/settings/repository`), Machine tokens (`/settings/tokens`;
   `/projects/<slug>/tokens` redirects). At the end of Repository, site admins get **Delete project**
   (`POST /projects/<slug>/delete`, audited `project.delete`, 404 for anyone else): type the slug, then confirm. The

@@ -92,6 +92,40 @@
   }
   clocks();
 
+  /* The sidebar (phase 2 of the board redesign): the top bar's menu button folds it to an icon rail on a wide screen,
+     remembered in the `side` cookie that the server renders on <html> (no flash), and opens it as a drawer on a phone
+     (Esc, the backdrop or a link closes it). Without this file the sidebar is always shown in full. */
+  var sideBtn = document.querySelector("[data-side-toggle]"), side = document.getElementById("side");
+  if (sideBtn && side) {
+    var sideBack = document.querySelector("[data-side-backdrop]"), root = document.documentElement;
+    var phone = window.matchMedia("(max-width: 820px)");
+    var drawerOpen = function () { return document.body.classList.contains("side-open"); };
+    var sideSync = function () {
+      var open = phone.matches ? drawerOpen() : !root.classList.contains("side-rail");
+      sideBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    var drawer = function (open) {
+      document.body.classList.toggle("side-open", open);
+      if (sideBack) sideBack.hidden = !open;
+      sideSync();
+      if (open) { var first = side.querySelector("a, button"); if (first) first.focus(); }
+    };
+    sideBtn.hidden = false;
+    sideBtn.addEventListener("click", function () {
+      if (phone.matches) { drawer(!drawerOpen()); return; }
+      var rail = !root.classList.contains("side-rail");
+      root.classList.toggle("side-rail", rail);
+      document.cookie = "side=" + (rail ? "rail" : "full") + "; path=/; max-age=31536000; samesite=lax; secure";
+      sideSync();
+    });
+    var drawerClose = function () { if (drawerOpen()) { drawer(false); sideBtn.focus(); } };
+    if (sideBack) sideBack.addEventListener("click", drawerClose);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") drawerClose(); });
+    side.addEventListener("click", function (e) { if (phone.matches && e.target.closest("a")) drawer(false); });
+    if (phone.addEventListener) phone.addEventListener("change", function () { if (!phone.matches) drawer(false); sideSync(); });
+    sideSync();
+  }
+
   /* Auto-save: a <select data-autosave> posts its form when changed; its Save button is only for pages without JS. */
   document.documentElement.classList.add("js");
   document.querySelectorAll("select[data-autosave]").forEach(function (sel) {

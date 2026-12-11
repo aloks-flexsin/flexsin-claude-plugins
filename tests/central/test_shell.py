@@ -2,11 +2,13 @@
 for you; every project page has the same header and tabs with counts; a project opens on its Overview; settings
 (members, repository, machine tokens) live under Settings, and the old URLs redirect."""
 import datetime
+import re
 
 from central import accounts, audit, projects, tasks
 
 from .test_access import post
 from .test_repo_url import AT, REPO, conn, world  # noqa: F401  (fixtures)
+from .test_todos_browser import server  # noqa: F401  (fixture)
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 
@@ -31,39 +33,75 @@ def test_home_is_now(world):
 def test_top_bar_marks_the_page_and_counts_decisions(world, conn):
     plan_waiting(world, conn)
     page = world['clients']['owner'].get('/my').get_data(as_text=True)
-    assert 'aria-current="page"><span class="grow">My work</span><span class="pill attention" title="decisions waiting for you">1</span>' in page
-    assert 'data-updated>Updated just now' in page and 'Log out</button>' in page
+    assert re.search(r'aria-current="page">.*?<span class="grow side-text">My work</span><span class="pill attention" title="decisions waiting for you">1</span>', page)
+    assert 'data-updated>Updated just now' in page and 'Log out</span></button>' in page
     assert 'class="account-menu"' in page and 'owner@example.com' in page
     viewer = world['clients']['viewer'].get('/my').get_data(as_text=True)
     assert 'decisions waiting for you' not in viewer                 # viewers decide nothing
     assert '/admin/accounts' not in viewer and '/admin/accounts' in world['clients']['admin'].get('/my').get_data(as_text=True)
 
 
-def test_the_board_has_the_project_head_and_other_pages_a_breadcrumb(world, conn):
+def tabs(html):
+    return re.search(r'<nav class="tabs proj-tabs" aria-label="Project">(.*?)</nav>', html, re.S).group(1)
+
+
+def current_tab(html):
+    return re.search(r'aria-current="page">.*?</svg>(\w+)', tabs(html), re.S).group(1)
+
+
+def test_every_project_page_has_the_head_and_the_tabs(world, conn):
     plan_waiting(world, conn)
     c = world['clients']['owner']
     board = c.get('/projects/alpha/tasks').get_data(as_text=True)
-    assert '<nav class="head-actions" aria-label="Project">' in board and 'You are <strong>' not in board  # roles: admins only
+    assert '<h1>Alpha' in board and 'You are <strong>' not in board                 # roles: admins only
     admin_board = world['clients']['admin'].get('/projects/alpha/tasks').get_data(as_text=True)
     assert 'You are <strong>Admin</strong>' in admin_board
-    assert '>Project settings</a>' in board and 'href="/projects/alpha/tasks/new">New task' in board
-    assert '<nav class="tabs"' not in board
-    titles = {'/projects/alpha/runs': 'Runs', '/projects/alpha/blockers': 'Blockers',
-              '/projects/alpha/settings/members': 'Project settings', '/projects/alpha/settings/repository': 'Project settings',
-              '/projects/alpha/settings/tokens': 'Project settings', '/projects/alpha/tasks/new': 'New task'}
-    for url, title in titles.items():
+    assert 'href="/projects/alpha/tasks/new">' in board and 'New task</a>' in board
+    assert 'head-actions' not in board and current_tab(board) == 'Board'
+    for label in ('Board', 'Blockers', 'Runs', 'Knowledge', 'Report', 'Settings'):
+        assert '</svg>%s' % label in tabs(board), label
+    sections = {'/projects/alpha/runs': 'Runs', '/projects/alpha/blockers': 'Blockers',
+                '/projects/alpha/knowledge': 'Knowledge', '/projects/alpha/report': 'Report',
+                '/projects/alpha/settings/members': 'Settings', '/projects/alpha/settings/repository': 'Settings',
+                '/projects/alpha/settings/tokens': 'Settings'}
+    for url, tab in sections.items():
         html = c.get(url).get_data(as_text=True)
-        assert '<div class="crumb page-crumb"><a href="/projects/alpha/tasks">Alpha</a> /' in html, url
-        assert '<h1>%s</h1>' % title in html, url
-        assert 'head-actions' not in html, url
+        assert current_tab(html) == tab, url
+        assert '<h1>Alpha' in html and 'head-actions' not in html, url        # the tab names the section
+    new = c.get('/projects/alpha/tasks/new').get_data(as_text=True)
+    assert '<a href="/projects">Projects</a> / <a href="/projects/alpha/tasks">Alpha</a> /' in new
+    assert '<h1>New task</h1>' in new and current_tab(new) == 'Board'
     task = c.get('/projects/alpha/tasks/1').get_data(as_text=True)
     assert '<a href="/projects/alpha/tasks">Alpha</a> / <a href="/projects/alpha/tasks">Board</a> /' in task
+    assert current_tab(task) == 'Board' and '<h1>Alpha' not in task
 
 
-def test_blockers_button_shows_the_waiting_count(world, conn):
-    from central import blockers as _b  # noqa: F401
+def test_the_tabs_count_open_tasks_and_waiting_blockers(world, conn):
+    plan_waiting(world, conn)
     page = world['clients']['viewer'].get('/projects/alpha/tasks').get_data(as_text=True)
-    assert '>Blockers</a>' in page and 'class="btn blockers"' not in page        # nothing waits: a plain button
+    assert re.search(r'</svg>Board <span class="count">\d+</span>', tabs(page))
+    assert '</svg>Blockers</a>' in tabs(page) and 'pill bad' not in tabs(page)       # nothing waits: no pill
+
+
+def test_the_timesheet_tab_is_for_managers_only(world, conn):
+    plan_waiting(world, conn)
+    assert '</svg>Timesheet' in tabs(world['clients']['owner'].get('/projects/alpha/tasks').get_data(as_text=True))
+    assert '</svg>Timesheet' not in tabs(world['clients']['viewer'].get('/projects/alpha/tasks').get_data(as_text=True))
+
+
+def test_the_side_cookie_folds_the_sidebar_to_a_rail(world):
+    c = world['clients']['viewer']
+    page = c.get('/my').get_data(as_text=True)
+    assert '<html lang="en" data-theme="light">' in page
+    button = re.search(r'<button type="button" class="side-toggle"[^>]*>', page).group(0)
+    assert 'aria-controls="side"' in button and 'aria-expanded="true"' in button and ' hidden' in button
+    assert '<nav class="side" id="side"' in page and 'data-side-backdrop hidden' in page
+    for value, rail in (('rail', True), ('full', False), ('RAIL', False), ('', False)):
+        c.set_cookie('side', value)
+        page = c.get('/my').get_data(as_text=True)
+        assert ('class="side-rail"' in page) is rail, value
+        assert ('aria-expanded="false"' in page) is rail, value
+    c.delete_cookie('side')
 
 
 def test_the_project_address_opens_its_board(world):
@@ -186,3 +224,21 @@ def test_projects_search_and_device_page_without_sidebar(world, conn):
     assert 'No project matches' in admin.get('/projects?q=zzz').get_data(as_text=True)
     assert '<nav class="side"' not in admin.get('/device').get_data(as_text=True)
     assert '<nav class="side"' in admin.get('/my').get_data(as_text=True)
+
+
+def test_the_menu_button_folds_the_sidebar_and_opens_the_phone_drawer(server):
+    """In Chromium (tests/central/browser/side_toggle.js): rail and reload on a wide screen, drawer and Esc on a phone."""
+    import json
+    import os
+    import shutil
+    import subprocess
+    import pytest
+    from .test_repo_url import PW
+    if not shutil.which('node'):
+        pytest.skip('no Node')
+    script = os.path.join(os.path.dirname(__file__), 'browser', 'side_toggle.js')
+    run = subprocess.run(['node', script, server, 'owner@example.com', PW], capture_output=True, text=True, timeout=120)
+    if run.returncode == 3:
+        pytest.skip(run.stdout.strip())
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    assert result.get('ok'), result.get('error') or run.stderr[-2000:]
