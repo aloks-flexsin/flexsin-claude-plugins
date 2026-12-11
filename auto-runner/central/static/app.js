@@ -126,9 +126,10 @@
     sideSync();
   }
 
-  /* Auto-save: a <select data-autosave> posts its form when changed; its Save button is only for pages without JS. */
+  /* Auto-save: a <select data-autosave> (or a checkbox, such as the board's people chips) sends its form when changed;
+     its Save or Apply button is only for pages without JS. */
   document.documentElement.classList.add("js");
-  document.querySelectorAll("select[data-autosave]").forEach(function (sel) {
+  document.querySelectorAll("select[data-autosave], input[data-autosave]").forEach(function (sel) {
     sel.addEventListener("change", function () { if (sel.form) sel.form.submit(); });
   });
 
@@ -996,11 +997,16 @@
     var back = (card && card.querySelector("[data-task-open]")) || taskFocus;
     if (back && back.focus) back.focus();
   }
-  function taskRefreshBoard() {
+  function taskRefreshBoard(after) {
     fetch(taskUrl(null), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (html) {
       var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-task-board]");
       var here = document.querySelector("[data-task-board]");
-      if (fresh && here) { here.replaceWith(document.importNode(fresh, true)); taskMark(); }
+      if (fresh && here) {
+        var shut = Array.prototype.map.call(here.querySelectorAll("details.lane:not([open])"), function (d) { return d.getAttribute("data-lane-key"); });
+        fresh.querySelectorAll("details.lane").forEach(function (d) { if (shut.indexOf(d.getAttribute("data-lane-key")) >= 0) d.open = false; });
+        here.replaceWith(document.importNode(fresh, true)); taskMark();
+        if (after) after();
+      }
     }).catch(function () {});
   }
   function taskSubmit(form, submitter) {
@@ -1049,6 +1055,112 @@
       if (i < 0 || !next) return;
       e.preventDefault();
       taskShow(next.getAttribute("data-task"), "replace");
+    });
+  }
+  /* The board grouped by priority (phase 3): a card you may change is dragged with a mouse or pen to another priority
+     lane, in its own column (runners move cards between columns), or moved with Alt+Up/Down when focused. The move
+     shows at once and is saved to the task's edit route as JSON; when that fails the card goes back and the message says
+     why. Touch screens and pages without this file change the priority on the task page. */
+  if (taskPanel && window.fetch && window.FormData) {
+    var laneDrag = null, laneJustDropped = false;
+    var laneBox = function () { return document.querySelector('.lanes[data-lanes="priority"]'); };
+    var laneSave = function (card, from, cell) {
+      var box = laneBox(), lane = cell.getAttribute("data-lane"), data = new FormData();
+      data.append("csrf_token", box.getAttribute("data-csrf-token"));
+      data.append("priority", lane === "none" ? "" : lane);
+      card.classList.add("saving");
+      fetch(box.getAttribute("data-edit-base") + "/" + card.getAttribute("data-task") + "/edit", {
+        method: "POST", credentials: "same-origin", body: data, headers: { "X-Task-Board": "1", "Accept": "application/json" }
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (b) {
+          if (!r.ok) throw new Error(b.error || ("not saved (" + r.status + ")"));
+          taskSay("");
+          var focused = document.activeElement === card, n = card.getAttribute("data-task");
+          taskRefreshBoard(function () {                        /* the priority icon, the lane counts */
+            var again = focused && document.querySelector('.lanes [data-task="' + n + '"]');
+            if (again) again.focus();
+          });
+        });
+      }).catch(function (err) {
+        card.classList.remove("saving");
+        from.parent.insertBefore(card, from.next && from.next.parentElement === from.parent ? from.next : null);
+        taskSay("Priority not changed: " + (err && err.message || "the connection failed") + ".");
+      });
+    };
+    var laneOk = function (cell, from) {
+      return cell && cell.getAttribute("data-col") === from.parent.getAttribute("data-col");
+    };
+    var laneMark = function (cell, ok) {
+      document.querySelectorAll(".lane-cell.drop-ok, .lane-cell.drop-no").forEach(function (c) { c.classList.remove("drop-ok", "drop-no"); });
+      if (cell) cell.classList.add(ok ? "drop-ok" : "drop-no");
+    };
+    document.addEventListener("pointerdown", function (e) {
+      var card = e.target.closest('.lanes[data-lanes="priority"] [data-can-edit]');
+      if (!card || e.button !== 0 || e.pointerType === "touch" || e.target.closest("button, input, select, textarea")) return;
+      laneDrag = { card: card, from: { parent: card.parentElement, next: card.nextElementSibling }, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+    });
+    document.addEventListener("pointermove", function (e) {
+      var d = laneDrag;
+      if (!d || e.pointerId !== d.id) return;
+      if (!d.on) {
+        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
+        var r = d.card.getBoundingClientRect();
+        d.on = true; d.dx = d.x - r.left; d.dy = d.y - r.top;
+        d.ph = document.createElement("div");
+        d.ph.className = "todo-placeholder";
+        d.ph.style.height = r.height + "px";
+        d.card.parentElement.insertBefore(d.ph, d.card);
+        d.card.style.width = r.width + "px";
+        d.card.style.position = "fixed";
+        d.card.classList.add("dragging");
+        laneBox().classList.add("drag-on");
+      }
+      e.preventDefault();
+      d.card.style.left = (e.clientX - d.dx) + "px";
+      d.card.style.top = (e.clientY - d.dy) + "px";
+      var under = document.elementFromPoint(e.clientX, e.clientY);
+      var cell = under && under.closest(".lane-cell");
+      var ok = laneOk(cell, d.from);
+      laneMark(cell, ok);
+      if (ok && d.ph.parentElement !== cell) cell.appendChild(d.ph);
+    });
+    var laneEnd = function (e, cancel) {
+      var d = laneDrag;
+      if (!d || e.pointerId !== d.id) return;
+      laneDrag = null;
+      if (!d.on) return;
+      laneJustDropped = true;
+      setTimeout(function () { laneJustDropped = false; }, 0);
+      d.card.classList.remove("dragging");
+      d.card.style.position = d.card.style.left = d.card.style.top = d.card.style.width = "";
+      var box = laneBox();
+      if (box) box.classList.remove("drag-on");
+      laneMark(null);
+      var cell = d.ph.parentElement;
+      d.ph.remove();
+      if (cancel || cell === d.from.parent) return;
+      cell.appendChild(d.card);
+      laneSave(d.card, d.from, cell);
+    };
+    document.addEventListener("pointerup", function (e) { laneEnd(e, false); });
+    document.addEventListener("pointercancel", function (e) { laneEnd(e, true); });
+    document.addEventListener("click", function (e) {      /* a drop on the title link does not open the task */
+      if (laneJustDropped) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      var card = e.target.closest && e.target.closest('.lanes[data-lanes="priority"] [data-can-edit]');
+      if (!card || e.target !== card || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      var col = card.parentElement.getAttribute("data-col");
+      var cells = Array.prototype.slice.call(laneBox().querySelectorAll('.lane-cell[data-col="' + col + '"]'));
+      var to = cells[cells.indexOf(card.parentElement) + (e.key === "ArrowUp" ? -1 : 1)];
+      if (!to) return;
+      var from = { parent: card.parentElement, next: card.nextElementSibling };
+      var lane = to.closest("details.lane");
+      if (lane) lane.open = true;
+      to.appendChild(card);
+      card.focus();
+      laneSave(card, from, to);
     });
   }
 })();

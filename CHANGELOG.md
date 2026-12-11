@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: the board's toolbar is one row (search, people as avatar chips, a Filter menu, Group by), the board can be split into swimlanes by assignee, priority or label (remembered), a card dragged to another priority lane (or moved with Alt+Up/Down) saves its new priority, and a column with more than 50 cards links the rest to the list.
 
 ## [0.44.0] - 2026-12-11
 ### Fixed

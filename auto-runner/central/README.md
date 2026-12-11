@@ -783,7 +783,22 @@ What My to-dos had first, for project tasks. None of it changes which task a run
 - **Due:** "today" is the viewer's, from the `tz_offset` cookie app.js sets, else their last to-do's. **My work** lists
   the person's unfinished tasks due today or overdue at the top.
 - **Filters** on the board and the list: `?q=` (titles and descriptions), `priority`, `label`, `due`
-  (today|week|overdue) and `sort` (priority|due|updated).
+  (today|week|overdue), `sort` (priority|due|updated) and `who` (repeated assignee emails, `none` for the pool). The
+  toolbar (phase 3 of the board redesign) is one row: search, the people as avatar chips (`who`; Me first, Unassigned
+  last), a **Filter** menu holding due, priority, label, sort and Mine only (its button is marked while one is set), and
+  **Group by**. With `app.js` a change applies at once; without it the Apply button does.
+- **Swimlanes** (`?group=assignee|priority|label`, `taskplan.lanes`): the five columns split into collapsible lanes,
+  column heads once on top. People by name with Unassigned last; P1 to P4 always (empty lanes too, as drop targets),
+  other priorities after them, No priority last; labels A to Z with No label last, a task with several labels in each.
+  The choice is kept in the `task_group` cookie (like `task_view`; `group=none` forgets it). A board refresh keeps
+  folded lanes folded.
+- **Drag to set priority:** grouped by priority, a card its viewer may change (`can_manage`: the assignee, a manager or
+  above, the supervisor; marked `data-can-edit`) is dragged with a mouse or pen to another lane in its own column, or
+  moved with Alt+Up/Down when focused. Columns are never drop targets: runners own status. The move shows at once and
+  posts `priority` to `/tasks/<n>/edit` with `X-Task-Board: 1`, which answers JSON (`{number, priority}`, or `{error}`
+  with 404 or 400); on failure the card goes back and the board message says why. Touch screens edit on the task page.
+- **Long columns:** an ungrouped column shows its first 50 cards (`COLUMN_CAP`) and an "N more in the list" link to the
+  matching List tab.
 - **Quick add** (`POST /projects/<slug>/tasks/quick`): `Fix the login page fri !1 #bug ~2h`, for yourself, the pool or
   (those who may assign) a member. A time, `@name` and `every ...` stay in the title: a task has no field for them.
 - **Workload:** each member's estimated hours for the next seven days, flagged above 9 h a day, above the board; also

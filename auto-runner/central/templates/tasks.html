@@ -7,7 +7,7 @@
 {% block content %}
 {{ header(project, "tasks") }}
 {% set keep = {"slug": project.slug} %}{% if mine %}{% set _ = keep.update(mine="1") %}{% endif %}{% for k, v in f.items() %}{% if v %}{% set _ = keep.update({k: v}) %}{% endif %}{% endfor %}
-{% set filtering = mine or f.q or f.priority or f.label or f.due %}
+{% set filtering = mine or f.q or f.priority or f.label or f.due or f.who %}
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 {% if can_add %}
 <form method="post" action="{{ url_for('tasks.task_quick_add', slug=project.slug) }}" class="todo-quick">
@@ -26,7 +26,7 @@
 </form>
 <p class="muted todo-hint"><code>!1</code>–<code>!4</code> priority · <code>#label</code> · today, tomorrow, fri, next week, 12/03, 2026-12-31 · <code>~2h</code> estimate</p>
 {% endif %}
-<div class="toolbar">
+<div class="toolbar board-toolbar">
   <nav class="view-toggle" aria-label="Task view">
     <a href="{{ url_for('tasks.tasks_page', view='board', **keep) }}"{% if view == 'board' %} aria-current="page"{% endif %}>Board</a>
     <a href="{{ url_for('tasks.tasks_page', view='list', **keep) }}"{% if view == 'list' %} aria-current="page"{% endif %}>List</a>
@@ -38,25 +38,50 @@
     {% endfor %}
   </nav>
   {% endif %}
-  <form method="get" action="{{ url_for('tasks.tasks_page', slug=project.slug) }}" class="search todo-filters" role="search">
+  {#- One form holds every filter: search, the people chips (checkboxes), the Filter menu and Group by. With app.js a
+      change applies at once (data-autosave); without it the Apply button does. -#}
+  <form method="get" action="{{ url_for('tasks.tasks_page', slug=project.slug) }}" class="search todo-filters board-filters" role="search">
     {% if view == 'board' %}<input type="hidden" name="view" value="board">{% else %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
     <label class="sr-only" for="task-q">Search titles and descriptions</label>
-    <input id="task-q" type="search" name="q" value="{{ f.q }}" placeholder="Search tasks" maxlength="200">
-    <label class="sr-only" for="task-due">Due</label>
-    <select id="task-due" name="due"><option value="">Any due date</option>
-      {% for k, label in (("today", "Due today"), ("week", "This week"), ("overdue", "Overdue")) %}<option value="{{ k }}"{% if f.due == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    {% if choices.priorities or f.priority %}<label class="sr-only" for="task-pri">Priority</label>
-    <select id="task-pri" name="priority"><option value="">Any priority</option>
-      {% for p in choices.priorities %}<option value="{{ p }}"{% if f.priority == p | string %} selected{% endif %}>P{{ p }}</option>{% endfor %}</select>{% endif %}
-    {% if choices.labels or f.label %}<label class="sr-only" for="task-label">Label</label>
-    <select id="task-label" name="label"><option value="">Any label</option>
-      {% for l in choices.labels %}<option value="{{ l }}"{% if f.label == l %} selected{% endif %}>#{{ l }}</option>{% endfor %}</select>{% endif %}
-    <label class="sr-only" for="task-sort">Sort</label>
-    <select id="task-sort" name="sort"><option value="">{{ "Recently changed" if view == "board" else "Newest first" }}</option>
-      {% for k, label in (("priority", "By priority"), ("due", "By due date")) + ((("updated", "Recently changed"),) if view == "list" else ()) %}<option value="{{ k }}"{% if f.sort == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    <label class="mine-toggle"><input type="checkbox" name="mine" value="1"{% if mine %} checked{% endif %}> Mine only</label>
-    <button type="submit" class="btn">Filter</button>
-    {% if filtering or f.sort %}<a href="{{ url_for('tasks.tasks_page', slug=project.slug, view='board') if view == 'board' else url_for('tasks.tasks_page', slug=project.slug, state=state) }}">Clear</a>{% endif %}
+    <span class="search-box">{{ ui.icon("search") }}<input id="task-q" type="search" name="q" value="{{ f.q }}" placeholder="Search tasks" maxlength="200"></span>
+    {% if people %}
+    <fieldset class="who-chips">
+      <legend class="sr-only">Show the tasks of</legend>
+      {% for p in people %}
+      <label class="who-chip" title="{{ p.label }}{% if p.email != 'none' and p.label == 'Me' %} ({{ g.account.email }}){% endif %}">
+        <input type="checkbox" name="who" value="{{ p.email }}" data-autosave{% if p.email in f.who %} checked{% endif %}>
+        {%- if p.email == 'none' %}<span class="av av-sm av-none" aria-hidden="true"></span>{% else %}<span class="av av-sm" aria-hidden="true">{{ (g.account | display_name if p.label == 'Me' else p.label) | initials }}</span>{% endif %}
+        <span class="sr-only">{{ p.label }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
+    {% set narrowed = f.due or f.priority or f.label or f.sort or mine %}
+    <details class="pop filter-pop">
+      <summary class="btn{% if narrowed %} on{% endif %}">{{ ui.icon("filter") }}Filter{% if narrowed %}<span class="dot-on" aria-label="filters on"></span>{% endif %}</summary>
+      <div class="pop-body">
+        <label for="task-due">Due</label>
+        <select id="task-due" name="due" data-autosave><option value="">Any due date</option>
+          {% for k, label in (("today", "Due today"), ("week", "This week"), ("overdue", "Overdue")) %}<option value="{{ k }}"{% if f.due == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        {% if choices.priorities or f.priority %}<label for="task-pri">Priority</label>
+        <select id="task-pri" name="priority" data-autosave><option value="">Any priority</option>
+          {% for p in choices.priorities %}<option value="{{ p }}"{% if f.priority == p | string %} selected{% endif %}>P{{ p }}</option>{% endfor %}</select>{% endif %}
+        {% if choices.labels or f.label %}<label for="task-label">Label</label>
+        <select id="task-label" name="label" data-autosave><option value="">Any label</option>
+          {% for l in choices.labels %}<option value="{{ l }}"{% if f.label == l %} selected{% endif %}>#{{ l }}</option>{% endfor %}</select>{% endif %}
+        <label for="task-sort">Sort</label>
+        <select id="task-sort" name="sort" data-autosave><option value="">{{ "Recently changed" if view == "board" else "Newest first" }}</option>
+          {% for k, label in (("priority", "By priority"), ("due", "By due date")) + ((("updated", "Recently changed"),) if view == "list" else ()) %}<option value="{{ k }}"{% if f.sort == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <label class="mine-toggle"><input type="checkbox" name="mine" value="1" data-autosave{% if mine %} checked{% endif %}> Mine only</label>
+      </div>
+    </details>
+    {% if view == 'board' %}
+    <label class="group-by"><span class="muted">Group by</span>
+      <select id="task-group" name="group" data-autosave>
+        {% for k, label in (("none", "None"), ("assignee", "Assignee"), ("priority", "Priority"), ("label", "Label")) %}<option value="{{ k }}"{% if (f.group or "none") == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <button type="submit" class="btn autosave-btn">Apply</button>
+    {% if filtering or f.sort %}<a class="clear-link" href="{{ url_for('tasks.tasks_page', slug=project.slug, view='board') if view == 'board' else url_for('tasks.tasks_page', slug=project.slug, state=state) }}">Clear</a>{% endif %}
   </form>
 </div>
 
@@ -79,14 +104,35 @@
   <p class="muted small">Open tasks with an estimate, on their due date, in every project you can see. Overdue tasks, and tasks in work without a date, count on today.</p>
 </details>
 {% endif %}
-{% if view == 'board' and any_tasks %}
+{% if view == 'board' and any_tasks and lanes %}
+{#- Swimlanes (`?group=`): the column heads once, then one row of the five columns per assignee, priority or label. Grouped
+    by priority, a card you may change can be dragged to another lane to set its priority (app.js); its column stays. -#}
+<div class="lanes" data-lanes="{{ f.group }}" data-csrf-token="{{ csrf_token() }}" data-edit-base="{{ url_for('tasks.tasks_page', slug=project.slug) }}">
+  <div class="lanes-in">
+    <div class="lane-heads" aria-hidden="true">{% for c in columns %}<div class="lane-head{% if c.key == 'approval' and c.total %} attn{% endif %}">{{ c.label }} <span class="count">{{ c.total }}</span></div>{% endfor %}</div>
+    {% for l in lanes %}
+    <details class="lane" open data-lane-key="{{ l.key }}">
+      <summary><span class="lane-name">{{ l.label }}</span> <span class="count">{{ l.total }}</span></summary>
+      <div class="lane-grid">
+        {% for cell in l.cells %}{% set col = columns[loop.index0] %}
+        <div class="lane-cell" data-lane="{{ l.key }}" data-col="{{ cell.key }}" aria-label="{{ l.label }}, {{ col.label }}" role="group">
+          {% for t in cell.rows %}{{ ui.task_card(t, project) }}{% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</div>
+{% elif view == 'board' and any_tasks %}
 <div class="board-wrap">
 <div class="board">
   {% for c in columns %}
   <section class="board-col{% if c.key == 'approval' and c.total %} attn{% endif %}" aria-labelledby="col-{{ c.key }}">
     <h2 id="col-{{ c.key }}"><span>{{ c.label }} <span class="count">{{ c.total }}</span></span>
       {%- if c.key == 'open' and can_add %}<a class="col-add" href="{{ url_for('tasks.task_new', slug=project.slug) }}" aria-label="Add a task" title="Add a task">+</a>{% endif %}</h2>
-    {% for t in c.rows %}{{ ui.task_card(t, project) }}{% else %}<p class="muted">Nothing here.</p>{% endfor %}
+    {% for t in c.rows[:c.total - c.more] %}{{ ui.task_card(t, project) }}{% else %}<p class="muted">Nothing here.</p>{% endfor %}
+    {%- if c.more %}<p class="col-foot"><a href="{{ url_for('tasks.tasks_page', view='list', state=c.state, **keep) }}">{{ c.more }} more in the list</a></p>{% endif %}
   </section>
   {% endfor %}
 </div>
