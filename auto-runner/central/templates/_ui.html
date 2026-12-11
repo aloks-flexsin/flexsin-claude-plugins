@@ -76,7 +76,7 @@
 
 {% macro avatar(email, size="sm") -%}
 {%- if email -%}{%- set shown = email | display_name -%}
-<span class="av av-{{ size }}" title="{{ shown }}" aria-label="{{ shown }}" role="img">{{ shown | initials }}</span>
+<span class="av av-{{ size }}" title="{{ shown }} ({{ email }})" aria-label="{{ shown }}" role="img">{{ shown | initials }}</span>
 {%- else -%}<span class="av av-{{ size }} av-none" title="Unassigned" aria-label="Unassigned" role="img"></span>{%- endif -%}
 {%- endmacro %}
 
