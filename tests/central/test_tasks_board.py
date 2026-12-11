@@ -161,3 +161,34 @@ def test_open_column_offers_add_only_to_those_who_can_add(team, conn):
     add(team, title='Dark sidebar')
     assert 'aria-label="Add a task"' in team['clients']['dev'].get(URL).get_data(as_text=True)
     assert 'aria-label="Add a task"' not in team['clients']['viewer'].get(URL).get_data(as_text=True)
+
+
+def card(page, number):
+    return re.search(r'<div class="board-card tcard[^"]*" data-task="%d">(.*?)</div>\s*</div>' % number, page, re.S).group(1)
+
+
+def test_the_compact_card_shows_title_number_priority_status_and_assignee(team, conn):
+    plain = add(team, title='A plain task')
+    full = add(team, title='A task with every field', priority='1', labels='bug', est='2h')
+    conn.execute("UPDATE project_task SET pr_url = ? WHERE project_id = ? AND number = ?",
+                 ('https://github.com/o/r/pull/7', team['alpha']['id'], full))
+    conn.commit()
+    page = team['clients']['dev'].get(URL + '?view=board').get_data(as_text=True)
+    one = card(page, full)
+    assert 'class="row-title tcard-title"' in one and 'data-task-open="%d">A task with every field<' % full in one
+    assert 'T-%d' % full in one and 'Open' in one and 'class="tcard-foot"' in one
+    assert 'title="Priority 1"' in one and '#i-pri-highest' in one
+    assert '#bug' in one and '2 h' in one and '#i-clock' in one
+    assert 'href="https://github.com/o/r/pull/7"' in one and '#i-pr' in one
+    assert re.search(r'class="av av-sm"[^>]*>[A-Z]{1,2}</span>', one)
+    other = card(page, plain)
+    assert 'Priority' not in other and 'tcard-meta' not in other and '#i-pr"' not in other
+    assert '<progress' not in other
+
+
+def test_an_unassigned_card_shows_an_empty_avatar(team, conn):
+    number = add(team, title='For the pool')
+    conn.execute('UPDATE project_task SET assignee_id = NULL WHERE project_id = ? AND number = ?', (team['alpha']['id'], number))
+    conn.commit()
+    page = team['clients']['dev'].get(URL + '?view=board').get_data(as_text=True)
+    assert 'av-none" title="Unassigned"' in card(page, number)

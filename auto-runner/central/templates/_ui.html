@@ -67,3 +67,55 @@
   <button type="submit" class="btn danger">{{ label }}</button>
 </form>
 {%- endmacro %}
+
+{#- Phase 1 building blocks (README "UI building blocks"): icons from static/icons.svg, avatars, lozenges and the
+    compact task card on the board. -#}
+{% macro icon(name, label=None, cls="") -%}
+<svg class="ic{% if cls %} {{ cls }}{% endif %}" width="16" height="16" focusable="false" {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true"{% endif %}><use href="{{ url_for('static', filename='icons.svg') }}#i-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro avatar(email, size="sm") -%}
+{%- if email -%}{%- set shown = email | display_name -%}
+<span class="av av-{{ size }}" title="{{ shown }}" aria-label="{{ shown }}" role="img">{{ shown | initials }}</span>
+{%- else -%}<span class="av av-{{ size }} av-none" title="Unassigned" aria-label="Unassigned" role="img"></span>{%- endif -%}
+{%- endmacro %}
+
+{% macro lozenge(text, tone="neutral") -%}
+<span class="lozenge tone-{{ tone }}">{{ text }}</span>
+{%- endmacro %}
+
+{% macro priority_icon(t) -%}
+{%- if t.priority is not none -%}
+{%- set p = t.priority if t.priority in (1, 2, 3) else 4 -%}
+<span class="pri pri-{{ p }}" title="Priority {{ t.priority }}">{{ icon("pri-" ~ ("highest", "high", "medium", "low")[p - 1], "Priority " ~ t.priority) }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{#- One task on the board: the title (two lines at most), its planning fields, the runner's progress, and a footer of
+    number, priority, status, the run's links and the assignee. Keeps the hooks app.js uses (data-task, data-task-open). -#}
+{% macro task_card(t, project) -%}
+{%- set s = ui_status("task", t.status) -%}
+{%- set quiet = not t.live and t.claim_id and t.status in ('planning', 'building', 'approved', 'changes_requested') -%}
+<div class="board-card tcard tc-{{ s.tone }}" data-task="{{ t.number }}">
+  <a class="row-title tcard-title" href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}" data-task-open="{{ t.number }}">{{ t.title }}</a>
+  {%- if t.labels or t.est_text or t.due_on %}
+  <div class="tcard-meta">
+    {%- for l in t.labels %}<span class="lozenge tone-neutral">#{{ l }}</span>{% endfor %}
+    {%- if t.est_text %}<span class="tcard-fact" title="Estimated work">{{ icon("clock") }}{{ t.est_text }}</span>{% endif %}
+    {%- if t.due_on %}<span class="tcard-fact todo-due{% if t.due %} {{ t.due }}{% endif %}" title="Due {{ t.due_on }}">{{ icon("calendar") }}{% if t.due == 'overdue' %}Overdue · {% endif %}{{ t.due_text }}</span>{% endif %}
+  </div>
+  {%- endif %}
+  {{ estimate(t.estimate) }}
+  {%- if t.progress %}{{ progress(t.progress.done, t.progress.total, ("on " ~ t.progress.current) if t.progress.current else "") }}{% endif %}
+  <div class="tcard-foot">
+    <span class="task-no">T-{{ t.number }}</span>{{ priority_icon(t) }}
+    {{ status("task", t.status) }}
+    <span class="grow"></span>
+    {%- if t.live and t.claim_runner %}<span class="tcard-icon" title="Running on {{ t.claim_runner | runner_label }}">{{ icon("runner", "Running on " ~ (t.claim_runner | runner_label)) }}</span>
+    {%- elif quiet %}<span class="tcard-icon warn-line" title="Runner quiet, claim expired">{{ icon("blocked", "Runner quiet, claim expired") }}</span>{% endif %}
+    {%- if t.pr_url %}<a class="tcard-icon" href="{{ t.pr_url }}" rel="noopener noreferrer" title="PR {{ t.pr_url | pr_label }}">{{ icon("pr") }}<span class="sr-only">PR {{ t.pr_url | pr_label }}</span></a>{% endif %}
+    {%- if t.merged_at %}<span class="tcard-icon ok" title="Merged {{ t.merged_at | when_abs }}">{{ icon("merged", "Merged " ~ (t.merged_at | when_abs)) }}</span>{% endif %}
+    {{ avatar(t.assignee_email) }}
+  </div>
+</div>
+{%- endmacro %}

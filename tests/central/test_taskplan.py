@@ -149,8 +149,8 @@ def test_filters_are_kept_between_views_and_shown_on_cards(team, conn, clock):
     page = text(team['clients']['dev'], BOARD + '?view=board&label=bug&sort=due')
     toggle = part(page, 'aria-label="Task view"', '</nav>')
     assert toggle.count('label=bug') == 2 and toggle.count('sort=due') == 2
-    card = part(page, 'data-task="1"', '</div>\n')
-    assert 'P3' in card
+    card = part(page, 'data-task="1"', '</div>\n</div>')
+    assert 'title="Priority 3"' in card and '#i-pri-medium' in card
     assert '<option value="bug" selected>' in page and '<option value="1">P1</option>' in page
 
 

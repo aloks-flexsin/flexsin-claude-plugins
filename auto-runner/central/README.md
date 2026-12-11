@@ -673,6 +673,14 @@ Delivery words for real pushes are **unverified** until push is tried live.
   when dark. It posts `theme` and `next` (the current path) to `POST /theme` (`auth.py`, CSRF checked like every form),
   which accepts only `light` or `dark` (anything else is 400 and sets nothing), sets the `theme` cookie for one year
   (`Secure; HttpOnly; SameSite=Lax; Path=/`) and redirects to `next` through `ui.safe_next` (default `/my`).
+- **UI building blocks (phase 1 of the board redesign).** `static/style.css` starts with scale tokens: spacing
+  `--sp-1`…`--sp-6` (4–24px), type `--fs-xs`…`--fs-lg`, radius `--r-sm`/`--r-md`/`--r-lg` and elevation
+  `--elev-1`…`--elev-3` (with dark variants). New components use them; older rules move over page by page.
+  `static/icons.svg` is one sprite of `<symbol id="i-…">` icons (Lucide paths, ISC licence noted in the file), used
+  same-origin so the CSP allows it. `_ui.html` adds `icon(name, label)`, `avatar(email)` (initials, or an empty ring
+  when unassigned), `lozenge(text, tone)`, `priority_icon(t)` and `task_card(t, project)`, the compact card the
+  project board uses (keeps `data-task` and `data-task-open` for the side panel). `tests/central/test_pages_style.py`
+  checks that every literal `icon("…")` in a template exists in the sprite.
 
 ## The frame (UX audit, PR 2; `shell.py`)
 
