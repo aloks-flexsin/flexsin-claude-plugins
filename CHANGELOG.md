@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.44.0] - 2026-12-11
 ### Fixed
 - When the suite stays red after the automatic fix rounds, the blocker quotes the test output as plain text without terminal colour codes, and central shows such questions cleanly (including ones already stored); a long question wraps and is cut to three lines on My work.
 ### Added
