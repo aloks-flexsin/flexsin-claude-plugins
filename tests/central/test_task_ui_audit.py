@@ -36,17 +36,18 @@ def test_style_rules_keep_the_board_inside_its_own_scroll():
     assert 'overflow-wrap:anywhere' in rule('.row-title')
 
 
-def test_board_card_puts_runner_and_pr_on_own_lines(team, conn):
+def test_board_card_puts_runner_pr_and_assignee_in_its_footer(team, conn):
     number = add(team, title='Has runner and PR')
     conn.execute("UPDATE project_task SET status = 'queued', claim_id = 'c1', claim_runner = ?, pr_url = ?"
                  " WHERE project_id = ? AND number = ?",
                  ('alok/bhawish-claude-auto-runner', 'https://github.com/o/r/pull/3', team['alpha']['id'], number))
     conn.commit()
     page = team['clients']['dev'].get(URL + '?view=board').get_data(as_text=True)
-    card = re.search(r'<div class="board-card"[^>]*>(.*?)</div>\s*</section>', page, re.S).group(1)
-    assert 'bhawish' in card and 'pull/3' in card
+    card = re.search(r'<div class="board-card tcard[^"]*"[^>]*>(.*?)</div>\s*</div>\s*</section>', page, re.S).group(1)
+    foot = card[card.index('class="tcard-foot"'):]
+    assert 'bhawish' in foot and 'pull/3' in foot and 'class="av av-sm' in foot
     assert not re.search(r'>\s*·', card)
-    assert card.count('<div class="row-sub') == 3
+    assert 'class="row-sub' not in card                       # no stacked text rows; the footer carries the facts
 
 
 def test_task_page_renders_a_plan_table(app, team):
