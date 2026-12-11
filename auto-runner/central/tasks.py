@@ -1290,11 +1290,16 @@ def _list_page(error=None, status=200, quick_text=""):
         if state not in [t["key"] for t in tabs]:
             state = next((t["key"] for t in tabs if t["rows"]), "approval")
         shown = next(t["rows"] for t in tabs if t["key"] == state)
+    waiting = {}                                                # board: why waiting tasks have no estimate -> count
     if any(r["status"] in TAKE_ORDER for r in shown):      # estimates, computed once per page (central task #34)
         from . import picktime
         estimates = picktime.labels(db, g.project, moment)
         for r in shown:
             r["estimate"] = estimates.get(r["number"])
+            reason = picktime.quiet(r["estimate"]) if view == "board" else None
+            if reason:                                          # on the board one note says it, not every card
+                r["estimate"], r["waiting"] = None, reason
+                waiting[reason] = waiting.get(reason, 0) + 1
     building = [r for r in shown if r["status"] == "building" or r["live"]]
     if building:
         from . import runs as _runs
@@ -1319,6 +1324,7 @@ def _list_page(error=None, status=200, quick_text=""):
                                              mine=mine, f=f, choices=taskplan.choices(every), view=view,
                                              columns=columns, lanes=lanes, people=_people(every, g.account),
                                              card_people=_runners(db, g.project) if columns is not None else [],
+                                             waiting=waiting,
                                              lower=lower, error=error, quick_text=quick_text,
                                              workload=taskplan.workload(db, g.project, g.account, moment, offset),
                                              assignees=_runners(db, g.project) if can_assign(db, g.project, g.account) else [],
