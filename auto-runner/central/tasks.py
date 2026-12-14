@@ -276,8 +276,9 @@ def can_assign(db, project, account):
 
 def create(db, project, by, assignee, title, description, moment, status="open", plan="", items="", runner=None,
            priority=None, depends_on=None, source=None, as_stage=False, follow_up_of=None, duplicate_of=None,
-           due_on=None, labels=None, est=None):
-    """Add a task and commit -> its row. People add tasks for themselves; Project Managers, the project's Delivery
+           due_on=None, labels=None, est=None, commit=True):
+    """Add a task and commit (`commit` False: leave the commit, and a rollback, to the caller, as one transaction for
+    several tasks; requirements.propose_backlog) -> its row. People add tasks for themselves; Project Managers, the project's Delivery
     Managers and admins (ASSIGNER_ROLE) also for any member who can run runners.
     `priority` (an integer, lower is more urgent) and `depends_on` (task numbers of this project) are optional, and so are
     `due_on`, `labels` and `est` (taskplan.py).
@@ -317,6 +318,8 @@ def create(db, project, by, assignee, title, description, moment, status="open",
         check_links(db, project, number, follow_up, duplicate, depends)
         claim = secrets.token_urlsafe(16) if runner else None
         note = duplicate_note(duplicate) if duplicate is not None else None
+        if not commit:                                     # a clash undoes only this insert, not the caller's work
+            db.savepoint("task_number")
         try:
             db.execute("INSERT INTO project_task (id, project_id, number, title, description, assignee_id, created_by, "
                        "status, plan, items, claim_id, claim_runner, heartbeat_at, created_at, updated_at, priority, depends_on, "
@@ -331,14 +334,21 @@ def create(db, project, by, assignee, title, description, moment, status="open",
                 db.execute("UPDATE project_task SET %s WHERE project_id = ? AND number = ?"
                            % ", ".join("%s = ?" % k for k in planned), tuple(planned.values()) + (project["id"], number))
         except Exception as exc:
-            db.rollback()
+            if commit:
+                db.rollback()
+            else:
+                db.execute("ROLLBACK TO SAVEPOINT task_number")
+                db.execute("RELEASE SAVEPOINT task_number")
             if schema_missing(exc):
                 raise
             continue
+        if not commit:
+            db.execute("RELEASE SAVEPOINT task_number")
         if duplicate is not None:
             audit.record(db, "task.close", at, account_id=by["id"], project_id=project["id"],
                          detail={"number": number, "reason": note, "as": "closed"})
-        db.commit()
+        if commit:
+            db.commit()
         return get(db, project["id"], number)
     raise TaskError("could not number the task; try again", 409)
 
@@ -1576,6 +1586,9 @@ def _detail(number, error=None, status=200, warnings=None):
                   show_state=row["status"] != "done" or i["id"] in states)
              for i in _runs.parse_items(row["items"])]
     closed = _closed(db, g.project, number) if row["status"] in ("closed", "rejected", "done_elsewhere") else None
+    if row["status"] == "plan_review":       # with an approved requirements baseline, the approver sees missing traces
+        from . import requirements
+        warnings = list(warnings or []) + [r.rstrip(".") for r in requirements.plan_reasons(db, g.project, row["items"]) or []]
     live = claim_live(row, moment)
     from . import attachments as _att
     shots = [dict(a, can_delete=_att.can_delete(a, g.account)) for a in _att.for_task(db, g.project["id"], number)]

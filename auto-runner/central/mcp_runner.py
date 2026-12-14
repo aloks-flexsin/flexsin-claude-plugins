@@ -18,19 +18,26 @@ the plugin's `docs/engineering-principles.md`) and the plan template (`plan-temp
 rules' "Models" section), so a session that claims a task the person named, without the `work` prompt, plans and
 builds by them too. `post_plan` runs the plan gate with the principles' checks on (a Reuse check, a Slice line on every
 item) unless the session sends `principles: false`.
+
+The intake stage (decision record 0015): the `intake` prompt and the `central://rules/intake` resource carry
+`intake-rules.md`. Once a project has an approved requirements baseline, `post_plan` links the task to the
+requirements its items trace to and checks the `*Traces:*` lines (requirements.plan_reasons): auto mode sends a plan
+that misses them back, manual mode returns them as `warnings`.
 """
 import hashlib
 import os
 import re
 import secrets
 
-from . import attachments, audit, ingest, knowledge, knowledge_derive, mcp_setup, plangate, projects, sessions, supervisor, tasks
+from . import (attachments, audit, ingest, knowledge, knowledge_derive, mcp_setup, plangate, projects, requirements,
+               sessions, supervisor, tasks)
 from .mcp import PROMPTS, RESOURCES, ToolError, _audit, _compact, _visible_project, tool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_PATH = os.path.join(HERE, "work-rules.md")
 PRINCIPLES_PATH = os.path.join(HERE, "engineering-principles.md")
 PLAN_TEMPLATE_PATH = os.path.join(HERE, "plan-template.md")
+INTAKE_RULES_PATH = os.path.join(HERE, "intake-rules.md")
 MAX_SESSION = 120
 MAX_BLOCKER_TEXT = 2000
 MAX_OPTIONS = 6
@@ -73,6 +80,21 @@ RESOURCES["central://rules/plan"] = {
     "uri": "central://rules/plan", "name": "plan-template", "title": "Plan template",
     "description": "The sections and queue-item form of a plan for a central task (Slices, Journeys, Reuse check, ...)",
     "mimeType": "text/markdown", "text": PLAN_TEMPLATE}
+# the intake stage (decision record 0015): from requirements and specifications to an approved, traced backlog
+INTAKE_RULES = _read(INTAKE_RULES_PATH)
+INTAKE_PROMPT = (
+    "Run the intake stage for this repository's central project, following these rules exactly.\n\n" + INTAKE_RULES +
+    "\nStart now: run `git remote get-url origin`, call whoami with it, then ask the person where the requirements and "
+    "specifications are.")
+PROMPTS["intake"] = {"name": "intake", "title": "Requirements intake",
+                     "description": "Read a project's requirements and specifications, audit them, record them with IDs, "
+                                    "raise the open questions, get a baseline approved, then propose a traced backlog",
+                     "text": INTAKE_PROMPT}
+RESOURCES["central://rules/intake"] = {
+    "uri": "central://rules/intake", "name": "intake-rules", "title": "Rules for the intake stage",
+    "description": "How the person's Claude turns requirements and specifications into an audited register, an approved "
+                   "baseline and a backlog that traces to it (decision record 0015)", "mimeType": "text/markdown",
+    "text": INTAKE_RULES}
 
 
 def guidance(action):
@@ -225,8 +247,9 @@ def t_release_claim(ctx, args):
 
 # ---------- plan ----------
 
-def _gate(ctx, project, row, args):
-    """Decide a freshly posted plan as the Supervisor would (supervisor.plan_decision's rules), on the server.
+def _gate(ctx, project, row, args, traces=None):
+    """Decide a freshly posted plan as the Supervisor would (supervisor.plan_decision's rules), on the server, plus
+    central's own `traces` reasons (requirements.plan_reasons: each sends the plan back).
     -> (decision: approve | changes | escalate, reasons, converted)."""
     policy_text = args.get("policy")
     if policy_text:
@@ -236,8 +259,10 @@ def _gate(ctx, project, row, args):
         policy, error = plangate.default_policy("main"), None
     verdict = plangate.plan_gate(tasks.public(row, ctx.moment, full=True), policy, "auto",
                                  principles=args.get("principles") is not False)
-    reasons = ([error] if error else []) + verdict["reasons"]
+    reasons = ([error] if error else []) + verdict["reasons"] + list(traces or [])
     decision = {"approve": "approve", "changes": "changes", "person": "escalate"}[verdict["verdict"]]
+    if traces and decision == "approve":
+        decision = "changes"
     rounds = supervisor.plan_marks(ctx.db, project["id"]).get(row["number"], {"rounds": 0})["rounds"]
     converted = decision == "changes" and rounds >= supervisor.PLAN_ROUND_CAP
     if converted:
@@ -319,16 +344,24 @@ def t_post_plan(ctx, args):
                 spent or None)
     audit.record(ctx.db, "task.plan.post", _at(ctx), account_id=ctx.account["id"], project_id=project["id"],
                  detail={"number": number, "via": "mcp"})
+    # the plan's *Traces:* lines link the task to the requirements it builds (decision record 0015)
+    traced = requirements.set_task_traces(ctx.db, project, ctx.account, number, requirements.traced_refs(args["items"]),
+                                          _at(ctx))
     ctx.db.commit()
     _audit(ctx, "post_plan", project=project, number=number)
     out = {"project": project["slug"], "number": number}
+    if traced:
+        out["traces"] = traced
     if decisions:
         out["decisions"] = _remember(ctx, project, role, number, decisions)
+    traces = requirements.plan_reasons(ctx.db, project, args["items"])
     if _mode(project, row, args.get("autonomy")) != "auto":
+        if traces:
+            out["warnings"] = traces
         return dict(out, status=row["status"], decision="person",
                     next="the project is in manual mode: a person approves the plan on the task page; stop here and "
                          "call claim_next later (an approved plan comes back to you to build)")
-    decision, reasons, converted, rounds, sha = _gate(ctx, project, row, args)
+    decision, reasons, converted, rounds, sha = _gate(ctx, project, row, args, traces)
     comment = "; ".join(reasons) or "the plan passed the plan gate"
     if decision != "escalate":
         row = _call(tasks.decide, ctx.db, project, row, ctx.account, decision, comment, ctx.moment, as_stage=True)

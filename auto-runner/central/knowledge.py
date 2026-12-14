@@ -8,7 +8,10 @@ A **node** is one thing worth remembering, numbered per project (K-1, K-2, ...):
 - `incident`: something that went wrong (happened_at, impact, cause, fix), open until resolved;
 - `access`: who holds access to what and **where the secret is kept** (system, location, scope, rotate_on). Never the
   secret: text that looks like one is refused for this kind (and redacted for every other kind);
-- `note`: anything else.
+- `note`: anything else;
+- `requirement` and `baseline` (decision record 0015, requirements.py): what a project must do, with its ID (FR-001,
+  NFR-001, BR-001), and the approved set of requirements the work traces to. A requirement is recorded here (its ref
+  unique per project) or in bulk; a baseline only through requirements.py, never recorded, edited or superseded here.
 
 The node's `owner` is the person responsible (for `access`, the holder). **Edges** relate two refs of one project:
 `node:<n>`, `task:<n>`, `account:<id>` or `blocker:<blocker_id>`, so tasks, people and blockers stay in their own
@@ -35,9 +38,18 @@ KINDS = {
     "incident": {"attrs": ("happened_at", "impact", "cause", "fix"), "states": ("open", "resolved")},
     "access": {"attrs": ("system", "location", "scope", "rotate_on"), "states": ("active", "revoked")},
     "note": {"attrs": (), "states": ("active",)},
+    "requirement": {"attrs": ("ref", "type", "source", "acceptance", "finding"),
+                    "states": ("draft", "confirmed", "open", "dropped")},
+    "baseline": {"attrs": ("version", "refs", "changed", "summary", "approved_by", "approved_at"),
+                 "states": ("draft", "approved", "replaced")},
 }
+RECORDABLE = tuple(k for k in KINDS if k != "baseline")     # a baseline is made only by requirements.py
 SUPERSEDED = "superseded"
-RELS = ("about", "decided_in", "owns", "holds", "depends_on", "caused", "fixed_by", "supersedes", "relates_to")
+RELS = ("about", "decided_in", "owns", "holds", "depends_on", "caused", "fixed_by", "supersedes", "relates_to",
+        "implements", "includes")
+REQ_REF = re.compile(r"^(FR|NFR|BR)-\d{3,4}$")
+REQ_TYPES = ("functional", "non_functional", "business_rule")
+FINDINGS = ("covered", "partial", "missing", "contradiction", "assumption")
 SOURCES = ("recorded", "derived")
 DATE_ATTRS = ("due_on", "rotate_on")
 RECORD_ROLE, CHANGE_ROLE = "developer", "manager"
@@ -99,7 +111,24 @@ def _attrs(kind, given, current=None):
         if key in DATE_ATTRS and not _is_date(value):
             raise KnowledgeError("%s must be a date, yyyy-mm-dd" % key)
         out[key] = value
+    if kind == "requirement":
+        _check_requirement(out)
     return out
+
+
+def _check_requirement(fields):
+    """A requirement's ref, type and finding are from their lists (the ref is required)."""
+    if not REQ_REF.match(fields.get("ref", "")):
+        raise KnowledgeError("a requirement's ref is FR-, NFR- or BR- and three or four digits (for example FR-001)")
+    if "type" in fields and fields["type"] not in REQ_TYPES:
+        raise KnowledgeError("a requirement's type is one of: %s" % ", ".join(REQ_TYPES))
+    if "finding" in fields and fields["finding"] not in FINDINGS:
+        raise KnowledgeError("a requirement's finding is one of: %s" % ", ".join(FINDINGS))
+
+
+def requirement_key(ref):
+    """The source_ref that keeps a requirement's ref unique in its project."""
+    return "req:%s" % ref
 
 
 def _is_date(value):
@@ -178,8 +207,10 @@ def view(row):
             "superseded_by": row["superseded_by"], "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
 
-def search(db, project, query=None, kind=None, state=None, include_superseded=False, owner=None, limit=SEARCH_LIMIT):
-    """Nodes whose title, text or fields hold every word of `query`, newest change first."""
+def search(db, project, query=None, kind=None, state=None, include_superseded=False, owner=None, limit=SEARCH_LIMIT,
+           finding=None):
+    """Nodes whose title, text or fields hold every word of `query`, newest change first. `finding` keeps only the
+    requirements with that finding (decision record 0015)."""
     sql, params = _SELECT + " WHERE n.project_id = ?", [project["id"]]
     if kind is not None:
         sql += " AND n.kind = ?"
@@ -193,6 +224,11 @@ def search(db, project, query=None, kind=None, state=None, include_superseded=Fa
     if owner is not None:
         sql += " AND n.owner_id = ?"
         params.append(owner["id"])
+    if finding is not None:
+        if finding not in FINDINGS:
+            raise KnowledgeError("finding is one of: %s" % ", ".join(FINDINGS))
+        sql += " AND n.kind = 'requirement' AND n.attrs LIKE ?"
+        params.append('%%"finding": "%s"%%' % finding)
     for word in (query or "").lower().split()[:8]:
         like = "%" + word.replace("\\", "").replace("%", "").replace("_", "") + "%"
         sql += (" AND (LOWER(n.title) LIKE ? OR LOWER(COALESCE(n.body, '')) LIKE ?"
@@ -300,7 +336,7 @@ def _insert(db, project, by_id, kind, title, body, fields, state, owner_id, sour
     for _ in range(3):
         number = (db.query_one("SELECT MAX(number) AS n FROM knowledge_node WHERE project_id = ?",
                                (project["id"],))["n"] or 0) + 1
-        db.execute("SAVEPOINT knowledge_number")
+        db.savepoint("knowledge_number")
         try:
             db.execute("INSERT INTO knowledge_node (id, project_id, number, kind, title, body, attrs, state, source,"
                        " source_ref, owner_id, created_by, created_at, updated_at)"
@@ -336,11 +372,19 @@ def record(db, project, by, kind, title, moment, body="", attrs=None, owner=None
         _need(can_record(role), "record knowledge")
     elif not source_ref:
         raise KnowledgeError("a derived node needs its source_ref")
-    if source_ref:
+    kind = _kind(kind)
+    if kind == "baseline":
+        raise KnowledgeError("a baseline is proposed with propose_baseline, not recorded")
+    if kind == "requirement":
+        source_ref = requirement_key(_attrs(kind, attrs)["ref"])
+        done = _by_source(db, project, source_ref)
+        if done is not None:
+            raise KnowledgeError("%s is already K-%d; change it with edit_knowledge or record_requirements"
+                                 % (source_ref[4:], done["number"]), 409)
+    elif source_ref:
         done = _by_source(db, project, source_ref)
         if done is not None:
             return done
-    kind = _kind(kind)
     title = _guard(kind, _text(title, MAX_TITLE, "the title", required=True), "the title")
     body = _guard(kind, _text(body, MAX_BODY, "the text"), "the text")
     fields = _attrs(kind, attrs)
@@ -394,8 +438,8 @@ def _derive(db, project, kind, title, moment, source_ref, body, attrs, owner_id,
     if done is not None:
         return dict(done, created=False)
     kind = _kind(kind)
-    if kind == "access":
-        raise KnowledgeError("central never derives an access item")
+    if kind in ("access", "requirement", "baseline"):
+        raise KnowledgeError("central never derives an access item, a requirement or a baseline")
     title = _guard(kind, _clip(title, MAX_TITLE) or "Untitled", "the title")
     body = _guard(kind, _clip(body, MAX_BODY), "the text")
     fields = _attrs(kind, {k: _clip(v, MAX_ATTR) for k, v in (attrs or {}).items() if isinstance(v, str) and v.strip()})
@@ -434,6 +478,8 @@ def edit(db, project, by, role, number, moment, reason, title=None, body=None, a
     _need(can_change(role, by, row), "change K-%d" % number)
     if row["state"] == SUPERSEDED:
         raise KnowledgeError("K-%d was superseded by K-%s; change that one" % (number, row["superseded_by"]))
+    if row["kind"] == "baseline":
+        raise KnowledgeError("a baseline changes only through propose_baseline and decide_baseline")
     reason = _text(reason, MAX_REASON, "the reason (why it changes)", required=True)
     kind = row["kind"]
     changes = {}
@@ -442,7 +488,10 @@ def edit(db, project, by, role, number, moment, reason, title=None, body=None, a
     if body is not None:
         changes["body"] = _guard(kind, _text(body, MAX_BODY, "the text"), "the text") or None
     if attrs is not None:
-        fields = _attrs(kind, attrs, json.loads(row["attrs"] or "{}"))
+        before = json.loads(row["attrs"] or "{}")
+        fields = _attrs(kind, attrs, before)
+        if kind == "requirement" and fields.get("ref") != before.get("ref"):
+            raise KnowledgeError("a requirement keeps its ref (%s); record a new one instead" % before.get("ref"))
         changes["attrs"] = json.dumps(fields, sort_keys=True) if fields else None
     if state is not None:
         changes["state"] = _state(kind, state)
@@ -457,6 +506,13 @@ def edit(db, project, by, role, number, moment, reason, title=None, body=None, a
                tuple(changes.values()) + (at, row["id"]))
     audit.record(db, "knowledge.edit", at, account_id=by["id"], project_id=project["id"],
                  detail=_detail({"number": number, "changed": sorted(changes), "reason": reason}, via))
+    if kind == "requirement":
+        from . import requirements          # it imports this module
+        try:
+            requirements.changed(db, project, by, row, at, via)
+        except Exception:
+            db.rollback()
+            raise
     db.commit()
     return node(db, project, number)
 
@@ -528,6 +584,8 @@ def supersede(db, project, by, role, number, by_number, moment, reason, via=None
     old = _need_node(db, project, number)
     new = _need_node(db, project, by_number)
     _need(can_change(role, by, old), "supersede K-%d" % number)
+    if "baseline" in (old["kind"], new["kind"]):
+        raise KnowledgeError("a baseline is replaced by approving the next one, not superseded")
     if number == by_number:
         raise KnowledgeError("a node cannot supersede itself")
     if old["state"] == SUPERSEDED:
@@ -542,6 +600,13 @@ def supersede(db, project, by, role, number, by_number, moment, reason, via=None
     _add_edge(db, project, "node:%d" % by_number, "supersedes", "node:%d" % number, by["id"], at)
     audit.record(db, "knowledge.supersede", at, account_id=by["id"], project_id=project["id"],
                  detail=_detail({"number": number, "by": by_number, "reason": reason}, via))
+    if old["kind"] == "requirement":        # a baselined requirement that no longer holds is a change request too
+        from . import requirements
+        try:
+            requirements.changed(db, project, by, old, at, via)
+        except Exception:
+            db.rollback()
+            raise
     db.commit()
     return node(db, project, number)
 

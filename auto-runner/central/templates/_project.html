@@ -17,6 +17,7 @@
   <a href="{{ url_for('blockers.blockers_page', slug=project.slug) }}"{% if on == "blockers" %} aria-current="page"{% endif %}>{{ ui.icon("blocked") }}Blockers{% if pnav.blockers %} <span class="pill bad" title="blockers waiting for an answer">{{ pnav.blockers }}</span>{% endif %}</a>
   <a href="{{ url_for('runs.runs_page', slug=project.slug) }}"{% if on == "runs" %} aria-current="page"{% endif %}>{{ ui.icon("runs") }}Runs{% if pnav.live_runs %} <span class="pill info" title="runs live now">{{ pnav.live_runs }} live</span>{% endif %}</a>
   <a href="{{ url_for('knowledge.knowledge_page', slug=project.slug) }}"{% if on == "knowledge" %} aria-current="page"{% endif %}>{{ ui.icon("knowledge") }}Knowledge</a>
+  <a href="{{ url_for('knowledge.requirements_page', slug=project.slug) }}"{% if on == "requirements" %} aria-current="page"{% endif %}>{{ ui.icon("requirements") }}Requirements</a>
   <a href="{{ url_for('reports.report_page', slug=project.slug) }}"{% if on == "report" %} aria-current="page"{% endif %}>{{ ui.icon("report") }}Report</a>
   {%- if pnav.can_timesheet %}
   <a href="{{ url_for('timesheet.timesheet_page', slug=project.slug) }}"{% if on == "timesheet" %} aria-current="page"{% endif %}>{{ ui.icon("timesheet") }}Timesheet</a>

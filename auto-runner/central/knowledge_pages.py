@@ -10,10 +10,14 @@ change entries, and the handover of what someone who left held.
   `POST .../knowledge/<n>/link`, `POST .../knowledge/<n>/supersede` (asks first): the same rules as the MCP tools
   (record_knowledge, edit_knowledge, link_knowledge, supersede_knowledge). A viewer's POST is a 404.
 - `POST .../knowledge/handover/<id>` (managers and above): give an item to a member or accept it (resolve_handover).
+- `GET /projects/<slug>/requirements` (any member; decision record 0015, requirements.py): the Requirements tab with
+  the register (every requirement; `?finding=` keeps one finding), the baselines and the coverage of the approved one.
+  `POST .../requirements/baseline/<version>/approve` (managers and above, else 403): approve a draft baseline
+  (decide_baseline).
 """
 from flask import Blueprint, Response, abort, g, redirect, render_template, request, url_for
 
-from . import accounts, auth, knowledge, knowledge_brief, knowledge_handover, projects, ui
+from . import accounts, auth, knowledge, knowledge_brief, knowledge_handover, projects, requirements, ui
 from .access import project_access
 from .db import get_db
 
@@ -94,7 +98,7 @@ def _form_page(kind, form, number=None, error=None, status=200):
 @bp.get("/projects/<slug>/knowledge/new")
 @project_access(WRITE_ROLE)
 def entry_new(slug):
-    kind = request.args.get("kind") if request.args.get("kind") in knowledge.KINDS else "decision"
+    kind = request.args.get("kind") if request.args.get("kind") in knowledge.RECORDABLE else "decision"
     return _form_page(kind, {"fields": {}, "state": ""})
 
 
@@ -102,7 +106,7 @@ def entry_new(slug):
 @project_access(WRITE_ROLE)
 def entry_add(slug):
     db = get_db()
-    kind = request.form.get("kind") if request.form.get("kind") in knowledge.KINDS else "note"
+    kind = request.form.get("kind") if request.form.get("kind") in knowledge.RECORDABLE else "note"
     form = {"title": request.form.get("title", ""), "body": request.form.get("body", ""), "fields": _form_fields(kind),
             "owner": request.form.get("owner", ""), "state": request.form.get("state", "")}
     try:
@@ -173,6 +177,40 @@ def entry_supersede(slug, number):
     except knowledge.KnowledgeError as exc:
         return _entry_page(number, str(exc), 400)
     return redirect(url_for("knowledge.entry_page", slug=slug, number=number))
+
+
+@bp.get("/projects/<slug>/requirements")
+@project_access("viewer")
+def requirements_page(slug):
+    return _requirements_page()
+
+
+def _requirements_page(error=None, status=200):
+    db = get_db()
+    finding = request.args.get("finding") if request.args.get("finding") in knowledge.FINDINGS else None
+    every = requirements.register(db, g.project)
+    shown = [r for r in every if r["finding"] == finding] if finding else every
+    counts = {f: sum(1 for r in every if r["finding"] == f) for f in knowledge.FINDINGS}
+    return render_template("requirements.html", project=g.project, requirements=shown, total=len(every),
+                           finding=finding, findings=knowledge.FINDINGS, counts=counts,
+                           baselines=[requirements.baseline_view(b) for b in requirements.baseline_rows(db, g.project)],
+                           coverage=requirements.coverage(db, g.project),
+                           can_approve=projects.allows(g.project_role, requirements.APPROVE_ROLE),
+                           auto=projects.autonomy(g.project) == "auto", error=error), status
+
+
+@bp.post("/projects/<slug>/requirements/baseline/<int:version>/approve")
+@project_access("viewer")
+def baseline_approve(slug, version):
+    if not projects.allows(g.project_role, requirements.APPROVE_ROLE):
+        abort(403)
+    try:
+        requirements.decide_baseline(get_db(), g.project, g.account, g.project_role, version, auth.now(), via="page")
+    except knowledge.KnowledgeError as exc:
+        if exc.status == 404:
+            abort(404)
+        return _requirements_page(str(exc), exc.status)
+    return redirect(url_for("knowledge.requirements_page", slug=slug) + "#baseline")
 
 
 @bp.post("/projects/<slug>/knowledge/handover/<item_id>")
