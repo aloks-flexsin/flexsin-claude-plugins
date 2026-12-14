@@ -33,11 +33,21 @@ def test_central_and_the_plugin_agree(name, autonomy):
     assert plangate.plan_gate(task, POLICY, autonomy) == g.plan_gate(task, POLICY, autonomy)
 
 
-GOOD_PLAN = PLAN.replace('## Needs a person', '## Reuse check\nThe existing router.\n\n## Needs a person')
+GOOD_PLAN = PLAN.replace('## Needs a person', '## Invariants and failure\nNo backend change.\n\n'
+                         '## Design and states\nNo UI change.\n\n## Reuse check\nThe existing router.\n\n## Needs a person')
 SLICED = ITEMS + '  *Slice:* 1 Users see the thing\n'
 PRINCIPLE_CASES = {
     'all there': dict(status='plan_review', plan=GOOD_PLAN, items=SLICED),
-    'no reuse check': dict(status='plan_review', plan=PLAN, items=SLICED),
+    'no reuse check': dict(status='plan_review', plan=GOOD_PLAN.replace('## Reuse check\nThe existing router.\n\n', ''),
+                           items=SLICED),
+    'no invariants section': dict(status='plan_review', plan=GOOD_PLAN.replace('## Invariants and failure\nNo backend change.\n\n', ''),
+                                  items=SLICED),
+    'empty invariants section': dict(status='plan_review', plan=GOOD_PLAN.replace('No backend change.\n', ''), items=SLICED),
+    'no design section': dict(status='plan_review', plan=GOOD_PLAN.replace('## Design and states\nNo UI change.\n\n', ''),
+                              items=SLICED),
+    'empty design section': dict(status='plan_review', plan=GOOD_PLAN.replace('No UI change.\n', ''), items=SLICED),
+    'real sections': dict(status='plan_review', items=SLICED, plan=GOOD_PLAN.replace('No backend change.', 'Only the owner may export; '
+                          'a repeated request returns the same file.').replace('No UI change.', '| empty | message |')),
     'empty reuse check': dict(status='plan_review', plan=GOOD_PLAN.replace("The existing router.\n", ''), items=SLICED),
     'no slice line': dict(status='plan_review', plan=GOOD_PLAN, items=ITEMS),
     'slices backwards': dict(status='plan_review', plan=GOOD_PLAN,
@@ -61,11 +71,17 @@ def test_the_principles_verdicts():
     assert gate('all there') == {'verdict': 'approve', 'reasons': []}
     assert gate('no reuse check')['verdict'] == 'changes' and '"Reuse check"' in gate('no reuse check')['reasons'][0]
     assert gate('empty reuse check')['verdict'] == 'changes'
+    assert gate('real sections') == {'verdict': 'approve', 'reasons': []}
+    for name, heading in [('no invariants section', 'Invariants and failure'), ('empty invariants section', 'Invariants and failure'),
+                          ('no design section', 'Design and states'), ('empty design section', 'Design and states')]:
+        got = gate(name)
+        assert got['verdict'] == 'changes' and len(got['reasons']) == 1 and '"%s"' % heading in got['reasons'][0], name
     assert gate('no slice line')['reasons'] == ['item X1 has no Slice line']
     assert gate('slices backwards')['reasons'] == ['item X2: slice 1 comes after slice 2']
     assert 'slice number' in gate('slice without a number')['reasons'][0]
     # off (the Supervisor's pass), the same plans are judged as before
-    assert plangate.plan_gate(PRINCIPLE_CASES['no reuse check'], POLICY, 'auto')['verdict'] == 'approve'
+    for name in ['no reuse check', 'no invariants section', 'no design section']:
+        assert plangate.plan_gate(PRINCIPLE_CASES[name], POLICY, 'auto')['verdict'] == 'approve'
     # a plan with no items is sent back for that alone, not for slices it cannot have
     assert plangate.plan_gate(dict(CASES['no items'], plan=GOOD_PLAN), POLICY, 'auto', principles=True)['reasons'] == [
         'the plan has no queue items']

@@ -39,7 +39,8 @@ def test_the_plugin_ships_the_technical_manager_mindset_first():
     text = ar.autocfg.PRINCIPLES_FILE.read_text(encoding='utf-8')
     headings = [line for line in text.splitlines() if line.startswith('## ')]
     assert headings == ['## 1. Think like a senior technical manager', '## 2. Build in vertical slices',
-                        '## 3. Use what exists before you build']
+                        '## 3. Use what exists before you build',
+                        '## 4. Build for real conditions (backend)', '## 5. Design for real use (UI)']
     for needle in ('Start from the intent', 'end to end', 'Decide what is yours to decide', 'trade-offs',
                    'Record the decisions'):
         assert needle in text

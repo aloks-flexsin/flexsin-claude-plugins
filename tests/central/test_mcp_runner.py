@@ -13,7 +13,8 @@ from .test_repo_url import REPO, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
 POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env', 'infra/']})
-PLAN = ('## Intent\nExport the list as CSV.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
+PLAN = ('## Intent\nExport the list as CSV.\n\n## Invariants and failure\nNo backend change.\n\n'
+        '## Design and states\nNo UI change.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
         '## Needs a person\nNone.\n')
 ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
          '  *Acceptance:* tests in tests/test_export.py pass.\n  *Slice:* 1 Users export the list\n')
@@ -377,3 +378,14 @@ def test_the_rules_carry_the_model_split_and_ci_as_the_hard_gate():
     assert 'CI is the hard gate' in rules and 'never bypass or turn off a required check' in rules
     assert 'central://rules/principles' in rules and 'central://rules/plan' in rules
     assert 'claim it with claim_next and its number' in mcp.INSTRUCTIONS
+
+
+def test_j1_a_plan_without_failure_thinking_is_sent_back(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    bare = PLAN.replace('## Invariants and failure\nNo backend change.\n\n', '')
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=bare, items=ITEMS, policy=POLICY)
+    assert got['decision'] == 'changes' and any('"Invariants and failure"' in r for r in got['reasons'])
+    no_ui = PLAN.replace('## Design and states\nNo UI change.\n\n', '')
+    again = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=no_ui, items=ITEMS, policy=POLICY)
+    assert any('"Design and states"' in r for r in again['reasons'])

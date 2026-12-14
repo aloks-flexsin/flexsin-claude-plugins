@@ -13,7 +13,8 @@ from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
 ALL = list(mcp_setup.REPO_PIECES)
 POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env']})
-PLAN = ('## Intent\nExport the list as CSV.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
+PLAN = ('## Intent\nExport the list as CSV.\n\n## Invariants and failure\nNo backend change.\n\n'
+        '## Design and states\nNo UI change.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
         '## Needs a person\nNone.\n')
 ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
          '  *Acceptance:* tests in tests/test_export.py pass.\n  *Slice:* 1 Users export the list\n')
