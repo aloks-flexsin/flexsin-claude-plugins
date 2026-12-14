@@ -429,12 +429,54 @@ def _tests(value):
     return out
 
 
+SEVERITIES = ("critical", "major", "minor")
+AREAS = ("authz", "injection", "secret", "data_loss", "race", "idempotency", "invariant", "contract", "performance",
+         "ui_state", "design_system", "a11y", "other")
+MAX_FINDINGS = 50
+REVIEW = {"type": "object", "description": "the work review (required for done): {reviewer (the model or person), "
+          "findings: [{severity: critical|major|minor, area: authz|injection|secret|data_loss|race|idempotency|"
+          "invariant|contract|performance|ui_state|design_system|a11y|other, detail, fixed (true/false)}]}; an empty "
+          "findings list when it found nothing. Done is refused while a critical finding is not fixed"}
+
+
+def _review(value):
+    """The work review -> its cleaned dict (None when not sent); refuses unknown keys, a bad severity or area, and
+    over-long text."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ToolError("review is {reviewer, findings: [{severity, area, detail, fixed}]}")
+    extra = set(value) - {"reviewer", "findings"}
+    if extra:
+        raise ToolError("review has only reviewer and findings (not %s)" % ", ".join(sorted(extra)))
+    reviewer, findings = value.get("reviewer"), value.get("findings")
+    if not isinstance(reviewer, str) or not reviewer.strip() or not isinstance(findings, list):
+        raise ToolError("review is {reviewer: who or which model reviewed, findings: a list (empty when none)}")
+    if len(findings) > MAX_FINDINGS:
+        raise ToolError("review.findings is at most %d findings" % MAX_FINDINGS)
+    out = []
+    for n, f in enumerate(findings, 1):
+        where = "review.findings[%d]" % n
+        if not isinstance(f, dict) or set(f) - {"severity", "area", "detail", "fixed"}:
+            raise ToolError("%s has only severity, area, detail and fixed" % where)
+        if f.get("severity") not in SEVERITIES:
+            raise ToolError("%s.severity is one of %s" % (where, ", ".join(SEVERITIES)))
+        if f.get("area") not in AREAS:
+            raise ToolError("%s.area is one of %s" % (where, ", ".join(AREAS)))
+        if not isinstance(f.get("fixed"), bool):
+            raise ToolError("%s.fixed is true or false" % where)
+        out.append({"severity": f["severity"], "area": f["area"], "detail": _text(f.get("detail"), 500, where + ".detail"),
+                    "fixed": f["fixed"]})
+    return {"reviewer": _text(reviewer, 100, "review.reviewer"), "findings": out}
+
+
 @tool("finish_task", "Report the claimed task: result done (the pull request is open and the tests you ran passed: give "
       "its URL and the test evidence) or stopped (with a note saying what is left; the task goes back to approved for "
-      "the next session). Done is refused without a pull request URL and passing tests.",
+      "the next session). Done is refused without a pull request URL, passing tests and the work review (review), and "
+      "while the review holds a critical finding that is not fixed.",
       dict(PROJECT_ARGS, result={"type": "string", "enum": ["done", "stopped"]},
            branch={"type": "string"}, pr_url={"type": "string", "description": "the pull request's https URL"},
-           tests=TESTS, note={"type": "string"}, decisions=DECISIONS, usage=USAGE),
+           tests=TESTS, review=REVIEW, note={"type": "string"}, decisions=DECISIONS, usage=USAGE),
       ["project", "number", "claim", "result"], level="write")
 def t_finish_task(ctx, args):
     project, role = _visible_project(ctx, args["project"])
@@ -443,6 +485,7 @@ def t_finish_task(ctx, args):
     if result == "done":
         mcp_setup.require_ready(ctx, project)           # a stopped report always goes through: work is handed back
     tests = _tests(args.get("tests"))
+    review = _review(args.get("review"))
     pr_url = (args.get("pr_url") or "").strip()
     if result == "done":
         missing = []
@@ -452,9 +495,18 @@ def t_finish_task(ctx, args):
             missing.append("the tests you ran (tests)")
         elif not tests["passed"]:
             missing.append("passing tests (fix them, or report stopped)")
+        if review is None:
+            missing.append("the work review (review)")
         if missing:
             raise ToolError("done needs " + " and ".join(missing))
+        open_critical = [f for f in review["findings"] if f["severity"] == "critical" and not f["fixed"]]
+        if open_critical:
+            raise ToolError("done is refused: %d critical finding(s) are not fixed (%s). Fix them and send the review "
+                            "again, or report stopped" % (len(open_critical), "; ".join(
+                                "%s: %s" % (f["area"], f["detail"]) for f in open_critical)))
     facts = dict(usage_facts(args.get("usage")), via="mcp")
+    if review:
+        facts["review"] = review
     if tests:
         facts.update(tests_run=tests, suite="%s: %s" % (tests["command"], tests["summary"] or ("passed" if tests["passed"] else "failed")))
         if "seconds" in tests:

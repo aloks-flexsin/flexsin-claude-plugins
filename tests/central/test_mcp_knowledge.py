@@ -82,7 +82,7 @@ def test_decisions_sent_with_the_plan_and_the_report_are_remembered_once(team, c
         [('decided_in', 'task:%d' % n)]
     assert [r['detail'].get('via') for r in audit.rows(conn, 'knowledge.record')].count('mcp') == 1
     done = ok(app, raw, 'finish_task', project='alpha', number=n, claim=out['claim'], result='done', pr_url=PR,
-              tests=TESTS, decisions=choice + [{'title': 'Semicolons for Excel'}])
+              tests=TESTS, review={'reviewer': 'opus', 'findings': []}, decisions=choice + [{'title': 'Semicolons for Excel'}])
     assert done['status'] == 'done' and done['decisions'][0] == got['decisions'][0] and len(_agent_entries(conn)) == 2
 
 

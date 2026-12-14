@@ -21,6 +21,7 @@ ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 NO_ACCEPTANCE = '- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 PR = 'https://github.com/example/alpha/pull/7'
 TESTS = {'command': 'pytest -q tests/test_export.py', 'passed': True, 'summary': '4 passed'}
+REVIEW = {'reviewer': 'opus', 'findings': []}
 
 
 @pytest.fixture(autouse=True)
@@ -217,7 +218,7 @@ def test_done_needs_a_pull_request_and_passing_tests(team, conn, app):
     assert 'passing tests' in refused(app, raw, 'finish_task', pr_url=PR, tests=dict(TESTS, passed=False), **base)
     assert 'tests is' in refused(app, raw, 'finish_task', pr_url=PR, tests={'passed': True}, **base)
     assert row(conn, team, n)['status'] == 'building'
-    got = ok(app, raw, 'finish_task', pr_url=PR, tests=TESTS, **base)
+    got = ok(app, raw, 'finish_task', pr_url=PR, tests=TESTS, review=REVIEW, **base)
     assert got['status'] == 'done' and got['mode'] == 'auto' and 'record_merge' in got['next']
     r = row(conn, team, n)
     assert (r['pr_url'], r['branch'], r['claim_id']) == (PR, 'alok/x/feat/csv', None)
@@ -249,7 +250,7 @@ GREEN = [{'name': 'tests', 'conclusion': 'success'}, {'name': 'docs', 'conclusio
 
 def test_record_the_merge_on_green_checks(team, conn, app):
     raw, n, claim = planned(app, conn, team)
-    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS)
+    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS, review=REVIEW)
     assert [t['number'] for t in ok(app, raw, 'pending_merges', repo_url=REPO)['tasks']] == [n]
     merge = dict(project='alpha', number=n, pr_url=PR, head_sha=HEAD)
     assert "pull request is" in refused(app, raw, 'record_merge', checks=GREEN,
@@ -276,7 +277,7 @@ def test_test_time_is_recorded_and_adds_up(team, conn, app):
     ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', tests=dict(TESTS, seconds=40))
     again = ok(app, raw, 'claim_next', repo_url=REPO, session='next')
     ok(app, raw, 'finish_task', project='alpha', number=n, claim=again['claim'], result='done', pr_url=PR,
-       tests=dict(TESTS, seconds=25.5))
+       tests=dict(TESTS, seconds=25.5), review=REVIEW)
     assert tasks.facts_of(row(conn, team, n))['test_seconds'] == 65.5
     assert 'tests.seconds' in refused(app, raw, 'finish_task', project='alpha', number=n, claim='x', result='done',
                                       pr_url=PR, tests=dict(TESTS, seconds=-1))
@@ -389,3 +390,58 @@ def test_j1_a_plan_without_failure_thinking_is_sent_back(team, conn, app):
     no_ui = PLAN.replace('## Design and states\nNo UI change.\n\n', '')
     again = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=no_ui, items=ITEMS, policy=POLICY)
     assert any('"Design and states"' in r for r in again['reasons'])
+
+
+# ---------- the work review (finish_task) ----------
+
+def finding(severity='major', area='authz', fixed=False, detail='Order 7 is readable by any signed-in user.'):
+    return {'severity': severity, 'area': area, 'detail': detail, 'fixed': fixed}
+
+
+def done_with(app, raw, n, claim, **kw):
+    return dict(project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS, **kw)
+
+
+def test_done_needs_the_work_review(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    assert 'the work review (review)' in refused(app, raw, 'finish_task', **done_with(app, raw, n, claim))
+    assert row(conn, team, n)['status'] == 'building'
+
+
+def test_j2_an_open_critical_finding_refuses_done_and_the_task_stays_building(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    review = {'reviewer': 'opus', 'findings': [finding('critical', 'authz', False), finding('minor', 'a11y', False)]}
+    msg = refused(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert 'critical' in msg and 'authz' in msg and 'Order 7' in msg
+    assert row(conn, team, n)['status'] == 'building' and row(conn, team, n)['claim_id'] == claim
+
+
+def test_a_fixed_critical_and_open_majors_give_done_and_the_review_is_stored(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    review = {'reviewer': 'opus', 'findings': [finding('critical', 'race', True), finding('major', 'ui_state', False)]}
+    got = ok(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert got['status'] == 'done'
+    assert tasks.facts_of(row(conn, team, n))['review'] == review | {'findings': [
+        dict(f, detail=f['detail']) for f in review['findings']]}
+
+
+def test_stopped_needs_no_review(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    got = ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', note='A2 left')
+    assert got['status'] == 'approved'
+
+
+@pytest.mark.parametrize('review,needle', [
+    ({'reviewer': 'opus', 'findings': [finding('urgent')]}, 'severity is one of'),
+    ({'reviewer': 'opus', 'findings': [finding(area='style')]}, 'area is one of'),
+    ({'reviewer': 'opus', 'findings': [dict(finding(), fixed='yes')]}, 'fixed is true or false'),
+    ({'reviewer': 'opus', 'findings': [dict(finding(), extra=1)]}, 'only severity'),
+    ({'reviewer': 'opus', 'findings': [finding(detail='x' * 501)]}, 'at most 500'),
+    ({'reviewer': 'opus', 'findings': 'none'}, 'review is'),
+    ({'reviewer': 'opus', 'findings': [], 'score': 9}, 'only reviewer and findings'),
+    ({'findings': []}, 'review is'),
+])
+def test_a_malformed_review_is_refused(team, conn, app, review, needle):
+    raw, n, claim = planned(app, conn, team)
+    assert needle in refused(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert row(conn, team, n)['status'] == 'building'
