@@ -12,7 +12,9 @@ change nothing. It answers one `spec.v1` object:
 
 with KIND one of missing_dependency (something the item needs exists neither in the code nor in an earlier item), order (it
 needs a later item), untestable_acceptance, open_decision (product behaviour it would have to guess), too_big, journey_gap,
-reinvents (it hand-builds what a package already in the project, or the plan's own Reuse check, provides).
+reinvents (it hand-builds what a package already in the project, or the plan's own Reuse check, provides), and the
+quality kinds from engineering principles 4 and 5: missing_authz, missing_invariant, race, not_idempotent,
+unhandled_state, off_system_ui, contract_drift.
 The reply is checked: unknown kinds, item IDs the plan does not have, `ok` disagreeing with the findings, or no JSON at all
 make the check fail (exit 2), never pass. Exit 0 = no findings, 1 = findings, 2 = the check could not be done.
 Model: `models.plan_reviewer`, else `review.model`, else the CLI default; cap: `review.max_budget_usd` (default 1). Stdlib only.
@@ -42,7 +44,8 @@ autocfg = _load('autorunner_cfg', 'autocfg.py')
 queue = _load('autorunner_queue', 'queue.py')
 
 SCHEMA = 'spec.v1'
-KINDS = ('missing_dependency', 'order', 'untestable_acceptance', 'open_decision', 'too_big', 'journey_gap', 'reinvents')
+KINDS = ('missing_dependency', 'order', 'untestable_acceptance', 'open_decision', 'too_big', 'journey_gap', 'reinvents',
+         'missing_authz', 'missing_invariant', 'race', 'not_idempotent', 'unhandled_state', 'off_system_ui', 'contract_drift')
 FINDING_FIELDS = ('item', 'kind', 'detail', 'fix')
 TOOLS = ('Read', 'Grep', 'Glob')
 DENIED = ('Bash', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task')
@@ -84,7 +87,19 @@ def prompt(items_text, journeys_text=''):
         '- too_big: clearly more than one sitting of work;\n'
         '- journey_gap: a slice with user-facing work but no journey, or a journey step no item delivers;\n'
         '- reinvents: the item hand-builds something a package already in the project (check its manifest and lock '
-        "file) or the plan's Reuse check already provides.\n"
+        "file) or the plan's Reuse check already provides;\n"
+        '- missing_authz: an operation on a record that checks who is signed in but not whether this person may touch '
+        'this record (IDOR; a record outside their scope should answer 404);\n'
+        '- missing_invariant: a workflow whose rules (stock, balances, one-per-customer) are not named or are enforced '
+        'in only some of its operations;\n'
+        '- race: a read-then-write that two requests can interleave (oversell, double refund) with no lock, version '
+        'check or unique constraint;\n'
+        '- not_idempotent: a retryable write (a retry, a double click, a repeated webhook) that would repeat its '
+        'effect, or a multi-step write with no plan for the step that fails;\n'
+        '- unhandled_state: a screen planned for the filled case only (no empty, loading, error, denied, long text or '
+        'large list state);\n'
+        '- off_system_ui: new colours, styles or hand-built components where the project\'s design system has them;\n'
+        '- contract_drift: an error, pagination or date format that differs from the rest of the API.\n'
         'Report only problems you can point to: name the item, the file or the step that shows it, and the smallest fix. '
         'Do not report style or wording.\n'
         f'Reply with ONLY one JSON object and nothing else: {{"schema": "{SCHEMA}", "ok": true|false, "findings": '

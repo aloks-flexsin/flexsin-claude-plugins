@@ -136,3 +136,18 @@ def test_the_auto_command_runs_the_check_before_showing_the_plan():
     text = (ar.HERE.parent / 'commands' / 'auto.md').read_text(encoding='utf-8')
     check = text.index('autospec.py" check --plan')
     assert check < text.index('Then call ExitPlanMode') and 'Spec check' in text and 'do not claim it passed' in text
+
+
+@pytest.mark.parametrize('kind', ['missing_authz', 'missing_invariant', 'race', 'not_idempotent', 'unhandled_state',
+                                  'off_system_ui', 'contract_drift'])
+def test_the_quality_kinds_validate_and_the_prompt_defines_them(kind):
+    f = dict(FINDING, kind=kind, detail='T10 reads the order by id for any signed-in user.')
+    out = spec.check(Path('.'), PLAN, claude=Reviewer(reply({'schema': 'spec.v1', 'ok': False, 'findings': [f]})), cfg={})
+    assert out['status'] == 'findings' and out['findings'] == [f]
+    assert '- %s:' % kind in spec.prompt(spec.section(PLAN, 'Queue items'))
+
+
+def test_an_unknown_kind_is_still_refused():
+    out = spec.check(Path('.'), PLAN, claude=Reviewer(reply({'schema': 'spec.v1', 'ok': False,
+                                                              'findings': [dict(FINDING, kind='slow')]})), cfg={})
+    assert out['status'] == 'failed' and any("'slow' is not one of" in p for p in out['problems'])
