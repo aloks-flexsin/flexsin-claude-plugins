@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.49.0] - 2026-12-14
 ### Added
 - Central: an intake stage (decision record 0015): the `intake` prompt audits a project's requirements and specifications into a register with IDs and findings, open questions become blockers, a baseline is approved (at once in auto mode, by a manager in manual mode) with change requests for later edits, plans then trace each item to requirements, a new Requirements tab shows the register, baselines and coverage, and `propose_backlog` turns the baseline into traced, ordered tasks.
 - Central: sessions are guided and held to engineering quality: new principles for backend conditions and UI use, two new plan sections the plan gate requires, new spec-reviewer findings, and `finish_task` needs a work review and refuses `done` over an open critical finding.
