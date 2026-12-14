@@ -205,3 +205,46 @@ def test_confirm_setup_is_listed_in_core_and_work(team, conn, app):
     names = {t['name'] for t in rpc(app, token(conn, 'dev'), 'tools/list', headers=None).get_json()['result']['tools']}
     assert 'confirm_setup' in names
     assert 'confirm_setup' in mcp.TOOLSETS['core'] and 'confirm_setup' in mcp.TOOLSETS['work']
+
+
+# ---------- the recommended model-routing subagents ----------
+
+def test_the_block_recommends_the_model_routing_agents_and_they_never_block(team, conn, app):
+    block = setup_of(app, token(conn, 'dev'))
+    assert 'agents' not in block['missing'] and mcp_setup.SETUP_VERSION == 4
+    agents = block['recommended'][0]
+    assert agents['id'] == 'agents' and agents['optional'] is True and agents['where'] == 'repo'
+    files = {f['path']: f['content'] for f in agents['files']}
+    assert set(files) == {'.claude/agents/developer.md', '.claude/agents/docs-researcher.md', '.claude/agents/Explore.md'}
+    assert 'model: sonnet' in files['.claude/agents/developer.md']
+    assert 'model: haiku' in files['.claude/agents/docs-researcher.md']
+    explore = files['.claude/agents/Explore.md']
+    assert 'name: Explore' in explore and 'model: haiku' in explore and 'tools: Read, Grep, Glob\n' in explore
+    assert 'Edit' not in explore and 'Bash' not in explore                              # read-only
+    assert 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE' in agents['note']
+
+
+def test_work_is_not_refused_over_the_recommended_agents(team, conn, app):
+    set_up(conn, team['alpha'])
+    block = setup_of(app, token(conn, 'dev'))
+    assert block['ready'] is True and 'missing' not in block and [p['id'] for p in block['recommended']] == ['agents']
+    assert 'optional' in block['next']
+    ok(app, token(conn, 'dev'), 'claim_next', repo_url=REPO, session='x')                # no refusal
+
+
+def test_confirming_the_agents_stops_the_offer_and_a_later_confirm_keeps_it(team, conn, app):
+    raw = token(conn, 'dev')
+    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])
+    assert got['ready'] is True and 'recommended' not in got and got['confirmed']['recommended'] == ['agents']
+    again = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)                    # later, without it
+    assert 'recommended' not in again
+
+
+def test_confirming_without_the_agents_keeps_offering_them(team, conn, app):
+    got = ok(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert [p['id'] for p in got['recommended']] == ['agents']
+
+
+def test_an_unknown_recommended_piece_is_refused(team, conn, app):
+    assert 'unknown recommended' in refused(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL,
+                                            recommended=['telepathy'])

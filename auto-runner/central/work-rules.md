@@ -67,6 +67,10 @@ The project chooses a model per role in `.claude/auto.json`, `models` (the same 
 use these: `planner` opus, `plan_reviewer` opus, `implementer` sonnet, `work_reviewer` opus. `inherit` means this
 session's model.
 
+- **The subagents.** `whoami` with `repo` offers (as a recommended, optional setup piece) project subagents in
+  `.claude/agents/`: `developer` (Sonnet), `docs-researcher` (Haiku) and a read-only `Explore` (Haiku). When they exist,
+  use them for the build, docs lookups and code search, and keep this session on the planner's model. Never set
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`: it makes Claude Code ignore their `model` field.
 - **Plan** on the planner model: when this session runs on another model, write the plan in a subagent on the
   planner model with read-only tools (Read, Grep, Glob).
 - **Review the plan** before `post_plan`, in a fresh subagent on the plan_reviewer model with read-only tools, given

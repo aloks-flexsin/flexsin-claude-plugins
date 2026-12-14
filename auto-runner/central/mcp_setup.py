@@ -21,6 +21,15 @@ for a blanket `git remote` deny, which blocks `git remote get-url origin`, the w
 | settings | repo | `.claude/settings.json` sets `autoCompactWindow` and the deny rules (merged into what is there), and has none of the BLOCKING rules (a blanket deny of `git push`, `gh` or `git remote`), which stop a session from finding its central project, pushing its branch or opening its pull request |
 | ci | repo | `.github/workflows/tests.yml` with a job named `tests`, only when the repository has no CI |
 
+One more piece is recommended, not required (it never blocks `claim_next`, so SETUP_VERSION stays 4):
+
+| id | where | what |
+|---|---|---|
+| agents | repo | `.claude/agents/developer.md` (Sonnet, writes the code), `docs-researcher.md` (Haiku, looks up docs) and `Explore.md` (Haiku, read-only search, overriding the built-in Explore that would run on the main model): the main session on Opus plans and delegates, the cheaper models do the bulk work. A subagent's own `model` field wins over the main session's model, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set |
+
+It is listed in the block's `recommended` until `confirm_setup` is called with `recommended: ["agents"]` (present in the
+checkout or in the pull request), or the person declines (then nothing is written and nothing is recorded).
+
 `confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
 for `init-db`). `claim_next`, `post_plan` and `finish_task` (except a `stopped` report, so work can always be handed
 back) refuse in a project with a repository address that is not confirmed at SETUP_VERSION, with the same setup
@@ -77,6 +86,37 @@ repository or the environment.
   renew_claim, finish_task.
 """
 
+AGENTS = "agents"
+RECOMMENDED = (AGENTS,)
+AGENT_FILES = {
+    ".claude/agents/developer.md": """---
+name: developer
+description: Implements code changes from a clear plan. Use proactively for writing, editing and refactoring code once the approach is decided.
+model: sonnet
+---
+You are the implementation engineer. Follow the plan you are given exactly, make the edits, run the tests the change
+can affect, and report what changed and anything that failed. Never push, merge or call central's tools.
+""",
+    ".claude/agents/docs-researcher.md": """---
+name: docs-researcher
+description: Looks up library and API documentation and returns a concise summary. Use proactively for any docs lookup.
+tools: Read, Grep, Glob, WebFetch, WebSearch
+model: haiku
+---
+Find the relevant docs, then return only the facts, signatures and examples needed. Keep it short. Say what you could
+not verify.
+""",
+    ".claude/agents/Explore.md": """---
+name: Explore
+description: Read-only search of the codebase: finds files, symbols and usages and reports where things are. Use proactively for any broad search.
+tools: Read, Grep, Glob
+model: haiku
+---
+Search the code for what you are asked and report file paths with line numbers and a one-line reason each. Change
+nothing. Keep the report short.
+""",
+}
+
 CI = """name: tests
 on:
   pull_request:
@@ -95,6 +135,7 @@ jobs:
 
 def confirmation(db, project):
     """The latest `confirm_setup` of the project at SETUP_VERSION -> {at, by, pr_url, pieces}, or None."""
+    found, recommended = None, set()
     for row in db.query("SELECT a.at, a.detail, c.email FROM audit a LEFT JOIN account c ON c.id = a.account_id"
                         " WHERE a.project_id = ? AND a.action = ? ORDER BY a.at DESC, a.id DESC LIMIT 5",
                         (project["id"], ACTION)):
@@ -103,9 +144,30 @@ def confirmation(db, project):
         except ValueError:
             continue
         if detail.get("version") == SETUP_VERSION:
-            return _compact({"at": row["at"], "by": row["email"], "pr_url": detail.get("pr_url"),
-                             "pieces": detail.get("pieces")})
-    return None
+            recommended.update(r for r in detail.get("recommended") or [] if r in RECOMMENDED)
+            if found is None:
+                found = {"at": row["at"], "by": row["email"], "pr_url": detail.get("pr_url"),
+                         "pieces": detail.get("pieces")}
+    if found is None:
+        return None
+    return _compact(dict(found, recommended=sorted(recommended)))
+
+
+def _recommended_pieces(confirmed):
+    """The recommended pieces not yet confirmed (all of them when the repository is not confirmed at all)."""
+    done = set((confirmed or {}).get("recommended") or [])
+    out = []
+    if AGENTS not in done:
+        out.append({"id": AGENTS, "where": "repo", "status": "check", "optional": True,
+                    "check": "each file under files exists in .claude/agents/ (a project may keep its own versions: "
+                             "then this piece is present and nothing is written)",
+                    "files": [{"path": path, "content": text} for path, text in AGENT_FILES.items()],
+                    "note": "recommended, not required: ask the person once; on a no, write nothing and do not "
+                            "confirm it. The main session plans on its own model (Opus) and delegates to these "
+                            "subagents, which run on cheaper models; never set CLAUDE_CODE_SUBAGENT_MODEL_FORCE "
+                            "(it makes Claude Code ignore their model field). Add them in the same pull request as "
+                            "the required pieces, or in their own"})
+    return out
 
 
 def _project_piece(ctx, key, url, project):
@@ -175,11 +237,13 @@ def block(ctx, url, key=None, project=None):
     pieces = [_project_piece(ctx, key, url, project)] + _repo_pieces(project and project["slug"], confirmed is not None)
     missing = [p["id"] for p in pieces if p["status"] != "ok"]
     out = {"repo": key, "version": SETUP_VERSION, "project": project and project["slug"], "ready": not missing,
-           "missing": missing, "confirmed": confirmed}
+           "missing": missing, "confirmed": confirmed, "recommended": _recommended_pieces(confirmed)}
     if missing:
         out.update(steps=STEPS, pieces=[p for p in pieces if p["status"] != "ok"])
     else:
         out["next"] = "set up: nothing to do; carry on with what the person asked"
+        if out["recommended"]:
+            out["next"] += " (the recommended pieces are optional: offer them once)"
     return _compact(out)
 
 
@@ -197,6 +261,9 @@ def require_ready(ctx, project):
       {"repo_url": {"type": "string", "description": "the output of `git remote get-url origin`"},
        "pieces": {"type": "array", "items": {"type": "string", "enum": list(REPO_PIECES)},
                   "description": "the repository pieces now present: %s" % ", ".join(REPO_PIECES)},
+       "recommended": {"type": "array", "items": {"type": "string", "enum": list(RECOMMENDED)},
+                       "description": "the recommended pieces now present (%s); leave out one the person declined"
+                                      % ", ".join(RECOMMENDED)},
        "pr_url": {"type": "string", "description": "the pull request that adds them, when there is one"}},
       ["repo_url", "pieces"], level="write")
 def t_confirm_setup(ctx, args):
@@ -213,10 +280,14 @@ def t_confirm_setup(ctx, args):
     absent = [p for p in REPO_PIECES if p not in given]
     if absent:
         raise ToolError("not set up yet: %s is still missing; add it, then confirm again" % ", ".join(absent))
+    extra = args.get("recommended") or []
+    bad = sorted({r for r in extra if r not in RECOMMENDED}, key=str)
+    if bad:
+        raise ToolError("unknown recommended pieces: %s (they are %s)" % (", ".join(map(str, bad)), ", ".join(RECOMMENDED)))
     pr_url = (args.get("pr_url") or "").strip()[:MAX_PR] or None
     audit.record(ctx.db, ACTION, sessions.iso(ctx.moment), account_id=ctx.account["id"], project_id=project["id"],
                  detail=_compact({"version": SETUP_VERSION, "pieces": list(REPO_PIECES), "pr_url": pr_url,
-                                  "repo": key, "via": "mcp"}))
+                                  "recommended": sorted(set(extra)), "repo": key, "via": "mcp"}))
     ctx.db.commit()
     _audit(ctx, "confirm_setup", project=project, version=SETUP_VERSION)
     return block(ctx, args["repo_url"], key, project)
