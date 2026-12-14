@@ -329,6 +329,16 @@ def test_claim_next_hands_over_the_principles_the_plan_template_and_the_models(t
     assert again['action'] == 'build' and 'plan_template' not in again['guidance'] and again['guidance']['principles']
 
 
+def test_the_plan_template_and_the_work_prompt_carry_the_quality_sections_and_the_review(team, conn, app):
+    new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    template = out['guidance']['plan_template']
+    assert '## Invariants and failure' in template and '## Design and states' in template
+    assert template.index('## Journeys') < template.index('## Invariants and failure') < template.index('## Design and states') < template.index('## Reuse check')
+    prompt = rpc(app, raw, 'prompts/get', {'name': 'work'}).get_json()['result']['messages'][0]['content']['text']
+    assert '`review`' in prompt and '## Invariants and failure' in prompt
+
+
 def test_claim_next_takes_the_task_the_person_named(team, conn, app):
     first, second = new_task(conn, team, title='first'), new_task(conn, team, title='second')
     raw, out = claimed(app, conn, team, number=second)
