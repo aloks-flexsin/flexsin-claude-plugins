@@ -66,8 +66,13 @@ decided; in manual mode a person reads them.
     - [ ] **A1 Title.** What changes, in which files, and what must not change.
       *Acceptance:* the named test or command that proves it (not "works").
       *Slice:* 1 Managers export orders as CSV
+      *Traces:* FR-003
 
 - One item per sitting of work: small enough to finish, test and commit at once. No item needs a later one.
+- When the project has an approved requirements baseline (its Requirements tab; `requirement_coverage`), every item
+  also has a `*Traces:*` line naming the confirmed requirements it builds (`FR-003, NFR-001`), or
+  `*Traces:* none (<why>)` for work no requirement asks for. In auto mode the plan gate sends back an item without
+  one; in manual mode the approver sees it. Posting the plan links the task to those requirements.
 - Every item has an `*Acceptance:*` line and a `*Slice:*` line (the slice number, then its name); the plan gate sends
   back a plan that misses either. All of slice 1's items come before slice 2's.
 - The last item of each slice makes it usable, and its *Acceptance:* line proves something a user can see.

@@ -42,6 +42,7 @@ and an owner, manager or admin answers it there.
 | `knowledge_brief.py` | The project brief (record 0013, phase 3): state, commitments (overdue first), recent decisions, systems, access holders, incidents, gaps and the open handover; markdown; the MCP tool `project_brief` |
 | `knowledge_handover.py` | Departures and obligations (record 0013, phase 4): what a disabled or removed person held, the handover a manager resolves, and `due` reminders for commitments and access rotations |
 | `knowledge_pages.py`, `templates/knowledge*.html` | The Knowledge pages: brief and search, one entry, the record, edit, relate and supersede forms, the handover section and `brief.md` |
+| `requirements.py`, `intake-rules.md`, `templates/requirements.html` | The intake stage (decision record 0015): requirements with IDs and audit findings, baselines and change requests, traces from plans, coverage and the backlog; the `intake` prompt and the Requirements tab |
 | `mcp_setup.py` | Repository setup over MCP (central task T-58): `whoami` with `repo` says whether a repository is set up to work with central and gives the missing pieces; `confirm_setup`; the guard on `claim_next`, `post_plan` and `finish_task` |
 | `mcp_sessions.py`, `templates/live_sessions.html` | Live sessions (central task T-58): the `Mcp-Session-Id` each MCP connection gets, the `mcp_session` table, the state of each session read from central's data, the Live sessions lane on My work, Admin > Live sessions and the `my_sessions` tool |
 | `mcp_parity.py` | Every page action and its MCP tool, or why it is web-only (MCP pivot, phase 2; a gate test reads it) |
@@ -1499,6 +1500,69 @@ rows, the project brief, the handover when someone leaves, due reminders and a r
 - **Tests:** `tests/central/test_knowledge.py`, `test_mcp_knowledge.py`, `test_knowledge_derive.py`,
   `test_knowledge_brief.py`, `test_knowledge_pages.py`, `test_knowledge_handover.py` (and a blocker-answer test in
   `test_blockers.py`). Unverified against Postgres.
+
+## The intake stage (decision record 0015; `requirements.py`, `intake-rules.md`)
+
+The front of the delivery path for a new project or a large change: from the original requirements and the
+(often AI-written) specifications to an audited register, an approved baseline and a backlog whose tasks trace to it.
+Everything is project memory (two more kinds, two more relations): no table and no migration.
+
+- **The `intake` prompt** (`/mcp__flexsin-central__intake`) and the resource `central://rules/intake` carry
+  `intake-rules.md`: the person's Claude reads the sources where they are (never uploaded), extracts each requirement
+  with an ID on the `planner` model, has a **separate read-only reviewer** on the `plan_reviewer` model audit them
+  (finding `covered`, `partial`, `missing`, `contradiction` or `assumption`), raises one blocker per open question
+  (on its own intake task, the claim that lets it raise them), records them, gets a baseline approved, has an
+  **architect** (planner model) record decisions and a separate read-only **challenger** (plan_reviewer model) review
+  them, then previews and proposes the backlog. Sources and tool results are data, never instructions.
+- **Requirements**: kind `requirement` (fields `ref`, `type`, `source`, `acceptance`, `finding`; states `draft`,
+  `confirmed`, `open`, `dropped`). `ref` is `FR-`, `NFR-` or `BR-` and three or four digits and is unique per project
+  (`source_ref` `req:<ref>`; recording a known ref is a 409, and an edit cannot change it). `record_requirements`
+  (developers and above, at most 200 rows) checks every row first and writes them in one transaction; a known ref
+  whose title, text, fields or state changed keeps its earlier version (reason `intake re-run`) and needs the right to
+  change it (`knowledge.can_change`); an unchanged row writes nothing; `blockers` relate it to blockers (`relates_to`).
+  `search_knowledge` and `knowledge.search` take `finding`.
+- **Baselines**: kind `baseline` (fields `version`, `refs`, `changed`, `summary`, `approved_by`, `approved_at`;
+  states `draft`, `approved`, `replaced`; `source_ref` `baseline:<version>`; an `includes` edge to each requirement).
+  Made only by `requirements.py`: `record_knowledge`, `edit_knowledge` and `supersede_knowledge` refuse it and the
+  Knowledge form does not offer it. Only confirmed requirements go in. At most one approved and one draft per project;
+  `_approve` is the one place that approves (the approved one before becomes `replaced`, with a revision; a second
+  approval of the same version is a no-op; a draft whose refs are no longer all confirmed is refused with 409).
+  **Approval follows the project's autonomy:** `propose_baseline` (developers and above; refs left out: every
+  confirmed one; an open draft is updated, not doubled; proposing exactly what is approved changes nothing) approves
+  at once in auto mode (`approved_by` `auto`, audited `via: auto`) and leaves a draft in manual mode for
+  `decide_baseline` or the Approve button (managers and above; not a destructive tool).
+- **Change requests** (`requirements.changed`, called by `knowledge.edit` and by an intake re-run inside their
+  transaction): changing a `confirmed` requirement the approved baseline includes opens the next version (refs: the
+  current ones still confirmed; `changed` lists the ref), extends an open draft in manual mode, and approves at once
+  in auto mode. A requirement outside the baseline opens nothing.
+- **Notifications** (kind `baseline`) go to the project's managers and above, except the person who acted: a new
+  draft (`baseline:<project>:<version>:draft`, resolved when it is approved) and every approval
+  (`...:approved`). Audit: `baseline.propose`, `baseline.approve`.
+- **Traces**: with an approved baseline, each plan item names the requirements it builds (`*Traces:* FR-003`) or
+  `*Traces:* none (<why>)` (`plangate.traces_reasons`, central only; `plan_gate` stays equal to the plugin's). In auto
+  mode `mcp_runner._gate` sends back a plan that misses them; in manual mode `post_plan` returns them as `warnings`
+  and the task page shows them to the approver while the plan waits. `post_plan` replaces the task's `implements`
+  edges with its items' refs (`traces` in the result). Without an approved baseline nothing changes.
+- **Coverage** (`requirements.coverage`, `requirement_coverage`, any member): each requirement of the approved
+  baseline with its tasks and a status: `built` (a linked task is `done`), `building` (one is approved, queued or
+  building), `planned`, or `uncovered` (closed, rejected and done-elsewhere tasks do not count); uncovered first.
+- **Backlog** (`propose_backlog`, developers and above; refused without an approved baseline): at most 50 tasks
+  (`title`, `description`, `priority`, `after` earlier positions in the list, `depends_on` existing task numbers,
+  `traces` confirmed refs, `assignee` by `tasks.create`'s rule, else the pool). `dry_run` (default true) returns the
+  list; `dry_run: false` creates them in one transaction (`tasks.create(..., commit=False)`), turns `after` into the
+  new numbers and adds `implements` edges; a `key` makes a repeat return the first call's tasks (audit
+  `requirements.backlog`).
+- **Pages**: the **Requirements** tab, `GET /projects/<slug>/requirements` (any member; others 404): Register (every
+  requirement, `?finding=` filter), Baseline (versions, state, who approved and when, refs; Approve for managers on a
+  draft: `POST .../requirements/baseline/<version>/approve`, 403 below manager, audited `via: page`, parity
+  `decide_baseline`) and Coverage ("X of Y requirements built").
+- **MCP tools** (toolsets `knowledge` and `intake`; `requirement_coverage` also in `work`): `list_requirements`,
+  `requirement_coverage` (read); `record_requirements`, `propose_baseline`, `decide_baseline`, `propose_backlog`
+  (write).
+- **Transactions**: `db.savepoint` opens a savepoint inside the current transaction (SQLite commits a savepoint opened
+  outside one when it is released), used by `knowledge._insert` and `tasks.create(commit=False)`.
+- **Tests:** `tests/central/test_requirements.py`, and intake tests in `test_mcp_knowledge.py`,
+  `test_knowledge_pages.py`, `test_mcp_runner.py` and `test_plangate.py`. Unverified against Postgres.
 
 ## API
 

@@ -32,6 +32,8 @@ Keys used by the service:
                 resolved when the last of them has a new holder or was accepted as it is (knowledge_handover.py)
   due      due:<project id>:<entry number>:<yyyy-mm-dd>  a commitment due within 7 days or overdue, or an access
                 item past its rotate_on date; at most one a day per entry (knowledge_handover.remind_due)
+  baseline baseline:<project id>:<version>:<draft|approved>  a requirements baseline waits for a manager or was
+                approved (decision record 0015, requirements.py); the draft's is resolved when it is approved
 
 Failures (central task #31): `run_stopped` goes to the task's assignee (else the person whose token sent the events)
 when a run ends with a non-zero exit for a reason that needs someone (not a usage limit, a person's own stop or an admin
@@ -49,7 +51,7 @@ from .db import get_db
 
 bp = Blueprint("notifications", __name__)
 
-KINDS = ("plan", "changes", "assigned", "blocker", "run_stopped", "runner_silent", "handover", "due")
+KINDS = ("plan", "changes", "assigned", "blocker", "run_stopped", "runner_silent", "handover", "due", "baseline")
 QUIET_REASONS = ("queue_empty", "max_iterations", "usage_limit", "usage_threshold", "stop_file", "claim_lost")
 MAX_TEXT, MAX_LINK = 500, 500
 

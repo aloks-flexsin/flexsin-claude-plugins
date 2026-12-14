@@ -145,6 +145,14 @@ class Database:
         for statement in split_script(script):
             self.execute(statement)
 
+    def savepoint(self, name):
+        """Open savepoint `name` inside the current transaction. SQLite opens no transaction for a SAVEPOINT by itself
+        and then commits on its RELEASE, so a transaction is begun first: releasing the savepoint keeps the work for
+        the caller's commit or rollback."""
+        if self.kind == "sqlite" and not self.conn.in_transaction:
+            self.conn.execute("BEGIN")
+        self.execute("SAVEPOINT %s" % name)
+
     def commit(self):
         self.conn.commit()
 

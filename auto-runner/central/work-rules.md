@@ -31,7 +31,10 @@ skip them and send `principles: false` to `post_plan`.
    exactly `No backend change.` / `No UI change.` when it does not apply), `## Reuse check`, `## Spec check`, `## Needs a person`: exactly
    `None.` when nothing needs one) on the planner model, then have it reviewed (see "Models"). The queue items go in
    `items`, each `- [ ] **A1 Title.** What changes, in which files.` with an `*Acceptance:*` line that names the tests
-   and a `*Slice:*` line. Keep items small (one reviewable change each). Call `post_plan` with the plan, the items, and
+   and a `*Slice:*` line; when the project has an approved requirements baseline, also a `*Traces:*` line naming the
+   confirmed requirements the item builds (`*Traces:* FR-003`), or `*Traces:* none (<why>)` (call
+   `requirement_coverage` to see them; in auto mode the plan gate sends back an item without one). Keep items small
+   (one reviewable change each). Call `post_plan` with the plan, the items, and
    the text of `.claude/supervisor-policy.json` (and the `autonomy` of `.claude/auto.json`) when the repository has
    them; without a policy file the server uses its default (only secrets restricted). In auto mode the server's plan gate also sends back a plan with no Reuse check, no `## Invariants and failure`
    or `## Design and states` section, or an item with no Slice line (or slices out of order). Send the plan's key decisions in `decisions` (`[{title, reason}]`): they go into the

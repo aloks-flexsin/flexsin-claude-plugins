@@ -5,7 +5,7 @@
 {{ header(project, "knowledge", ("Knowledge", url_for("knowledge.knowledge_page", slug=project.slug)), "Edit K-%d" % number if number else "Record knowledge") }}
 {% if not number %}
 <nav class="subnav" aria-label="Kind">
-  {% for k in kinds %}<a href="{{ url_for('knowledge.entry_new', slug=project.slug, kind=k) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ k }}</a>{% endfor %}
+  {% for k in kinds if k != "baseline" %}<a href="{{ url_for('knowledge.entry_new', slug=project.slug, kind=k) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ k }}</a>{% endfor %}
 </nav>
 {% endif %}
 {% if kind == "access" %}<p class="lead">Record who holds it and where the secret is kept (a vault and entry). Never the secret itself: it is refused.</p>{% endif %}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_project.html" import header with context %}
+{% block title %}Requirements · {{ project.name }}{% endblock %}
+{% set finding_tone = {"covered": "ok", "partial": "attention", "missing": "bad", "contradiction": "bad", "assumption": "info"} %}
+{% set state_tone = {"confirmed": "ok", "draft": "neutral", "open": "attention", "dropped": "neutral"} %}
+{% set baseline_tone = {"approved": "ok", "draft": "attention", "replaced": "neutral"} %}
+{% set cover_tone = {"built": "ok", "building": "info", "planned": "neutral", "uncovered": "bad"} %}
+{% block content %}
+{{ header(project, "requirements", title="Requirements") }}
+<p class="lead">What this project must do, each with its ID, where it came from and what the intake's audit found; the baseline the work is built against; and how much of it is built. Run <code>/mcp__flexsin-central__intake</code> in the project's checkout to fill it.</p>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+<section class="block" id="register">
+  <div class="block-head"><h2>Register <span class="pill off">{{ total }}</span></h2></div>
+  {% if total %}
+  <nav class="subnav" aria-label="Filter by finding">
+    <a href="{{ url_for('knowledge.requirements_page', slug=project.slug) }}"{% if not finding %} aria-current="page"{% endif %}>All <span class="count">{{ total }}</span></a>
+    {% for f in findings %}<a href="{{ url_for('knowledge.requirements_page', slug=project.slug, finding=f) }}"{% if finding == f %} aria-current="page"{% endif %}>{{ f | capitalize }} <span class="count">{{ counts[f] }}</span></a>{% endfor %}
+  </nav>
+  {% endif %}
+  {% if requirements %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Ref</th><th>Requirement</th><th>Type</th><th>Finding</th><th>State</th><th>Source</th></tr></thead>
+    <tbody>
+    {% for r in requirements %}
+    <tr data-ref="{{ r.ref }}">
+      <td><a href="{{ url_for('knowledge.entry_page', slug=project.slug, number=r.number) }}">{{ r.ref }}</a></td>
+      <td>{{ r.title }}{% if r.acceptance %}<details><summary class="muted">Acceptance</summary><p>{{ r.acceptance }}</p></details>{% endif %}{% if r.in_baseline %}<div class="muted">in baseline v{{ r.in_baseline }}</div>{% endif %}</td>
+      <td>{{ (r.type or "—") | replace("_", "-") }}</td>
+      <td>{% if r.finding %}{{ ui.lozenge(r.finding, finding_tone[r.finding]) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ ui.lozenge(r.state, state_tone.get(r.state, "neutral")) }}</td>
+      <td>{{ r.source or "—" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif total %}
+  {{ ui.empty("No requirements with finding: " ~ finding ~ ".", url_for('knowledge.requirements_page', slug=project.slug), "Show all") }}
+  {% else %}
+  {{ ui.empty("No requirements yet. Run /mcp__flexsin-central__intake in the project's checkout to read the requirements and specifications and record them here.") }}
+  {% endif %}
+</section>
+
+<section class="block" id="baseline">
+  <div class="block-head"><h2>Baseline</h2><span class="muted">{{ "Auto mode: a proposed baseline is approved at once" if auto else "Manual mode: a manager or above approves each baseline" }}</span></div>
+  {% if baselines %}
+  <div class="list">
+  {% for b in baselines %}
+    <div class="list-row" data-baseline="{{ b.version }}">
+      <div class="grow">
+        <span class="row-title">Baseline v{{ b.version }} {{ ui.lozenge(b.state | capitalize, baseline_tone[b.state]) }}</span>
+        <div class="row-sub muted">
+          <span>{{ b.refs | length }} requirement{{ "s" if b.refs | length != 1 }}</span>
+          {% if b.changed %}<span>· changed: {{ b.changed | join(", ") }}</span>{% endif %}
+          {% if b.approved_by %}<span>· approved by {{ "auto" if b.approved_by == "auto" else b.approved_by }} {{ ui.when(b.approved_at) }}</span>{% elif b.state == "draft" %}<span>· proposed by {{ b.proposed_by or "—" }} {{ ui.when(b.created_at) }}</span>{% endif %}
+        </div>
+        {% if b.summary %}<p>{{ b.summary }}</p>{% endif %}
+        {% if b.refs %}<details><summary class="muted">Requirements in v{{ b.version }}</summary><p>{{ b.refs | join(", ") }}</p></details>{% endif %}
+      </div>
+      {% if b.state == "draft" %}
+        {% if can_approve %}
+        <form method="post" action="{{ url_for('knowledge.baseline_approve', slug=project.slug, version=b.version) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn primary">Approve v{{ b.version }}</button>
+        </form>
+        {% else %}<span class="muted">Waiting for a manager</span>{% endif %}
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  {% else %}
+  {{ ui.empty("No baseline yet. Once requirements are confirmed, the intake proposes one (propose_baseline).") }}
+  {% endif %}
+</section>
+
+<section class="block" id="coverage">
+  <div class="block-head"><h2>Coverage</h2>{% if coverage.baseline %}<span class="muted">{{ coverage.built }} of {{ coverage.total }} requirements built (baseline v{{ coverage.baseline.version }})</span>{% endif %}</div>
+  {% if coverage.requirements %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Ref</th><th>Requirement</th><th>Status</th><th>Tasks</th></tr></thead>
+    <tbody>
+    {% for c in coverage.requirements %}
+    <tr data-coverage="{{ c.ref }}">
+      <td><a href="{{ url_for('knowledge.entry_page', slug=project.slug, number=c.number) }}">{{ c.ref }}</a></td>
+      <td>{{ c.title }}</td>
+      <td>{{ ui.lozenge(c.status, cover_tone[c.status]) }}</td>
+      <td>{% for t in c.tasks %}<a href="{{ url_for('tasks.task_page', slug=project.slug, number=t.number) }}">T-{{ t.number }}</a> <span class="muted">{{ t.status | replace("_", " ") }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">No task yet</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {{ ui.empty("Coverage starts when a baseline is approved: then each of its requirements shows the tasks that trace to it.") }}
+  {% endif %}
+</section>
+{% endblock %}
