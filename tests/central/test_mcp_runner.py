@@ -421,8 +421,7 @@ def test_a_fixed_critical_and_open_majors_give_done_and_the_review_is_stored(tea
     review = {'reviewer': 'opus', 'findings': [finding('critical', 'race', True), finding('major', 'ui_state', False)]}
     got = ok(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
     assert got['status'] == 'done'
-    assert tasks.facts_of(row(conn, team, n))['review'] == review | {'findings': [
-        dict(f, detail=f['detail']) for f in review['findings']]}
+    assert tasks.facts_of(row(conn, team, n))['review'] == review
 
 
 def test_stopped_needs_no_review(team, conn, app):

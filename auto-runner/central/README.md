@@ -1068,7 +1068,8 @@ can:
   manual, and the repository's `.claude/auto.json` autonomy the session sends not `manual`) the server runs the plan
   gate at once (`plangate.plan_gate`, a copy of the plugin's `autogates.plan_gate` that a test keeps equal) on the
   `.claude/supervisor-policy.json` text the session sends, with the principles' checks on (`principles_reasons`: a
-  non-empty `## Reuse check` section, a `*Slice:*` line on every item, slices in order; the session sends
+  non-empty `## Reuse check`, `## Invariants and failure` and `## Design and states` sections (a one-line
+  `No backend change.` or `No UI change.` counts), a `*Slice:*` line on every item, slices in order; the session sends
   `principles: false` only when `.claude/auto.json` turns the principles off): approve (the task goes straight to building on the same
   claim), changes (the session fixes and posts again; after 2 rounds the latest plan is approved, as the Supervisor
   does) or escalate (an invalid policy file, or not in plan review: a person decides). With no policy file (none
@@ -1079,7 +1080,12 @@ can:
   trade-offs, recommendation); it shows on the Blockers page and notifies the managers. The answer is read with
   `get_blocker`.
 - **`finish_task`**: `done` needs the pull request's https URL and the tests the session ran (`{command, passed,
-  summary}`, passed true); they are kept in the task's facts (`tests_run`, and `suite` for the Developer view).
+  summary}`, passed true) and the work review (`review`: `{reviewer, findings: [{severity: critical|major|minor, area:
+  authz|injection|secret|data_loss|race|idempotency|invariant|contract|performance|ui_state|design_system|a11y|other,
+  detail, fixed}]}`, an empty list when nothing was found). `done` is refused while a `critical` finding has
+  `fixed: false`, and the task stays `building`; a bad severity, area or over-long text is refused too. The tests are
+  kept in the task's facts (`tests_run`, and `suite` for the Developer view), the review as `review`. `stopped` needs
+  no review.
   `stopped` puts the task back to approved with its branch kept. Audit `task.report` with `via: mcp`.
 - **`release_claim`** gives the task back with a reason (audit `task.release`); **`record_merge`** records the merge
   the session made after green checks (auto mode): `merged_at` is set, the task is done, audit `task.done` with the
