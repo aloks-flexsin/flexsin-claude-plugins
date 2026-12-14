@@ -60,3 +60,38 @@ iteration gets it in its prompt. A project can replace it with its own file (`"p
 - Build it yourself only when nothing suitable exists, or the dependency would cost more than the code. Say why in the
   commit message.
 - Never copy code from another project or website into this one unless its licence allows it and the source is named.
+
+## 4. Build for real conditions (backend)
+
+- **Authorize every record, not only the caller.** Being signed in is not permission. Check that this person may see or
+  change this record; answer 404 for a record outside their scope, so ids cannot be guessed (IDOR).
+- **Name the invariants.** For each workflow, write down what must stay true across all its operations (stock never
+  below zero, a refund never above the payment, one active subscription per customer) and enforce it in one place,
+  not in each operation separately.
+- **Expect concurrency.** Two requests will arrive together. Use a lock, an optimistic version check or a unique
+  constraint so that overselling, a double refund or a double booking cannot happen.
+- **Make retryable writes idempotent.** A retry, a double click or a repeated webhook must not repeat the effect:
+  use an idempotency key or a natural unique key.
+- **Plan the partial failure.** Say what state is left when step 2 of 3 fails (a transaction, a compensating step, a
+  retry queue) and how it is noticed.
+- **Bound every response.** Paginate lists, cap page sizes, and load related rows in one query, not one per row (N+1).
+- **Migrate safely.** Additive first, backfill in batches, never a destructive change in the same release as the code
+  that stops using the column; say how to roll back.
+- **One contract.** One error shape, one pagination style, one date and time format (ISO 8601, UTC) across the API.
+- **Make it observable.** Structured logs with a request id and no secrets or personal data, and a health check that
+  tests the dependencies the service needs.
+- **Tests prove the requirement, not the code.** Cover the rule and its negative cases (another person's record, a
+  repeated request, a concurrent pair, bad input), not only what the implementation happens to do.
+
+## 5. Design for real use (UI)
+
+- **Start from the job.** Say who uses the screen, what they came to do and how often, then choose the density: a
+  daily work tool shows more per screen than a once-a-month page.
+- **Design every state.** Besides the filled screen: empty, loading, slow, error, denied, long text, a very large list
+  and many filters at once. Each has a defined look and a way forward.
+- **Use the project's design system only.** Its components, tokens, colours and spacing. Never add a new colour, shadow
+  or style because it looks nicer; if something is missing, extend the system.
+- **Decide what not to emphasize.** One primary action per view; use hierarchy (size, weight, position), not
+  decoration, to show what matters.
+- **Keyboard, focus, labels, contrast.** Everything works with the keyboard, focus is visible and moves sensibly,
+  every control has a label, and text meets WCAG AA contrast (4.5:1 for body text).

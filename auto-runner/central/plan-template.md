@@ -32,6 +32,18 @@ For each slice a person can use, one or more journeys that walk the whole path (
       1. As manager, open Orders and press Export.
       *Expect:* a CSV with every order of the filter downloads.
 
+## Invariants and failure
+For each backend operation the task touches: who may do it (per-record authorization, not only sign-in), what must stay
+true across the workflow (the invariants), the concurrency and idempotency strategy (lock, version check, unique key,
+idempotency key), and the failure path (what state is left if a step fails, and how it is noticed). Write exactly
+`No backend change.` when the task changes no backend.
+
+## Design and states
+For each screen the task touches: the user and their job, the density target (a daily work tool or an occasional page),
+the design-system components used (never new colours or styles), and a table of states (empty, loading, error, denied,
+long text, large list) with what the user sees in each, plus keyboard and focus. Write exactly `No UI change.` when the
+task changes no UI.
+
 ## Reuse check
 Required: the plan gate sends a plan back without it. Name the existing components and the packages (with their
 licences) the work will use, and say why for anything you plan to build yourself. For each significant new capability

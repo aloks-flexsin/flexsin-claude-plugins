@@ -13,13 +13,15 @@ from .test_repo_url import REPO, conn, world  # noqa: F401  (fixtures)
 from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
 POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env', 'infra/']})
-PLAN = ('## Intent\nExport the list as CSV.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
+PLAN = ('## Intent\nExport the list as CSV.\n\n## Invariants and failure\nNo backend change.\n\n'
+        '## Design and states\nNo UI change.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
         '## Needs a person\nNone.\n')
 ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
          '  *Acceptance:* tests in tests/test_export.py pass.\n  *Slice:* 1 Users export the list\n')
 NO_ACCEPTANCE = '- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
 PR = 'https://github.com/example/alpha/pull/7'
 TESTS = {'command': 'pytest -q tests/test_export.py', 'passed': True, 'summary': '4 passed'}
+REVIEW = {'reviewer': 'opus', 'findings': []}
 
 
 @pytest.fixture(autouse=True)
@@ -216,7 +218,7 @@ def test_done_needs_a_pull_request_and_passing_tests(team, conn, app):
     assert 'passing tests' in refused(app, raw, 'finish_task', pr_url=PR, tests=dict(TESTS, passed=False), **base)
     assert 'tests is' in refused(app, raw, 'finish_task', pr_url=PR, tests={'passed': True}, **base)
     assert row(conn, team, n)['status'] == 'building'
-    got = ok(app, raw, 'finish_task', pr_url=PR, tests=TESTS, **base)
+    got = ok(app, raw, 'finish_task', pr_url=PR, tests=TESTS, review=REVIEW, **base)
     assert got['status'] == 'done' and got['mode'] == 'auto' and 'record_merge' in got['next']
     r = row(conn, team, n)
     assert (r['pr_url'], r['branch'], r['claim_id']) == (PR, 'alok/x/feat/csv', None)
@@ -248,7 +250,7 @@ GREEN = [{'name': 'tests', 'conclusion': 'success'}, {'name': 'docs', 'conclusio
 
 def test_record_the_merge_on_green_checks(team, conn, app):
     raw, n, claim = planned(app, conn, team)
-    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS)
+    ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS, review=REVIEW)
     assert [t['number'] for t in ok(app, raw, 'pending_merges', repo_url=REPO)['tasks']] == [n]
     merge = dict(project='alpha', number=n, pr_url=PR, head_sha=HEAD)
     assert "pull request is" in refused(app, raw, 'record_merge', checks=GREEN,
@@ -275,7 +277,7 @@ def test_test_time_is_recorded_and_adds_up(team, conn, app):
     ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', tests=dict(TESTS, seconds=40))
     again = ok(app, raw, 'claim_next', repo_url=REPO, session='next')
     ok(app, raw, 'finish_task', project='alpha', number=n, claim=again['claim'], result='done', pr_url=PR,
-       tests=dict(TESTS, seconds=25.5))
+       tests=dict(TESTS, seconds=25.5), review=REVIEW)
     assert tasks.facts_of(row(conn, team, n))['test_seconds'] == 65.5
     assert 'tests.seconds' in refused(app, raw, 'finish_task', project='alpha', number=n, claim='x', result='done',
                                       pr_url=PR, tests=dict(TESTS, seconds=-1))
@@ -319,6 +321,7 @@ def test_claim_next_hands_over_the_principles_the_plan_template_and_the_models(t
     raw, out = claimed(app, conn, team)
     g = out['guidance']
     assert out['action'] == 'plan' and '## 2. Build in vertical slices' in g['principles']
+    assert '## 4. Build for real conditions (backend)' in g['principles'] and '## 5. Design for real use (UI)' in g['principles']
     assert '## Reuse check' in g['plan_template'] and g['models'].startswith('## Models')
     assert 'implementer' in g['models'] and 'sonnet' in g['models']
     n = out['task']['number']
@@ -326,6 +329,16 @@ def test_claim_next_hands_over_the_principles_the_plan_template_and_the_models(t
     ok(app, raw, 'release_claim', project='alpha', number=n, claim=out['claim'], reason='laptop closed')
     again = ok(app, raw, 'claim_next', repo_url=REPO, session='desktop alpha')
     assert again['action'] == 'build' and 'plan_template' not in again['guidance'] and again['guidance']['principles']
+
+
+def test_the_plan_template_and_the_work_prompt_carry_the_quality_sections_and_the_review(team, conn, app):
+    new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    template = out['guidance']['plan_template']
+    assert '## Invariants and failure' in template and '## Design and states' in template
+    assert template.index('## Journeys') < template.index('## Invariants and failure') < template.index('## Design and states') < template.index('## Reuse check')
+    prompt = rpc(app, raw, 'prompts/get', {'name': 'work'}).get_json()['result']['messages'][0]['content']['text']
+    assert '`review`' in prompt and '## Invariants and failure' in prompt
 
 
 def test_claim_next_takes_the_task_the_person_named(team, conn, app):
@@ -366,3 +379,68 @@ def test_the_rules_carry_the_model_split_and_ci_as_the_hard_gate():
     assert 'CI is the hard gate' in rules and 'never bypass or turn off a required check' in rules
     assert 'central://rules/principles' in rules and 'central://rules/plan' in rules
     assert 'claim it with claim_next and its number' in mcp.INSTRUCTIONS
+
+
+def test_j1_a_plan_without_failure_thinking_is_sent_back(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    bare = PLAN.replace('## Invariants and failure\nNo backend change.\n\n', '')
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=bare, items=ITEMS, policy=POLICY)
+    assert got['decision'] == 'changes' and any('"Invariants and failure"' in r for r in got['reasons'])
+    no_ui = PLAN.replace('## Design and states\nNo UI change.\n\n', '')
+    again = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=no_ui, items=ITEMS, policy=POLICY)
+    assert any('"Design and states"' in r for r in again['reasons'])
+
+
+# ---------- the work review (finish_task) ----------
+
+def finding(severity='major', area='authz', fixed=False, detail='Order 7 is readable by any signed-in user.'):
+    return {'severity': severity, 'area': area, 'detail': detail, 'fixed': fixed}
+
+
+def done_with(app, raw, n, claim, **kw):
+    return dict(project='alpha', number=n, claim=claim, result='done', pr_url=PR, tests=TESTS, **kw)
+
+
+def test_done_needs_the_work_review(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    assert 'the work review (review)' in refused(app, raw, 'finish_task', **done_with(app, raw, n, claim))
+    assert row(conn, team, n)['status'] == 'building'
+
+
+def test_j2_an_open_critical_finding_refuses_done_and_the_task_stays_building(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    review = {'reviewer': 'opus', 'findings': [finding('critical', 'authz', False), finding('minor', 'a11y', False)]}
+    msg = refused(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert 'critical' in msg and 'authz' in msg and 'Order 7' in msg
+    assert row(conn, team, n)['status'] == 'building' and row(conn, team, n)['claim_id'] == claim
+
+
+def test_a_fixed_critical_and_open_majors_give_done_and_the_review_is_stored(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    review = {'reviewer': 'opus', 'findings': [finding('critical', 'race', True), finding('major', 'ui_state', False)]}
+    got = ok(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert got['status'] == 'done'
+    assert tasks.facts_of(row(conn, team, n))['review'] == review
+
+
+def test_stopped_needs_no_review(team, conn, app):
+    raw, n, claim = planned(app, conn, team)
+    got = ok(app, raw, 'finish_task', project='alpha', number=n, claim=claim, result='stopped', note='A2 left')
+    assert got['status'] == 'approved'
+
+
+@pytest.mark.parametrize('review,needle', [
+    ({'reviewer': 'opus', 'findings': [finding('urgent')]}, 'severity is one of'),
+    ({'reviewer': 'opus', 'findings': [finding(area='style')]}, 'area is one of'),
+    ({'reviewer': 'opus', 'findings': [dict(finding(), fixed='yes')]}, 'fixed is true or false'),
+    ({'reviewer': 'opus', 'findings': [dict(finding(), extra=1)]}, 'only severity'),
+    ({'reviewer': 'opus', 'findings': [finding(detail='x' * 501)]}, 'at most 500'),
+    ({'reviewer': 'opus', 'findings': 'none'}, 'review is'),
+    ({'reviewer': 'opus', 'findings': [], 'score': 9}, 'only reviewer and findings'),
+    ({'findings': []}, 'review is'),
+])
+def test_a_malformed_review_is_refused(team, conn, app, review, needle):
+    raw, n, claim = planned(app, conn, team)
+    assert needle in refused(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
+    assert row(conn, team, n)['status'] == 'building'

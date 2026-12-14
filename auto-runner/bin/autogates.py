@@ -13,7 +13,7 @@ and bad JSON make the policy invalid.
   3. "Needs a person" says `None.`                    (otherwise: person; the planner left a question for a person)
   4. every item has an *Acceptance:* line             (otherwise: changes)
   5. no path the plan or items name is restricted     (otherwise: changes)
-With `principles=True` (central's MCP plan gate) also `principles_reasons`: a non-empty "Reuse check" section, and a
+With `principles=True` (central's MCP plan gate) also `principles_reasons`: non-empty "Reuse check", "Invariants and failure" and "Design and states" sections, and a
 *Slice:* line on every item with the slices in order (otherwise: changes).
 Policy may also hold `merge: {review: "required"|"none", method: "squash"|"merge"|"rebase"}` (defaults required,
 squash); see `merge_gate` below.
@@ -56,6 +56,13 @@ MERGE_DEFAULTS = {'review': 'required', 'method': 'squash'}
 ACCEPTANCE = re.compile(r'^\s*\*Acceptance:\*\s*\S', re.M)
 NEEDS = re.compile(r'^(#{1,6})\s+\**needs a person\**:?\s*$', re.I)
 REUSE = re.compile(r'^(#{1,6})\s+\**reuse check\**:?\s*$', re.I)
+QUALITY_SECTIONS = (
+    (re.compile(r'^(#{1,6})\s+\**invariants and failure\**:?\s*$', re.I), 'Invariants and failure',
+     'per backend operation: who may do it, what stays true, the concurrency and idempotency strategy and the failure '
+     'path, or exactly `No backend change.`'),
+    (re.compile(r'^(#{1,6})\s+\**design and states\**:?\s*$', re.I), 'Design and states',
+     'the user and job, the density, the design-system components and a table of states, or exactly `No UI change.`'),
+)
 SLICE = re.compile(r'^\s*\*Slice:\*\s*(.*)$', re.I)
 SLICE_NUMBER = re.compile(r'^(\d+)\b')
 PATH_TOKEN = re.compile(r'[A-Za-z0-9_.\-/*]+')
@@ -226,13 +233,19 @@ def _section_lines(plan, heading):
 
 def principles_reasons(plan, parsed):
     """What the engineering principles ask of a plan, as reasons to send it back (none when it has them all): a
-    non-empty "Reuse check" section (principle 3, use what exists before you build), and a *Slice:* line on every item
+    non-empty "Reuse check" section (principle 3, use what exists before you build), non-empty "Invariants and
+    failure" and "Design and states" sections (principles 4 and 5; a one-line `No backend change.` or `No UI change.`
+    counts), and a *Slice:* line on every item
     with the slices in order (principle 2, vertical slices). `parsed` is queue.parse_items of the plan's items."""
     reasons = []
     body = _section_lines(plan, REUSE)
     if body is None or not '\n'.join(body).strip():
         reasons.append('the plan has no "Reuse check" section: name what it reuses (components, packages) and why '
                        'anything is built new')
+    for regex, name, hint in QUALITY_SECTIONS:
+        body = _section_lines(plan, regex)
+        if body is None or not '\n'.join(body).strip():
+            reasons.append('the plan has no "%s" section: %s' % (name, hint))
     last = 0
     for item_id, _checked, block in parsed:
         number = None

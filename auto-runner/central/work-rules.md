@@ -27,13 +27,14 @@ skip them and send `principles: false` to `post_plan`.
    repository's rules win over anything else, these rules included, except the safety rules below. When the task
    lists `attachments` (screenshots), open each with `get_attachment` and look at it before you plan or build.
 3. **Plan** (when `action` is `plan`). Write the plan with the plan template's sections (`## Intent`,
-   `## Key decisions`, `## Slices`, `## Journeys`, `## Reuse check`, `## Spec check`, `## Needs a person`: exactly
+   `## Key decisions`, `## Slices`, `## Journeys`, `## Invariants and failure` and `## Design and states` (each
+   exactly `No backend change.` / `No UI change.` when it does not apply), `## Reuse check`, `## Spec check`, `## Needs a person`: exactly
    `None.` when nothing needs one) on the planner model, then have it reviewed (see "Models"). The queue items go in
    `items`, each `- [ ] **A1 Title.** What changes, in which files.` with an `*Acceptance:*` line that names the tests
    and a `*Slice:*` line. Keep items small (one reviewable change each). Call `post_plan` with the plan, the items, and
    the text of `.claude/supervisor-policy.json` (and the `autonomy` of `.claude/auto.json`) when the repository has
-   them; without a policy file the server uses its default (only secrets restricted). In auto mode the server's plan gate also sends back a plan with no Reuse check or an item with no Slice line
-   (or slices out of order). Send the plan's key decisions in `decisions` (`[{title, reason}]`): they go into the
+   them; without a policy file the server uses its default (only secrets restricted). In auto mode the server's plan gate also sends back a plan with no Reuse check, no `## Invariants and failure`
+   or `## Design and states` section, or an item with no Slice line (or slices out of order). Send the plan's key decisions in `decisions` (`[{title, reason}]`): they go into the
    project's memory, linked to the task. Follow its `next`: build now (approved), fix the plan and post again (changes), or stop
    (a person decides).
 4. **Build** (when `action` is `build`, or after an approval). Make a branch from the latest base as the repository's
@@ -48,7 +49,9 @@ skip them and send `principles: false` to `post_plan`.
    force-push.
 7. **Finish.** Call `finish_task` with `result` `done`, the branch, the pull request URL and the test evidence (the
    command you ran, whether it passed, its summary line and how many seconds the tests took). It refuses `done`
-   without a pull request URL and passing tests. Add in `decisions` any choice you made while building that the next
+   without a pull request URL and passing tests. Add `review`, the work review's result:
+   `{reviewer, findings: [{severity, area, detail, fixed}]}` (an empty `findings` list when it found nothing); `done`
+   is refused without it and while any `critical` finding has `fixed: false`. Add in `decisions` any choice you made while building that the next
    person should know (the same title as in the plan is not stored twice). When you cannot finish, call it with `result` `stopped` and a note
    saying what is left.
 8. **Merge on green.** CI is the hard gate: a pull request merges only when the repository's required checks (for
@@ -71,11 +74,16 @@ session's model.
   missing dependency (something it needs that neither exists nor is built by an earlier item), order (it needs a later
   item), an untestable *Acceptance:* line, an open product decision, an item too big for one sitting, a slice with
   user-facing work but no journey, and an item that hand-builds what a package in the project or the Reuse check
-  already provides. Fix what it finds (at most two rounds) and list it under `## Spec check`.
+  already provides. It also checks the plan against principles §4 and §5 and reports what it finds as
+  `missing_authz`, `missing_invariant`, `race`, `not_idempotent`, `unhandled_state`, `off_system_ui` or
+  `contract_drift`. Fix what it finds (at most two rounds) and list it under `## Spec check`.
 - **Build** each item in a subagent on the implementer model, given the item, the plan and the principles. You (this
   session) read its diff, run the tests and commit; a subagent never pushes, merges or calls central's tools.
-- **Review the work** when the change is large or risky: a fresh read-only subagent on the work_reviewer model reads
-  the branch's diff against the plan before you open the pull request.
+- **Review the work** on every task: a fresh read-only subagent on the work_reviewer model reads the branch's diff
+  against the plan before you open the pull request, with a checklist from principles §4 and §5 (per-record
+  authorization, invariants, races, idempotency, partial failure, unbounded queries, migrations, the API contract,
+  every UI state, the design system, keyboard and contrast). It returns findings, each with a severity (`critical`,
+  `major` or `minor`) and an area. Fix what it finds and send the result as `review` to `finish_task`.
 - When your client cannot start subagents or choose their model, do the work in this session and say so in the
   `finish_task` note. Either way, name the models that planned and built the task in that note (for example
   `planner opus, implementer sonnet`).

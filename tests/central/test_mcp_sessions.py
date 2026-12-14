@@ -15,7 +15,8 @@ from .test_tasks import START, clock, team  # noqa: F401  (fixtures)
 
 H = mcp_sessions.HEADER
 POLICY = json.dumps({'base': 'main', 'restricted_paths': ['.env']})
-PLAN = ('## Intent\nExport the list as CSV.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
+PLAN = ('## Intent\nExport the list as CSV.\n\n## Invariants and failure\nNo backend change.\n\n'
+        '## Design and states\nNo UI change.\n\n## Reuse check\nThe csv module of the standard library.\n\n'
         '## Needs a person\nNone.\n')
 ITEMS = ('- [ ] **A1 Export.** Add the CSV route in app/export.py.\n'
          '  *Acceptance:* tests in tests/test_export.py pass.\n  *Slice:* 1 Users export the list\n')
@@ -122,7 +123,8 @@ def test_finished_with_a_pull_request_not_merged(team, conn, app, clock):
     call(app, raw, sid, 'post_plan', project='alpha', number=n, claim=claim, plan=PLAN, items=ITEMS, policy=POLICY)
     assert mine(app, raw)[0]['state'] == 'working'                               # approved by the gate: building
     call(app, raw, sid, 'finish_task', project='alpha', number=n, claim=claim, result='done',
-         pr_url='https://github.com/example/alpha/pull/9', tests={'command': 'pytest', 'passed': True, 'summary': 'ok'})
+         pr_url='https://github.com/example/alpha/pull/9', tests={'command': 'pytest', 'passed': True, 'summary': 'ok'},
+         review={'reviewer': 'opus', 'findings': []})
     s = mine(app, raw)[0]
     assert s['state'] == 'finished' and s['task']['pr_url'].endswith('/pull/9')
 

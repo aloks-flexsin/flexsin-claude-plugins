@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: sessions are guided and held to engineering quality: new principles for backend conditions and UI use, two new plan sections the plan gate requires, new spec-reviewer findings, and `finish_task` needs a work review and refuses `done` over an open critical finding.
 
 ## [0.48.0] - 2026-12-11
 ### Added

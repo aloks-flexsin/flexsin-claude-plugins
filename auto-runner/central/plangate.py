@@ -18,6 +18,13 @@ MERGE_METHODS = ("squash", "merge", "rebase")
 ACCEPTANCE = re.compile(r"^\s*\*Acceptance:\*\s*\S", re.M)
 NEEDS = re.compile(r"^(#{1,6})\s+\**needs a person\**:?\s*$", re.I)
 REUSE = re.compile(r"^(#{1,6})\s+\**reuse check\**:?\s*$", re.I)
+QUALITY_SECTIONS = (
+    (re.compile(r"^(#{1,6})\s+\**invariants and failure\**:?\s*$", re.I), "Invariants and failure",
+     "per backend operation: who may do it, what stays true, the concurrency and idempotency strategy and the failure "
+     "path, or exactly `No backend change.`"),
+    (re.compile(r"^(#{1,6})\s+\**design and states\**:?\s*$", re.I), "Design and states",
+     "the user and job, the density, the design-system components and a table of states, or exactly `No UI change.`"),
+)
 SLICE = re.compile(r"^\s*\*Slice:\*\s*(.*)$", re.I)
 SLICE_NUMBER = re.compile(r"^(\d+)\b")
 PATH_TOKEN = re.compile(r"[A-Za-z0-9_.\-/*]+")
@@ -142,13 +149,19 @@ def parse_items(text):
 
 def principles_reasons(plan, parsed):
     """What the engineering principles ask of a plan, as reasons to send it back (none when it has them all): a
-    non-empty "Reuse check" section (principle 3, use what exists before you build), and a *Slice:* line on every item
+    non-empty "Reuse check" section (principle 3, use what exists before you build), non-empty "Invariants and
+    failure" and "Design and states" sections (principles 4 and 5; a one-line `No backend change.` or `No UI change.`
+    counts), and a *Slice:* line on every item
     with the slices in order (principle 2, vertical slices). `parsed` is parse_items of the plan's items."""
     reasons = []
     body = _section(plan, REUSE)
     if body is None or not "\n".join(body).strip():
         reasons.append('the plan has no "Reuse check" section: name what it reuses (components, packages) and why '
                        "anything is built new")
+    for regex, name, hint in QUALITY_SECTIONS:
+        body = _section(plan, regex)
+        if body is None or not "\n".join(body).strip():
+            reasons.append('the plan has no "%s" section: %s' % (name, hint))
     last = 0
     for item_id, _checked, block in parsed:
         number = None
