@@ -319,6 +319,7 @@ def test_claim_next_hands_over_the_principles_the_plan_template_and_the_models(t
     raw, out = claimed(app, conn, team)
     g = out['guidance']
     assert out['action'] == 'plan' and '## 2. Build in vertical slices' in g['principles']
+    assert '## 4. Build for real conditions (backend)' in g['principles'] and '## 5. Design for real use (UI)' in g['principles']
     assert '## Reuse check' in g['plan_template'] and g['models'].startswith('## Models')
     assert 'implementer' in g['models'] and 'sonnet' in g['models']
     n = out['task']['number']
