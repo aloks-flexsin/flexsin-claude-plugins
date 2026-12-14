@@ -5,7 +5,7 @@ from central import audit, knowledge
 from .test_access import post
 from .test_knowledge import acct, rec
 from .test_repo_url import conn, world  # noqa: F401  (fixtures)
-from .test_tasks import add, clock, team  # noqa: F401  (fixtures)
+from .test_tasks import START, add, clock, team  # noqa: F401  (fixtures)
 
 
 def page(team, who, path):
@@ -81,3 +81,80 @@ def test_viewers_cannot_post_and_others_cannot_change_what_is_not_theirs(team, c
     assert resp.status_code == 403 and knowledge.node(conn, team['alpha'], 2)['title'] == 'The manager’s note'
     assert 'Edit</a>' not in page(team, 'dev', '/projects/alpha/knowledge/2')[1]
     assert acct(conn, 'dev') is not None
+
+
+# ---------- the Requirements tab (decision record 0015) ----------
+
+def _record(conn, team, rows):
+    from central import requirements
+    return requirements.record_requirements(conn, team['alpha'], acct(conn, 'dev'), 'developer', rows, START)
+
+
+def _manual(conn, team):
+    from central import projects
+    projects.set_autonomy(conn, team['alpha']['id'], 'manual')
+    conn.commit()
+
+
+def _propose(conn, team):
+    from central import projects, requirements
+    return requirements.propose_baseline(conn, projects.get_by_slug(conn, 'alpha'), acct(conn, 'dev'), 'developer', START)
+
+
+def test_the_requirements_tab_lists_every_requirement_and_filters_by_finding(team, conn):
+    status, html = page(team, 'viewer', '/projects/alpha/requirements')
+    assert status == 200 and 'No requirements yet' in html and 'No baseline yet' in html and 'Coverage starts' in html
+    assert 'href="/projects/alpha/requirements"' in page(team, 'viewer', '/projects/alpha/tasks')[1]     # the tab
+    rows = [{'ref': 'FR-%03d' % i, 'title': 'Requirement number %d' % i, 'finding': 'missing' if i % 3 == 0 else 'covered'}
+            for i in range(1, 61)]
+    _record(conn, team, rows)
+    status, html = page(team, 'viewer', '/projects/alpha/requirements')
+    assert html.count('data-ref="') == 60 and 'FR-060' in html
+    status, html = page(team, 'viewer', '/projects/alpha/requirements?finding=missing')
+    assert html.count('data-ref="') == 20 and 'data-ref="FR-001"' not in html and 'data-ref="FR-003"' in html
+    status, html = page(team, 'viewer', '/projects/alpha/requirements?finding=contradiction')
+    assert 'No requirements with finding: contradiction' in html
+
+
+def test_strangers_get_404_on_the_requirements_tab(team, conn, app):
+    from central import accounts
+    from .test_access import PW, signed_in
+    accounts.create(conn, 'stranger@example.com', PW)
+    assert signed_in(app, 'stranger@example.com').get('/projects/alpha/requirements').status_code == 404
+
+
+def test_a_manager_approves_a_draft_baseline_on_the_tab(team, conn):
+    from central import requirements
+    _manual(conn, team)
+    _record(conn, team, [{'ref': 'FR-001', 'title': 'Users export orders', 'state': 'confirmed'}])
+    _propose(conn, team)
+    status, html = page(team, 'dev', '/projects/alpha/requirements')
+    assert 'Waiting for a manager' in html and 'Approve v1' not in html
+    assert post(team['clients']['dev'], '/projects/alpha/requirements/baseline/1/approve').status_code == 403
+    assert team['clients']['manager'].post('/projects/alpha/requirements/baseline/1/approve').status_code == 400
+    assert requirements.draft(conn, team['alpha']) is not None
+    status, html = page(team, 'manager', '/projects/alpha/requirements')
+    assert 'Approve v1' in html
+    resp = post(team['clients']['manager'], '/projects/alpha/requirements/baseline/1/approve')
+    assert resp.status_code == 302 and resp.headers['Location'].endswith('/projects/alpha/requirements#baseline')
+    status, html = page(team, 'viewer', '/projects/alpha/requirements')
+    assert 'Approved' in html and 'approved by manager@example.com' in html and 'in baseline v1' in html
+    assert audit.rows(conn, 'baseline.approve')[0]['detail']['via'] == 'page'
+    assert post(team['clients']['manager'], '/projects/alpha/requirements/baseline/9/approve').status_code == 404
+
+
+def test_an_auto_approved_baseline_and_coverage_on_the_tab(team, conn):
+    from central import requirements, tasks
+    _record(conn, team, [{'ref': 'FR-%03d' % i, 'title': 'Requirement %d' % i, 'state': 'confirmed'} for i in (1, 2, 3)])
+    _propose(conn, team)
+    dev = acct(conn, 'dev')
+    done = tasks.create(conn, team['alpha'], dev, dev, 'Export orders', 'x', START)['number']
+    other = tasks.create(conn, team['alpha'], dev, dev, 'Refunds export', 'x', START)['number']
+    conn.execute("UPDATE project_task SET status = 'done' WHERE number IN (?, ?)", (done, other))
+    for n, ref in ((done, 'FR-001'), (other, 'FR-002')):
+        requirements.set_task_traces(conn, team['alpha'], dev, n, [ref], 'x')
+    conn.commit()
+    status, html = page(team, 'viewer', '/projects/alpha/requirements')
+    assert 'approved by auto' in html and '2 of 3 requirements built' in html
+    assert html.index('data-coverage="FR-003"') < html.index('data-coverage="FR-001"')     # uncovered first
+    assert 'No task yet' in html

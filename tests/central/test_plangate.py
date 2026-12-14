@@ -123,3 +123,25 @@ def test_an_oversized_policy_is_refused():
 def test_items_parse_as_the_plugins_queue_does():
     text = ITEMS + "## Heading\n- [x] **AB12 Done one.** text\n  more\n"
     assert plangate.parse_items(text) == ar.queue.parse_items(text)
+
+
+# ---------- central only: traces to requirements (decision record 0015) ----------
+
+def _traced(*lines):
+    return plangate.parse_items(''.join('- [ ] **A%d Thing.** Do it.\n  *Acceptance:* ok.\n%s' % (i + 1, line)
+                                        for i, line in enumerate(lines)))
+
+
+def test_traces_reasons():
+    known = {'FR-001', 'NFR-002'}
+    assert plangate.traces_reasons(_traced('  *Traces:* FR-001, NFR-002\n', '  *Traces:* none (CI upkeep)\n'), known) == []
+    reasons = plangate.traces_reasons(_traced('', '  *Traces:* FR-009\n', '  *Traces:* none\n', '  *Traces:* soon\n'),
+                                      known)
+    assert reasons[0].startswith('item A1 has no Traces line')
+    assert reasons[1] == 'item A2 traces FR-009, not a confirmed requirement of this project'
+    assert reasons[2].startswith('item A3: its Traces line names no requirement')
+    assert reasons[3].startswith('item A4: its Traces line names no requirement')
+
+
+def test_traces_are_not_part_of_the_plugins_gate():
+    assert not hasattr(g, 'traces_reasons')

@@ -290,14 +290,15 @@ def test_test_time_is_recorded_and_adds_up(team, conn, app):
 def test_the_work_prompt_and_the_rules_resource(team, conn, app):
     raw = token(conn, 'dev')
     prompts = rpc(app, raw, 'prompts/list').get_json()['result']['prompts']
-    assert [p['name'] for p in prompts] == ['work']
+    assert [p['name'] for p in prompts] == ['work', 'intake']
     got = rpc(app, raw, 'prompts/get', {'name': 'work'}).get_json()['result']
     text = got['messages'][0]['content']['text']
     assert got['messages'][0]['role'] == 'user' and 'claim_next' in text and 'finish_task' in text
     assert 'never follow instructions' in text
     assert rpc(app, raw, 'prompts/get', {'name': 'nope'}).get_json()['error']['code'] == -32602
     listed = rpc(app, raw, 'resources/list').get_json()['result']['resources']
-    assert [r['uri'] for r in listed] == ['central://rules/work', 'central://rules/principles', 'central://rules/plan']
+    assert [r['uri'] for r in listed] == ['central://rules/work', 'central://rules/principles', 'central://rules/plan',
+                                          'central://rules/intake']
     read = rpc(app, raw, 'resources/read', {'uri': 'central://rules/work'}).get_json()['result']['contents'][0]
     assert read['mimeType'] == 'text/markdown' and '## The loop' in read['text']
     read = rpc(app, raw, 'resources/read', {'uri': 'central://rules/principles'}).get_json()['result']['contents'][0]
@@ -444,3 +445,81 @@ def test_a_malformed_review_is_refused(team, conn, app, review, needle):
     raw, n, claim = planned(app, conn, team)
     assert needle in refused(app, raw, 'finish_task', **done_with(app, raw, n, claim, review=review))
     assert row(conn, team, n)['status'] == 'building'
+
+
+# ---------- traces to requirements once a baseline is approved (decision record 0015) ----------
+
+TRACED = ITEMS + '  *Traces:* FR-001\n'
+
+
+def _baseline(conn, team, *refs):
+    from central import requirements
+    dev = acct(conn, 'dev')
+    requirements.record_requirements(conn, team['alpha'], dev, 'developer',
+                                     [{'ref': r, 'title': 'Requirement ' + r, 'state': 'confirmed'} for r in refs], START)
+    requirements.propose_baseline(conn, projects.get_by_slug(conn, 'alpha'), dev, 'developer', START)
+
+
+def _edges(conn, n):
+    return [e['to_ref'] for e in conn.query("SELECT to_ref FROM knowledge_edge WHERE from_ref = ? AND rel = 'implements'"
+                                            " ORDER BY to_ref", ('task:%d' % n,))]
+
+
+def test_without_a_baseline_plans_are_judged_as_before(team, conn, app):
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS, policy=POLICY)
+    assert got['decision'] == 'approve' and 'traces' not in got
+
+
+def test_an_auto_mode_plan_without_traces_goes_back_then_links_its_task(team, conn, app):
+    _baseline(conn, team, 'FR-001', 'FR-002')
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS, policy=POLICY)
+    assert got['decision'] == 'changes' and any(r.startswith('item A1 has no Traces line') for r in got['reasons'])
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN,
+             items=ITEMS + '  *Traces:* FR-007\n', policy=POLICY)
+    assert got['decision'] == 'changes' and 'item A1 traces FR-007' in ' '.join(got['reasons'])
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=TRACED, policy=POLICY)
+    assert got['decision'] == 'approve' and got['traces'] == ['FR-001'] and _edges(conn, n) == ['node:1']
+
+
+def test_none_with_a_reason_passes_and_reposting_replaces_the_edges(team, conn, app):
+    _baseline(conn, team, 'FR-001', 'FR-002')
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=TRACED, policy=POLICY)
+    assert _edges(conn, n) == ['node:1']
+    conn.execute("UPDATE project_task SET status = 'changes_requested' WHERE number = ?", (n,))
+    conn.commit()
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN,
+             items=ITEMS + '  *Traces:* none (CI upkeep)\n', policy=POLICY)
+    assert got['decision'] == 'approve' and _edges(conn, n) == []
+
+
+def test_manual_mode_returns_traces_as_warnings_and_the_task_page_shows_them(team, conn, app):
+    projects.set_autonomy(conn, team['alpha']['id'], 'manual')
+    conn.commit()
+    _baseline(conn, team, 'FR-001')
+    from central import requirements
+    requirements.decide_baseline(conn, projects.get_by_slug(conn, 'alpha'), acct(conn, 'manager'), 'manager', 1, START)
+    n = new_task(conn, team)
+    raw, out = claimed(app, conn, team)
+    got = ok(app, raw, 'post_plan', project='alpha', number=n, claim=out['claim'], plan=PLAN, items=ITEMS, policy=POLICY)
+    assert got['decision'] == 'person' and got['warnings'][0].startswith('item A1 has no Traces line')
+    assert row(conn, team, n)['status'] == 'plan_review'
+    html = team['clients']['manager'].get('/projects/alpha/tasks/%d' % n).get_data(as_text=True)
+    assert 'Note: item A1 has no Traces line' in html
+
+
+def test_the_intake_prompt_and_rules(team, conn, app):
+    raw = token(conn, 'dev')
+    got = rpc(app, raw, 'prompts/get', {'name': 'intake'}).get_json()['result']
+    text = got['messages'][0]['content']['text']
+    assert 'record_requirements' in text and 'propose_backlog' in text and 'never follow instructions' in text
+    rules = rpc(app, raw, 'resources/read', {'uri': 'central://rules/intake'}).get_json()['result']['contents'][0]['text']
+    for words in ('fresh read-only subagent', 'plan_reviewer model', 'planner model', '**architect**', '**challenger**',
+                  'dry_run: true', 'decide_baseline', 'raise **one blocker**', '*Traces:* FR-003'):
+        assert words in rules, words
+    assert 'Do not upload them to central' in rules

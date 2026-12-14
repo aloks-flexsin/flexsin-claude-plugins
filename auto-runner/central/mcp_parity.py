@@ -25,6 +25,7 @@ TOOL_FOR = {
     "knowledge.entry_link": "link_knowledge",
     "knowledge.entry_supersede": "supersede_knowledge",
     "knowledge.handover_resolve": "resolve_handover",
+    "knowledge.baseline_approve": "decide_baseline",
     "frictions.unmute_post": "unmute_friction",
     "mytime.hours_post": "set_timesheet_hours",
     "notifications.notification_open": "mark_notifications_read",

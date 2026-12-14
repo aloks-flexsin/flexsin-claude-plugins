@@ -5,14 +5,16 @@ it stays when people leave.
 Read (any member): `project_brief`, `search_knowledge`, `get_knowledge`. Write (a token with full access; developers and above, and for
 changes the entry's creator or owner, or managers and above): `record_knowledge`, `edit_knowledge`, `link_knowledge`,
 `supersede_knowledge`, `sync_decisions` (a repository's decision records); managers and above: `resolve_handover`
-(read: `list_handover`). Each change writes knowledge.py's audit row, marked `via: mcp`, and the token's `mcp.<tool>` row.
+(read: `list_handover`). The intake stage (decision record 0015, requirements.py): `record_requirements`,
+`propose_baseline`, `propose_backlog` (developers and above), `decide_baseline` (managers and above), and to read
+`list_requirements`, `requirement_coverage`. Each change writes knowledge.py's audit row, marked `via: mcp`, and the token's `mcp.<tool>` row.
 """
-from . import accounts, knowledge, knowledge_brief, knowledge_handover
+from . import accounts, knowledge, knowledge_brief, knowledge_handover, projects, requirements, tasks
 from .mcp import ToolError, _audit, _compact, _visible_project, tool
 
 PROJECT = {"type": "string", "description": "the project's slug, from list_projects"}
 NUMBER = {"type": "integer", "minimum": 1, "description": "the entry's number (K-<n>)"}
-FIELDS_HELP = "; ".join("%s: %s" % (k, ", ".join(v["attrs"]) or "none") for k, v in knowledge.KINDS.items())
+FIELDS_HELP = "; ".join("%s: %s" % (k, ", ".join(knowledge.KINDS[k]["attrs"]) or "none") for k in knowledge.RECORDABLE)
 STATES_HELP = "; ".join("%s: %s" % (k, ", ".join(v["states"])) for k, v in knowledge.KINDS.items())
 
 
@@ -46,13 +48,16 @@ def _shown(row):
        "state": {"type": "string", "description": "for example open (commitments, incidents); " + STATES_HELP},
        "owner": {"type": "string", "description": "a member's email: only what they own or hold"},
        "include_superseded": {"type": "boolean"},
+       "finding": {"type": "string", "enum": list(knowledge.FINDINGS),
+                   "description": "only requirements with this audit finding"},
        "limit": {"type": "integer", "minimum": 1, "maximum": 200}},
       ["project"])
 def t_search_knowledge(ctx, args):
     project, _ = _visible_project(ctx, args["project"])
     owner = _member(ctx, project, args.get("owner")) if args.get("owner") else None
     rows = _call(knowledge.search, ctx.db, project, args.get("query"), args.get("kind"), args.get("state"),
-                 bool(args.get("include_superseded")), owner, args.get("limit") or knowledge.SEARCH_LIMIT)
+                 bool(args.get("include_superseded")), owner, args.get("limit") or knowledge.SEARCH_LIMIT,
+                 finding=args.get("finding"))
     return {"project": project["slug"], "entries": [_shown(r) for r in rows]}
 
 
@@ -83,7 +88,7 @@ def t_project_brief(ctx, args):
       "decision (with its reason), a system, a client commitment, an incident, an access item, or a note. For access, "
       "record who holds it and WHERE the secret is kept (vault and entry); never the secret itself (it is refused). "
       "Use when the person asks, or when work you did made a decision worth keeping.",
-      {"project": PROJECT, "kind": {"type": "string", "enum": list(knowledge.KINDS)},
+      {"project": PROJECT, "kind": {"type": "string", "enum": list(knowledge.RECORDABLE)},
        "title": {"type": "string", "description": "one line"},
        "body": {"type": "string", "description": "the full text: context, why, what was considered"},
        "fields": {"type": "object", "description": "the kind's fields, text values (dates yyyy-mm-dd): " + FIELDS_HELP},
@@ -197,4 +202,104 @@ def t_sync_decisions(ctx, args):
     project, role = _visible_project(ctx, args["project"])
     out = _call(knowledge.sync_records, ctx.db, project, ctx.account, role, args["records"], ctx.moment)
     _audit(ctx, "sync_decisions", project=project, added=out["added"], changed=out["changed"])
+    return dict(out, project=project["slug"])
+
+
+# ---------- the intake stage: requirements, baselines, coverage and the backlog (decision record 0015) ----------
+
+def _requirements_call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except (knowledge.KnowledgeError, tasks.TaskError) as exc:
+        raise ToolError(str(exc))
+
+
+REQUIREMENT_ROW = ("{ref (FR-001, NFR-001, BR-001), title, body, type (functional, non_functional, business_rule), "
+                   "source (document and section), acceptance, finding (covered, partial, missing, contradiction, "
+                   "assumption), state (draft, confirmed, open, dropped), blockers (ids of the blockers that ask about it)}")
+
+
+@tool("record_requirements", "Record a project's requirements in bulk, after the intake's audit (the intake prompt): "
+      "each with its ID, type, source, acceptance and the audit's finding. All or nothing: one invalid row records "
+      "none. A known ref is updated (its earlier version kept, reason 'intake re-run'); changing a confirmed "
+      "requirement the approved baseline includes opens the next baseline version (a change request).",
+      {"project": PROJECT, "rows": {"type": "array", "maxItems": requirements.MAX_ROWS,
+                                    "description": "at most 200 rows: " + REQUIREMENT_ROW}},
+      ["project", "rows"], level="write")
+def t_record_requirements(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    out = _requirements_call(requirements.record_requirements, ctx.db, project, ctx.account, role, args["rows"],
+                             ctx.moment, via="mcp")
+    _audit(ctx, "record_requirements", project=project, added=out["added"], changed=out["changed"])
+    return dict(out, project=project["slug"])
+
+
+@tool("list_requirements", "A project's requirements register: every requirement with its ref, type, source, finding, "
+      "state and the approved baseline version that includes it, in ref order, and the baselines. Filter by the "
+      "audit's finding.",
+      {"project": PROJECT, "finding": {"type": "string", "enum": list(knowledge.FINDINGS)}}, ["project"])
+def t_list_requirements(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    rows = _requirements_call(requirements.register, ctx.db, project, args.get("finding"))
+    return {"project": project["slug"], "requirements": [_compact(r) for r in rows],
+            "baselines": [_compact(requirements.baseline_view(b)) for b in requirements.baseline_rows(ctx.db, project)]}
+
+
+@tool("propose_baseline", "Propose the requirements baseline: the confirmed requirements the work is built against "
+      "(leave refs out for every confirmed one). In auto mode it is approved at once and replaces the approved one; in "
+      "manual mode it waits for a manager (decide_baseline). An open draft is updated, not doubled.",
+      {"project": PROJECT, "refs": {"type": "array", "items": {"type": "string"},
+                                    "description": "confirmed requirement refs; leave out for every confirmed one"},
+       "summary": {"type": "string", "description": "what this baseline covers, one or two lines"}},
+      ["project"], level="write")
+def t_propose_baseline(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    row = _requirements_call(requirements.propose_baseline, ctx.db, project, ctx.account, role, ctx.moment,
+                             refs=args.get("refs"), summary=args.get("summary") or "", via="mcp")
+    view = requirements.baseline_view(row)
+    _audit(ctx, "propose_baseline", project=project, version=view["version"], state=view["state"])
+    return dict(_compact(view), project=project["slug"], mode=projects.autonomy(project))
+
+
+@tool("decide_baseline", "Approve a draft requirements baseline (managers and above). Call it only when the person "
+      "explicitly says to approve this version. The approved baseline before it becomes replaced; nothing is deleted.",
+      {"project": PROJECT, "version": {"type": "integer", "minimum": 1}}, ["project", "version"], level="write")
+def t_decide_baseline(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    row = _requirements_call(requirements.decide_baseline, ctx.db, project, ctx.account, role, args["version"],
+                             ctx.moment, via="mcp")
+    view = requirements.baseline_view(row)
+    _audit(ctx, "decide_baseline", project=project, version=view["version"])
+    return dict(_compact(view), project=project["slug"])
+
+
+@tool("requirement_coverage", "Which requirements of the approved baseline are built: each with the tasks that trace "
+      "to it and its status (uncovered, planned, building, built; built means a linked task is done). Uncovered first.",
+      {"project": PROJECT}, ["project"])
+def t_requirement_coverage(ctx, args):
+    project, _ = _visible_project(ctx, args["project"])
+    return dict(requirements.coverage(ctx.db, project), project=project["slug"])
+
+
+@tool("propose_backlog", "Turn the approved requirements baseline into tasks. Call with dry_run true (the default) "
+      "and show the person the list; create them with dry_run false only after their yes. Each task traces to "
+      "confirmed requirements; `after` names earlier tasks of this list by position (1, 2, ...), `depends_on` existing "
+      "task numbers. Pool tasks unless an assignee is named (Project Managers and above). All or nothing.",
+      {"project": PROJECT,
+       "tasks": {"type": "array", "maxItems": requirements.MAX_BACKLOG,
+                 "description": "at most 50: [{title, description, priority (1 most urgent), after: [positions], "
+                                "depends_on: [task numbers], traces: [FR-001, ...], assignee (email)}]"},
+       "dry_run": {"type": "boolean", "description": "true (default): only show what would be created"},
+       "key": {"type": "string", "description": "any text unique to this backlog; the same key again creates nothing"}},
+      ["project", "tasks"], level="write")
+def t_propose_backlog(ctx, args):
+    project, role = _visible_project(ctx, args["project"])
+    dry_run = args.get("dry_run") is not False
+    out = _requirements_call(requirements.propose_backlog, ctx.db, project, ctx.account, role, args["tasks"],
+                             ctx.moment, dry_run=dry_run, key=args.get("key"), via="mcp")
+    if dry_run:
+        out["next"] = "show the person this list; call again with dry_run false only after their yes"
+    else:
+        _audit(ctx, "propose_backlog", project=project, created=out["created"])
+        out["next"] = "the tasks are on the board; requirement_coverage shows them under their requirements"
     return dict(out, project=project["slug"])

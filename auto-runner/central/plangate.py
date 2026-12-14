@@ -5,6 +5,9 @@ to wait for.
 A copy of the plugin's `bin/autogates.py` (`parse_policy`, `default_policy`, `is_restricted`, `named_paths`,
 `plan_gate`, `principles_reasons` and their helpers), because central is deployed on its own and cannot import the plugin;
 `tests/central/test_plangate.py` keeps the two equal. Pure: text in, verdict out.
+
+Central's own addition (decision record 0015), not in the plugin: `traces_reasons`, which `mcp_runner._gate` adds
+once a project has an approved requirements baseline (each item names the requirements it builds).
 """
 import json
 import re
@@ -219,3 +222,40 @@ def plan_gate(task, policy, autonomy="manual", principles=False):
             reasons.extend(missing)
     return {"verdict": "person" if person else "changes" if changes else "approve", "reasons": reasons}
 
+
+# ---------- central only: traces to requirements (decision record 0015) ----------
+
+TRACES = re.compile(r"^\s*\*Traces:\*\s*(.*)$", re.I)
+TRACE_REF = re.compile(r"\b(?:FR|NFR|BR)-\d{3,4}\b")
+TRACE_NONE = re.compile(r"^none\s*\(\s*\S.*\)\s*\.?$", re.I)
+
+
+def traces_line(block):
+    """The text after an item's `*Traces:*`, or None when it has no such line."""
+    for line in (block or "").splitlines():
+        m = TRACES.match(line)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def traces_reasons(parsed, known_refs):
+    """What an approved baseline asks of a plan's items (`parsed` is parse_items of them): a `*Traces:*` line naming
+    requirements in `known_refs` (the confirmed ones), or `none (<reason>)` for work no requirement asks for."""
+    reasons = []
+    for item_id, _checked, block in parsed:
+        line = traces_line(block)
+        if line is None:
+            reasons.append("item %s has no Traces line: name the requirements it builds (*Traces:* FR-001) or "
+                           "*Traces:* none (why)" % item_id)
+            continue
+        refs = TRACE_REF.findall(line)
+        if not refs:
+            if not TRACE_NONE.match(line):
+                reasons.append("item %s: its Traces line names no requirement; write *Traces:* FR-001 or "
+                               "*Traces:* none (why)" % item_id)
+            continue
+        unknown = sorted(set(r for r in refs if r not in known_refs))
+        if unknown:
+            reasons.append("item %s traces %s, not a confirmed requirement of this project" % (item_id, ", ".join(unknown)))
+    return reasons

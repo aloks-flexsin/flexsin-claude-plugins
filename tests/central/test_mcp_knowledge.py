@@ -119,3 +119,60 @@ def test_sync_decisions_adds_changes_and_leaves_alone(team, conn, app):
     assert 'cannot' in str(refused(app, token(conn, 'viewer'), 'sync_decisions', project='alpha', records=adr))
     assert 'path, title' in str(refused(app, dev, 'sync_decisions', project='alpha', records=[{'title': 1}]))
     assert 'sync_decisions' in mcp.TOOLSETS['work']
+
+
+# ---------- the intake stage over MCP (decision record 0015) ----------
+
+ROWS = [{'ref': 'FR-001', 'title': 'Users export orders', 'type': 'functional', 'finding': 'covered', 'state': 'confirmed'},
+        {'ref': 'FR-002', 'title': 'Exports include refunds', 'finding': 'missing', 'state': 'confirmed'},
+        {'ref': 'NFR-001', 'title': 'An export takes under 5 s', 'type': 'non_functional', 'finding': 'assumption'}]
+
+
+def test_record_list_and_search_requirements(team, conn, app):
+    dev = token(conn, 'dev')
+    out = ok(app, dev, 'record_requirements', project='alpha', rows=ROWS)
+    assert (out['added'], out['entries'][0]) == (3, {'ref': 'FR-001', 'entry': 'K-1'})
+    listed = ok(app, token(conn, 'viewer'), 'list_requirements', project='alpha', finding='missing')
+    assert [r['ref'] for r in listed['requirements']] == ['FR-002']
+    found = ok(app, dev, 'search_knowledge', project='alpha', kind='requirement', finding='assumption')
+    assert [e['fields']['ref'] for e in found['entries']] == ['NFR-001']
+    assert 'cannot record' in str(refused(app, token(conn, 'viewer'), 'record_requirements', project='alpha', rows=ROWS))
+    assert 'twice' in str(refused(app, dev, 'record_requirements', project='alpha', rows=[ROWS[0], ROWS[0]]))
+    assert 'baseline' not in mcp.TOOLS['record_knowledge']['inputSchema']['properties']['kind']['enum']
+
+
+def test_baseline_coverage_and_backlog_over_mcp(team, conn, app):
+    dev, manager = token(conn, 'dev'), token(conn, 'manager')
+    ok(app, dev, 'record_requirements', project='alpha', rows=ROWS)
+    assert 'no approved baseline' in str(refused(app, dev, 'propose_backlog', project='alpha',
+                                                 tasks=[{'title': 'Export orders', 'traces': ['FR-001']}]))
+    b = ok(app, dev, 'propose_baseline', project='alpha', summary='Exports, first release')
+    assert (b['version'], b['state'], b['approved_by'], b['mode']) == (1, 'approved', 'auto', 'auto')
+    assert ok(app, manager, 'decide_baseline', project='alpha', version=1)['state'] == 'approved'
+    assert 'cannot approve' in str(refused(app, dev, 'decide_baseline', project='alpha', version=1))
+    backlog = [{'title': 'Export orders as CSV', 'traces': ['FR-001'], 'priority': 1},
+               {'title': 'Add refunds to the export', 'traces': ['FR-002'], 'after': [1]},
+               {'title': 'Email the export weekly', 'traces': ['FR-001', 'FR-002'], 'after': [2]}]
+    dry = ok(app, dev, 'propose_backlog', project='alpha', tasks=backlog)
+    assert dry['dry_run'] and len(dry['tasks']) == 3 and 'dry_run false' in dry['next']
+    made = ok(app, dev, 'propose_backlog', project='alpha', tasks=backlog, dry_run=False, key='intake-2026-12')['created']
+    assert len(made) == 3
+    board = team['clients']['viewer'].get('/projects/alpha/tasks').get_data(as_text=True)
+    assert 'Export orders as CSV' in board and 'Email the export weekly' in board
+    cov = ok(app, token(conn, 'viewer'), 'requirement_coverage', project='alpha')
+    assert (cov['built'], cov['total']) == (0, 2) and {r['status'] for r in cov['requirements']} == {'planned'}
+    assert 'Project Manager' in str(refused(app, dev, 'propose_backlog', project='alpha', dry_run=False,
+                                            tasks=[dict(backlog[0], assignee='manager@example.com')]))
+    assert 'no project' in str(refused(app, dev, 'requirement_coverage', project='beta'))
+    assert audit.rows(conn, 'baseline.approve')[0]['detail']['via'] == 'auto'
+
+
+def test_the_intake_tools_are_in_their_toolsets(team, conn, app):
+    names = ('record_requirements', 'list_requirements', 'propose_baseline', 'decide_baseline', 'requirement_coverage',
+             'propose_backlog')
+    assert set(names) <= set(mcp.TOOLSETS['knowledge']) and set(names) <= set(mcp.TOOLSETS['intake'])
+    assert 'requirement_coverage' in mcp.TOOLSETS['work']
+    assert not set(names) & set(mcp.DESTRUCTIVE)
+    read_only = {t['name'] for t in rpc(app, token(conn, 'dev', access='read'), 'tools/list').get_json()['result']['tools']}
+    assert {'list_requirements', 'requirement_coverage'} <= read_only
+    assert not {'record_requirements', 'propose_baseline', 'decide_baseline', 'propose_backlog'} & read_only
