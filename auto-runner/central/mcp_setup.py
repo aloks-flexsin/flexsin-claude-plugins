@@ -28,7 +28,8 @@ One more piece is recommended, not required (it never blocks `claim_next`, so SE
 | agents | repo | `.claude/agents/developer.md` (Sonnet, writes the code), `docs-researcher.md` (Haiku, looks up docs) and `Explore.md` (Haiku, read-only search, overriding the built-in Explore that would run on the main model): the main session on Opus plans and delegates, the cheaper models do the bulk work. A subagent's own `model` field wins over the main session's model, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set |
 
 It is listed in the block's `recommended` until `confirm_setup` is called with `recommended: ["agents"]` (present in the
-checkout or in the pull request), or the person declines (then nothing is written and nothing is recorded).
+checkout or in the pull request) or `declined: ["agents"]` (the person said no; nothing is written). Each confirmation
+carries the earlier answers forward, so the latest one holds them all.
 
 `confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
 for `init-db`). `claim_next`, `post_plan` and `finish_task` (except a `stopped` report, so work can always be handed
@@ -134,8 +135,9 @@ jobs:
 
 
 def confirmation(db, project):
-    """The latest `confirm_setup` of the project at SETUP_VERSION -> {at, by, pr_url, pieces}, or None."""
-    found, recommended = None, set()
+    """The latest `confirm_setup` of the project at SETUP_VERSION -> {at, by, pr_url, pieces, recommended, declined},
+    or None. Each confirmation carries forward the recommended pieces confirmed or declined before it, so the latest
+    one holds them all."""
     for row in db.query("SELECT a.at, a.detail, c.email FROM audit a LEFT JOIN account c ON c.id = a.account_id"
                         " WHERE a.project_id = ? AND a.action = ? ORDER BY a.at DESC, a.id DESC LIMIT 5",
                         (project["id"], ACTION)):
@@ -144,26 +146,24 @@ def confirmation(db, project):
         except ValueError:
             continue
         if detail.get("version") == SETUP_VERSION:
-            recommended.update(r for r in detail.get("recommended") or [] if r in RECOMMENDED)
-            if found is None:
-                found = {"at": row["at"], "by": row["email"], "pr_url": detail.get("pr_url"),
-                         "pieces": detail.get("pieces")}
-    if found is None:
-        return None
-    return _compact(dict(found, recommended=sorted(recommended)))
+            return _compact({"at": row["at"], "by": row["email"], "pr_url": detail.get("pr_url"),
+                             "pieces": detail.get("pieces"),
+                             "recommended": sorted(r for r in detail.get("recommended") or [] if r in RECOMMENDED),
+                             "declined": sorted(r for r in detail.get("declined") or [] if r in RECOMMENDED)})
+    return None
 
 
 def _recommended_pieces(confirmed):
-    """The recommended pieces not yet confirmed (all of them when the repository is not confirmed at all)."""
-    done = set((confirmed or {}).get("recommended") or [])
+    """The recommended pieces neither confirmed nor declined (all of them when the repository is not confirmed)."""
+    done = set((confirmed or {}).get("recommended") or []) | set((confirmed or {}).get("declined") or [])
     out = []
     if AGENTS not in done:
         out.append({"id": AGENTS, "where": "repo", "status": "check", "optional": True,
                     "check": "each file under files exists in .claude/agents/ (a project may keep its own versions: "
                              "then this piece is present and nothing is written)",
                     "files": [{"path": path, "content": text} for path, text in AGENT_FILES.items()],
-                    "note": "recommended, not required: ask the person once; on a no, write nothing and do not "
-                            "confirm it. The main session plans on its own model (Opus) and delegates to these "
+                    "note": "recommended, not required: ask the person once; on a no, write nothing and call "
+                            "confirm_setup with declined: [\"agents\"] so it is not offered again. The main session plans on its own model (Opus) and delegates to these "
                             "subagents, which run on cheaper models; never set CLAUDE_CODE_SUBAGENT_MODEL_FORCE "
                             "(it makes Claude Code ignore their model field). Add them in the same pull request as "
                             "the required pieces, or in their own"})
@@ -262,8 +262,9 @@ def require_ready(ctx, project):
        "pieces": {"type": "array", "items": {"type": "string", "enum": list(REPO_PIECES)},
                   "description": "the repository pieces now present: %s" % ", ".join(REPO_PIECES)},
        "recommended": {"type": "array", "items": {"type": "string", "enum": list(RECOMMENDED)},
-                       "description": "the recommended pieces now present (%s); leave out one the person declined"
-                                      % ", ".join(RECOMMENDED)},
+                       "description": "the recommended pieces now present (%s)" % ", ".join(RECOMMENDED)},
+       "declined": {"type": "array", "items": {"type": "string", "enum": list(RECOMMENDED)},
+                    "description": "the recommended pieces the person said no to: they are not offered again"},
        "pr_url": {"type": "string", "description": "the pull request that adds them, when there is one"}},
       ["repo_url", "pieces"], level="write")
 def t_confirm_setup(ctx, args):
@@ -280,14 +281,21 @@ def t_confirm_setup(ctx, args):
     absent = [p for p in REPO_PIECES if p not in given]
     if absent:
         raise ToolError("not set up yet: %s is still missing; add it, then confirm again" % ", ".join(absent))
-    extra = args.get("recommended") or []
-    bad = sorted({r for r in extra if r not in RECOMMENDED}, key=str)
+    extra, declined = args.get("recommended") or [], args.get("declined") or []
+    bad = sorted({r for r in extra + declined if r not in RECOMMENDED}, key=str)
     if bad:
         raise ToolError("unknown recommended pieces: %s (they are %s)" % (", ".join(map(str, bad)), ", ".join(RECOMMENDED)))
+    if set(extra) & set(declined):
+        raise ToolError("a recommended piece is either present (recommended) or declined, not both")
+    # carry the earlier answers forward, so the latest confirmation holds them all; a piece added later wins over a no
+    before = confirmation(ctx.db, project) or {}
+    extra = set(extra) | set(before.get("recommended") or [])
+    declined = (set(declined) | set(before.get("declined") or [])) - extra
     pr_url = (args.get("pr_url") or "").strip()[:MAX_PR] or None
     audit.record(ctx.db, ACTION, sessions.iso(ctx.moment), account_id=ctx.account["id"], project_id=project["id"],
                  detail=_compact({"version": SETUP_VERSION, "pieces": list(REPO_PIECES), "pr_url": pr_url,
-                                  "recommended": sorted(set(extra)), "repo": key, "via": "mcp"}))
+                                  "recommended": sorted(extra), "declined": sorted(declined), "repo": key,
+                                  "via": "mcp"}))
     ctx.db.commit()
     _audit(ctx, "confirm_setup", project=project, version=SETUP_VERSION)
     return block(ctx, args["repo_url"], key, project)

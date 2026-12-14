@@ -248,3 +248,26 @@ def test_confirming_without_the_agents_keeps_offering_them(team, conn, app):
 def test_an_unknown_recommended_piece_is_refused(team, conn, app):
     assert 'unknown recommended' in refused(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL,
                                             recommended=['telepathy'])
+    assert 'unknown recommended' in refused(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL,
+                                            declined=['telepathy'])
+    assert 'not both' in refused(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL,
+                                 recommended=['agents'], declined=['agents'])
+
+
+def test_a_declined_piece_is_not_offered_again(team, conn, app):
+    raw = token(conn, 'dev')
+    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, declined=['agents'])
+    assert 'recommended' not in got and got['confirmed']['declined'] == ['agents']
+    assert 'recommended' not in setup_of(app, raw)                                     # the next session's whoami
+    ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)                           # a later confirm keeps the no
+    assert 'recommended' not in setup_of(app, raw)
+    later = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])   # added after all
+    assert later['confirmed']['recommended'] == ['agents'] and 'declined' not in later['confirmed']
+
+
+def test_the_answers_survive_many_later_confirmations(team, conn, app):
+    raw = token(conn, 'dev')
+    ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])
+    for _ in range(7):                                                                  # more than the 5 rows read
+        ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)
+    assert 'recommended' not in setup_of(app, raw)
