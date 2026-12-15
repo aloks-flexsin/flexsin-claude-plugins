@@ -219,7 +219,7 @@ def test_auto_mode_leaves_a_plan_above_the_caps_for_a_person():
     got = _wf_gate('too many agents')
     assert got['verdict'] == 'person' and '41 agents, over the auto-mode cap of 40' in got['reasons'][0]
     got = _wf_gate('too expensive')
-    assert got['verdict'] == 'person' and '15.50 USD, over the auto-mode cap of 15 USD' in got['reasons'][0]
+    assert got['verdict'] == 'person' and '15.5 USD, over the auto-mode cap of 15 USD' in got['reasons'][0]
     # manual mode: a person reads every plan anyway, so the caps add nothing
     assert _wf_gate('too many agents', 'manual') == {'verdict': 'approve', 'reasons': []}
 
