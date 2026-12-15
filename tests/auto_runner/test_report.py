@@ -196,5 +196,7 @@ def test_commands_read_only_files_that_exist(cmd):
 
 def test_old_command_names_point_to_the_new_ones():
     for old, new in (('init', 'setup'), ('central', 'setup'), ('join', 'setup <slug>'), ('doctor', 'setup check'),
-                     ('log', 'status'), ('allow-edits', 'manual edits')):
+                     ('log', 'status')):
         assert '(Old name, kept one release: use /auto-runner:%s)' % new in (PLUGIN / 'commands' / (old + '.md')).read_text()
+    # the hidden command cannot be typed, so allow-edits points to the entry skill, whose prompt the hook handles
+    assert '(Old name, kept one release: use /auto-runner allow edits)' in (PLUGIN / 'commands' / 'allow-edits.md').read_text()
