@@ -15,7 +15,7 @@ import hmac
 import logging
 import secrets
 
-from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
 from . import accounts, audit, passwords, sessions
 from .db import get_db
@@ -231,7 +231,11 @@ def theme_post():
 
 
 @bp.get("/")
-@login_required
 def home():
-    """Signed in, the first page is Now: what to do at this minute (decision record 0014)."""
-    return redirect(url_for("now.now_page"))
+    """Signed in, the first page is Now: what to do at this minute (decision record 0014). Anyone else sees the public
+    Cairnwright page (decision record 0016): no database work, no cookie read but the CSRF one the request form needs."""
+    if g.get("account") is not None:
+        return redirect(url_for("now.now_page"))
+    response = make_response(render_template("landing.html"))
+    response.headers["Cache-Control"] = "private, no-cache"       # the page carries this visitor's form token
+    return response

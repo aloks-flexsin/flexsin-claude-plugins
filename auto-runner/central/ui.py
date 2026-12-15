@@ -397,6 +397,8 @@ def brand_mark(size=32):
 
 def init_app(app):
     from markupsafe import Markup
+    from . import site
+    site.init_app(app)                                  # the public website's helpers (decision record 0016)
     app.context_processor(lambda: {"theme": theme(), "side_rail": side_rail()})
     env = app.jinja_env
     env.filters.update(ago=ago, when_abs=when_abs, iso=iso, reason_text=reason_text, next_step=next_step,

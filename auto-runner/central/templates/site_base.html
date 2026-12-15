@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ BRAND_NAME }}{% endblock %}</title>
+<meta name="description" content="{% block description %}{{ BRAND_TAGLINE }}{% endblock %}">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07081a">
+<meta name="robots" content="index, follow">
+{%- set canonical = canonical_url() %}
+{%- if canonical %}
+<link rel="canonical" href="{{ canonical }}">
+<meta property="og:url" content="{{ canonical }}">
+{%- endif %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ BRAND_NAME }}">
+<meta property="og:title" content="{% block og_title %}{{ BRAND_NAME }}{% endblock %}">
+<meta property="og:description" content="{% block og_description %}{{ BRAND_TAGLINE }}{% endblock %}">
+{%- block og_image %}{% endblock %}
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="{{ site_asset('site.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body{% block body_attrs %}{% endblock %}>
+<a class="skip-link" href="#main">Skip to content</a>
+{% block body %}{% endblock %}
+</body>
+</html>
