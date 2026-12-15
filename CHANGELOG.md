@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.50.0] - 2026-12-15
 ### Added
 - Central: invite requests (decision record 0016): a public `/request-invite` form (honeypot, rate limit, one generic thank-you) and `/admin/invite-requests` where a platform admin approves into a workspace or as a personal account, or declines, plus `list_invite_requests` and `decide_invite_request`; approving an existing account never resets its password.
 - Central: workspaces (decision record 0016): every project belongs to a workspace and people see only the projects of their own, with `/admin/workspaces` and `/workspaces/<slug>` to manage them, admin-created personal accounts with a personal workspace (`create_personal_account`), and `list_workspaces`; run `python -m central init-db` to create the default workspace.
