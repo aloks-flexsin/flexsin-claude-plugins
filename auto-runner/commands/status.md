@@ -1,5 +1,6 @@
 ---
-description: Show where work stands: the queue, the last runs, my central tasks and anything waiting on a person
+description: "Show where work stands: the queue, the last runs, my central tasks and anything waiting on a person"
+user-invocable: false
 ---
 
 Run these and show the output as it is. They only read; they change no file.

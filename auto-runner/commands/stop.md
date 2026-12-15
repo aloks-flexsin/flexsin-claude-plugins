@@ -1,5 +1,6 @@
 ---
-description: (Being retired: use /loop /mcp__flexsin-central__work) Stop this computer's runner, watcher or supervisor loop cleanly (between steps, nothing is lost)
+description: "(Being retired: use /auto-runner) Stop this computer's runner, watcher or supervisor loop cleanly (between steps, nothing is lost)"
+user-invocable: false
 ---
 
 > **Being retired.** The watcher this command drives goes away in a coming release (MCP pivot, phase 3). Work from your own Claude instead: create a Claude token on central (My tokens), connect it once, then run `/loop /mcp__flexsin-central__work` in the project. Tell the person this once, then carry on below.

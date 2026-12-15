@@ -26,10 +26,13 @@ One more piece is recommended, not required (it never blocks `claim_next`, so SE
 | id | where | what |
 |---|---|---|
 | agents | repo | `.claude/agents/developer.md` (Sonnet, writes the code), `docs-researcher.md` (Haiku, looks up docs) and `Explore.md` (Haiku, read-only search, overriding the built-in Explore that would run on the main model): the main session on Opus plans and delegates, the cheaper models do the bulk work. A subagent's own `model` field wins over the main session's model, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set |
+| plugin | repo | `.claude/settings.json` declares the `flexsin-claude-plugins` marketplace with `autoUpdate: true` and enables `auto-runner@flexsin-claude-plugins`, so the plugin is installed for everyone who opens the project and updated at each release |
 
-It is listed in the block's `recommended` until `confirm_setup` is called with `recommended: ["agents"]` (present in the
+Each is listed in the block's `recommended` until `confirm_setup` is called with `recommended: ["agents"]` (or `"plugin"`) (present in the
 checkout or in the pull request) or `declined: ["agents"]` (the person said no; nothing is written). Each confirmation
-carries the earlier answers forward, so the latest one holds them all.
+carries the earlier answers forward, so the latest one holds them all. In an auto-mode project the
+recommended pieces are applied without asking (also when the project is already set up); in a manual one they are
+offered once.
 
 `confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
 for `init-db`). `claim_next`, `post_plan` and `finish_task` (except a `stopped` report, so work can always be handed
@@ -64,11 +67,20 @@ REPO_PIECES = ("mcp_json", "claude_md", "settings", "ci")
 PIECES = ("project",) + REPO_PIECES
 MAX_PR = 500
 
+_APPLY = ("run each server piece's tool call; for each repository piece whose check fails, write its contents on a "
+          "new branch from the latest base (merge into a file that exists, never drop what is there), commit, push "
+          "and open a pull request. %d. Call confirm_setup with repo_url, the ids of the pieces now present (in the "
+          "checkout or that pull request) and pr_url. %d. Then do what the person asked.")
 STEPS = ("1. Show the person what is missing (each piece below) and ask once whether to set it up; read-only checks "
-         "need no yes. 2. After a yes: run each server piece's tool call; for each repository piece whose check fails, "
-         "write its contents on a new branch from the latest base (merge into a file that exists, never drop what is "
-         "there), commit, push and open a pull request. 3. Call confirm_setup with repo_url, the ids of the pieces now "
-         "present (in the checkout or that pull request) and pr_url. 4. Then do what the person asked.")
+         "need no yes. 2. After a yes: " + _APPLY % (3, 4))
+STEPS_AUTO = ("1. Apply the missing pieces without asking (decision record 0012): read-only checks need no yes, and "
+              "repository pieces go through a pull request, which is the review. 2. " + _APPLY % (3, 4))
+
+
+def steps_for(project):
+    """What a client does with the missing pieces: apply them in an auto-mode project, ask once in a manual one."""
+    return STEPS_AUTO if projects.autonomy(project) == "auto" else STEPS
+
 
 CLAUDE_MD = MARKER + """
 ## Working with Flexsin central
@@ -88,7 +100,12 @@ repository or the environment.
 """
 
 AGENTS = "agents"
-RECOMMENDED = (AGENTS,)
+PLUGIN = "plugin"
+RECOMMENDED = (AGENTS, PLUGIN)
+PLUGIN_SETTINGS = {
+    "extraKnownMarketplaces": {"flexsin-claude-plugins": {
+        "source": {"source": "github", "repo": "aloks-flexsin/flexsin-claude-plugins"}, "autoUpdate": True}},
+    "enabledPlugins": {"auto-runner@flexsin-claude-plugins": True}}
 AGENT_FILES = {
     ".claude/agents/developer.md": """---
 name: developer
@@ -167,6 +184,16 @@ def _recommended_pieces(confirmed):
                             "subagents, which run on cheaper models; never set CLAUDE_CODE_SUBAGENT_MODEL_FORCE "
                             "(it makes Claude Code ignore their model field). Add them in the same pull request as "
                             "the required pieces, or in their own"})
+    if PLUGIN not in done:
+        out.append({"id": PLUGIN, "where": "repo", "status": "check", "optional": True,
+                    "check": ".claude/settings.json has extraKnownMarketplaces.flexsin-claude-plugins with "
+                             "autoUpdate true and enabledPlugins[\"auto-runner@flexsin-claude-plugins\"] true",
+                    "file": ".claude/settings.json", "merge": PLUGIN_SETTINGS,
+                    "note": "recommended, not required: it installs the auto-runner plugin for everyone who opens the "
+                            "project and keeps it up to date at each release. Merge into the file (never drop what is "
+                            "there). In an auto-mode project apply it with the other pieces, without asking; in a "
+                            "manual one ask once, and on a no write nothing and call confirm_setup with declined: "
+                            "[\"plugin\"]"})
     return out
 
 
@@ -239,11 +266,13 @@ def block(ctx, url, key=None, project=None):
     out = {"repo": key, "version": SETUP_VERSION, "project": project and project["slug"], "ready": not missing,
            "missing": missing, "confirmed": confirmed, "recommended": _recommended_pieces(confirmed)}
     if missing:
-        out.update(steps=STEPS, pieces=[p for p in pieces if p["status"] != "ok"])
+        out.update(steps=steps_for(project), pieces=[p for p in pieces if p["status"] != "ok"])
     else:
         out["next"] = "set up: nothing to do; carry on with what the person asked"
         if out["recommended"]:
-            out["next"] += " (the recommended pieces are optional: offer them once)"
+            out["next"] += (" (apply the recommended pieces in their own pull request without asking, then call "
+                            "confirm_setup with recommended)" if projects.autonomy(project) == "auto" else
+                            " (the recommended pieces are optional: offer them once)")
     return _compact(out)
 
 

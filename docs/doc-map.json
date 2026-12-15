@@ -16,6 +16,11 @@
       "docs": ["auto-runner/README.md"]
     },
     {
+      "name": "auto-runner entry skill",
+      "paths": ["auto-runner/skills/**"],
+      "docs": ["auto-runner/README.md"]
+    },
+    {
       "name": "central service",
       "paths": ["auto-runner/central/**"],
       "docs": ["auto-runner/central/README.md"]

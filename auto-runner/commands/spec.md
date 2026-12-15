@@ -1,6 +1,7 @@
 ---
 description: Check a plan's queue items against the code before queuing them (a read-only reviewer; changes nothing)
-argument-hint: <plan file>
+argument-hint: "<plan file>"
+user-invocable: false
 ---
 
 Check the queue items in **$ARGUMENTS** before they are queued. This command changes nothing.

@@ -1,6 +1,7 @@
 ---
 description: Rebuild the resume packet of an answered blocker from the stored files (works after the worktree is gone)
-argument-hint: <blocker id>
+argument-hint: "<blocker id>"
+user-invocable: false
 ---
 
 Run this and show the output as it is. It reads `.auto/` and writes only `.auto/resume/<id>.md`.

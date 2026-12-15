@@ -1,6 +1,7 @@
 ---
-description: (Old name, kept one release: use /auto-runner:setup <slug>) Clone a project registered on the central service and set it up (preview first, you confirm the folder)
-argument-hint: <slug> [--central-url URL] [--dest FOLDER] [--token-env NAME]
+description: "(Old name, kept one release: use /auto-runner:setup <slug>) Clone a project registered on the central service and set it up (preview first, you confirm the folder)"
+argument-hint: "<slug> [--central-url URL] [--dest FOLDER] [--token-env NAME]"
+user-invocable: false
 ---
 
 Join a project that is on the central service: read its repository URL there, clone it with the user's own git credentials, then

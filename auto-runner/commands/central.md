@@ -1,6 +1,7 @@
 ---
-description: (Old name, kept one release: use /auto-runner:setup) Set up the central service in one go (check, sign in, clone or sync, connect), each change after you agree
-argument-hint: [--central-url URL] [--central-project SLUG]
+description: "(Old name, kept one release: use /auto-runner:setup) Set up the central service in one go (check, sign in, clone or sync, connect), each change after you agree"
+argument-hint: "[--central-url URL] [--central-project SLUG]"
+user-invocable: false
 ---
 
 Check this project's connection to the central service (where blockers are answered away from the terminal), explain how

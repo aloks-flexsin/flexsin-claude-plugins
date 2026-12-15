@@ -60,8 +60,9 @@ INSTRUCTIONS = (
     "To work on a repository's tasks, follow the `work` prompt (resource central://rules/work): claim_next, post_plan, "
     "renew_claim, finish_task. To work on a task the person names, claim it with claim_next and its number, and plan "
     "and build by the guidance claim_next returns (engineering principles, plan template, models per role). In a git repository, call whoami with repo = the output of `git remote get-url origin` "
-    "(or `git config --get remote.origin.url`); if its setup block is not ready, show the person the missing pieces, "
-    "apply them after one yes and call confirm_setup, then do what they asked."
+    "(or `git config --get remote.origin.url`); if its setup block is not ready, apply the missing pieces as its steps "
+    "say (in an auto-mode project at once, repository pieces through a pull request; in a manual one after one yes), "
+    "call confirm_setup, then do what they asked."
 )
 
 
