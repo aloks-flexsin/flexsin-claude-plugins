@@ -42,7 +42,7 @@ dashboard will live in `auto-runner/central/`.
   Supervisor, or by the session that opened it, once its `tests` check is green. A project or task in manual mode
   (`"autonomy": "manual"`, or the switch on the central service) waits for a person instead.
 
-<!-- flexsin-central setup v2 -->
+<!-- flexsin-central setup v3 -->
 ## Working with Flexsin central
 
 Tasks for this repository live on Flexsin central (project `flexsin-claude-plugins`), through the `flexsin-central` MCP server in
@@ -57,3 +57,5 @@ repository or the environment.
   person merges).
 - To work on central tasks, follow the `work` prompt (`/mcp__flexsin-central__work`): claim_next, post_plan,
   renew_claim, finish_task.
+- A workflow (Claude Code's Workflow tool) is only for a plan with a `## Workflow plan`: subagents never push, merge or
+  call central's tools, writing stages use worktree isolation, and you renew the claim between stages.

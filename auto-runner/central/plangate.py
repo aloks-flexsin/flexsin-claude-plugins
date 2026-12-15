@@ -185,6 +185,72 @@ def principles_reasons(plan, parsed):
     return reasons
 
 
+# ---------- workflows (decision record 0017) ----------
+
+WORKFLOW = re.compile(r'^(#{1,6})\s+\**workflow plan\**:?\s*$', re.I)
+WORKFLOW_NONE = ('no workflow.', '**no workflow.**')
+WORKFLOW_LABELS = ('stages', 'pattern', 'agents', 'models', 'writes', 'budget')
+WORKFLOW_LINE = re.compile(r'^\s*(?:[-*]\s*)?\**(stages|pattern|agents|models|writes|budget)(?:\s+per\s+(?:stage|role))?\**\s*:\**\s*(.*)$',
+                           re.I)
+WORKFLOW_MAX_AGENTS = 40        # auto mode: a plan asking for more agent() calls than this waits for a person
+WORKFLOW_MAX_USD = 15           # auto mode: a plan estimating more than this many USD waits for a person
+_NUMBER = re.compile(r'\d+(?:\.\d+)?')
+
+
+def _biggest(text):
+    """The largest number on a line (so `16 at once, max 60` counts as 60), or None when it has none."""
+    found = [float(n) for n in _NUMBER.findall(text or '')]
+    return max(found) if found else None
+
+
+def workflow_reasons(plan, autonomy='manual'):
+    """-> (changes reasons, person reasons) for the optional "Workflow plan" section (decision record 0017). No
+    section, or exactly `No workflow.`, has none. Otherwise the plan needs the labelled lines Stages, Pattern, Agents,
+    Models, Writes and Budget, a numeric agent cap and USD figure, and worktree isolation for every writing stage
+    (changes); in auto mode a plan above WORKFLOW_MAX_AGENTS or WORKFLOW_MAX_USD is left for a person."""
+    body = _section(plan, WORKFLOW)
+    if body is None:
+        return [], []
+    text = '\n'.join(body).strip()
+    if text.lower() in WORKFLOW_NONE:
+        return [], []
+    if not text:
+        return ['the "Workflow plan" section is empty: write exactly `No workflow.` or the labelled lines'], []
+    found = {}
+    for line in body:
+        m = WORKFLOW_LINE.match(line)
+        if m:
+            found.setdefault(m.group(1).lower(), m.group(2).strip())
+    changes, person = [], []
+    missing = [name for name in WORKFLOW_LABELS if not found.get(name)]
+    if missing:
+        changes.append('the "Workflow plan" lacks: ' + ', '.join(m.capitalize() for m in missing)
+                       + ' (or write exactly `No workflow.`)')
+    agents = _biggest(found.get('agents', ''))
+    if 'agents' not in missing:
+        if agents is None:
+            changes.append('the "Workflow plan" Agents line needs a number: the most agent() calls a run may make')
+        elif auto_over(autonomy, agents, WORKFLOW_MAX_AGENTS):
+            person.append('the workflow plan asks for %s agents, over the auto-mode cap of %d: a person decides'
+                          % (('%g' % agents), WORKFLOW_MAX_AGENTS))
+    budget = _biggest(found.get('budget', ''))
+    if 'budget' not in missing:
+        if budget is None:
+            changes.append('the "Workflow plan" Budget line needs a USD figure')
+        elif auto_over(autonomy, budget, WORKFLOW_MAX_USD):
+            person.append('the workflow plan estimates %s USD, over the auto-mode cap of %d USD: a person decides'
+                          % (('%g' % budget), WORKFLOW_MAX_USD))
+    writes = found.get('writes', '')
+    if writes and not re.match(r'^\W*(none|no)\b', writes, re.I) and 'worktree' not in writes.lower():
+        changes.append('the "Workflow plan" has a writing stage without worktree isolation: say `worktree` on the '
+                       'Writes line, or write `None.` when no stage writes')
+    return changes, person
+
+
+def auto_over(autonomy, value, cap):
+    return autonomy == 'auto' and value > cap
+
+
 def plan_gate(task, policy, autonomy="manual", principles=False):
     """-> {"verdict": "approve" | "changes" | "person", "reasons": [...]} for a task dict with status, plan and items.
     `principles` adds principles_reasons (each one sends the plan back)."""
@@ -220,6 +286,13 @@ def plan_gate(task, policy, autonomy="manual", principles=False):
         if missing:
             changes = True
             reasons.extend(missing)
+    wf_changes, wf_person = workflow_reasons(plan, autonomy)
+    if wf_changes:
+        changes = True
+        reasons.extend(wf_changes)
+    if wf_person:
+        person = True
+        reasons.extend(wf_person)
     return {"verdict": "person" if person else "changes" if changes else "approve", "reasons": reasons}
 
 

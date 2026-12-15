@@ -47,7 +47,7 @@ from .mcp import ToolError, _audit, _compact, endpoint_url, tool
 
 SETUP_VERSION = 4          # 4: no blanket git remote deny; 3: settings has no BLOCKING rule; 2: .mcp.json signs in
                            # through OAuth (1 had a token header)
-CLAUDE_MD_VERSION = 2      # the CLAUDE.md section did not change in versions 3 and 4, so its marker stays
+CLAUDE_MD_VERSION = 3      # 3 adds the workflow bullet; setup versions 3 and 4 did not change the section
 ACTION = "project.setup"
 SERVER = "flexsin-central"
 MARKER = "<!-- flexsin-central setup v%d -->" % CLAUDE_MD_VERSION
@@ -97,6 +97,8 @@ repository or the environment.
   person merges).
 - To work on central tasks, follow the `work` prompt (`/mcp__flexsin-central__work`): claim_next, post_plan,
   renew_claim, finish_task.
+- A workflow (Claude Code's Workflow tool) is only for a plan with a `## Workflow plan`: subagents never push, merge or
+  call central's tools, writing stages use worktree isolation, and you renew the claim between stages.
 """
 
 AGENTS = "agents"

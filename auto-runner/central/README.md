@@ -1,6 +1,6 @@
 # Cairnwright: the auto-runner central service
 
-Cairnwright is the product name (decision record 0016): the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker `<!-- flexsin-central setup v2 -->` (and the prose of the block it marks, so a repository set up earlier and one set up now agree), the cookies and the deploy host.
+Cairnwright is the product name (decision record 0016): the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker prefix `<!-- flexsin-central setup v` (the version is 3 since decision record 0017 added the workflow bullet; a repository set up earlier is offered the newer block), the cookies and the deploy host.
 
 A small Flask service where an unattended run's blockers can be seen and answered away from the terminal, and where the
 runner picks up the answers. It implements `auto-runner/docs/delivery-contract.md` over HTTP; the runner's side is
@@ -1172,6 +1172,13 @@ can:
   fresh read-only subagent (the plugin's spec checks), builds each item in a subagent on the implementer model, and
   runs the tests itself. Central cannot see or force the model a session uses: the rules ask the session to name the
   models in the `finish_task` note.
+- **Workflows** (decision record 0017): a plan may carry an optional `## Workflow plan` section (`No workflow.` or the
+  labelled lines Stages, Pattern, Agents, Models, Writes, Budget; absent counts as `No workflow.`). The plan gate
+  (`plangate.workflow_reasons`, equal in the plugin's `autogates.py`) sends back a section that misses a line, a number or
+  worktree isolation for a writing stage, and in auto mode leaves a plan above `WORKFLOW_MAX_AGENTS` (40) agents or
+  `WORKFLOW_MAX_USD` (15) for a person. `work-rules.md` has a "Workflows" block (when one is warranted; one workflow
+  per stage; subagents never push, merge or call central; only the session commits; `renew_claim` between stages;
+  never approve or merge). The unattended runner does not run workflows.
 - **CI is the hard gate**: the test results a session sends are its own report; the pull request merges (auto-merge)
   only when the repository's required checks are green.
 
@@ -1257,7 +1264,7 @@ remote.origin.url` where a deny rule blocks `git remote`).
   once through central's OAuth, so there is no token in the repository or the environment; version 1 put an
   `Authorization: Bearer ${CENTRAL_MCP_TOKEN}` header there, which turns off the OAuth sign-in and fails with 401
   wherever the variable is unset), `claude_md` (a short rules section in `CLAUDE.md` marked
-  `<!-- flexsin-central setup v2 -->`, replacing an older one: branch names, pull request flow, the `work` prompt), `settings`
+  `<!-- flexsin-central setup v3 -->`, replacing an older one: branch names, pull request flow, the `work` prompt), `settings`
   (`.claude/settings.json` with `autoCompactWindow` 400000 and deny rules: force pushes, pushing to main, `git reset
   --hard`, `git clean`, changing remotes, reading `.env`; `git remote get-url` stays allowed; and a `remove` list,
   `mcp_setup.BLOCKING`, of blanket denies that stop a session from finding its central project, pushing its branch or

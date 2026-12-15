@@ -86,6 +86,15 @@ Write the plan in the usual way (context, approach, files, risks, how it will be
   extend or build) and why. Check each option's page or registry entry before you name it; write "unverified" where you could
   not. Research belongs here, in planning: the items then build what the plan chose.
 
+- **Workflow plan (optional).** A **Workflow plan** section is exactly `No workflow.` when a Claude Code dynamic workflow is not
+  warranted (leaving it out counts the same); the unattended runner builds the items as before and does not run workflows
+  (decision 0017). A person's interactive session, working the task over MCP, may instead write labelled lines: **Stages**
+  (understand, change, verify; each its own workflow), **Pattern** per stage, **Agents** (the most `agent()` calls, a number),
+  **Models** per role, **Writes** (which stages write; they use worktree isolation, or `None.`) and **Budget** (USD, a number).
+  The plan gate sends back a plan that misses one, and leaves a plan above 40 agents or 15 USD for a person in auto mode.
+  The plugin ships one vetted script per stage to name in **Stages**: `/auto-runner:understand` (read-only fan-out into a map),
+  `/auto-runner:implement` (one isolated worktree per slice) and `/auto-runner:verify` (read-only adversarial review of the diff).
+
 End the plan with a section **Queue items** that contains the items exactly as they will go into the queue file:
 
 - One item per iteration of work: small enough to finish, test and commit in one sitting. Split anything bigger; a split item must not depend on a later one.
