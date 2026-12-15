@@ -329,7 +329,7 @@ def _metadata_server():
 
 def _metadata_resource():
     return {"resource": resource_url(), "authorization_servers": [base_url()], "bearer_methods_supported": ["header"],
-            "scopes_supported": sorted(SCOPES), "resource_name": "Flexsin central"}
+            "scopes_supported": sorted(SCOPES), "resource_name": "Cairnwright"}
 
 
 @bp.route("/.well-known/oauth-authorization-server", methods=["GET", "OPTIONS"])

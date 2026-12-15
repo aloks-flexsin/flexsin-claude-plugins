@@ -112,7 +112,7 @@
 <div class="col">
 {% if live_sessions %}
 <section class="block" data-live-sessions>
-  <div class="block-head"><h2>{{ ui.icon("runner") }}Live sessions <span class="pill info">{{ live_sessions | length }}</span></h2><span class="muted">Your Claude sessions connected to central</span></div>
+  <div class="block-head"><h2>{{ ui.icon("runner") }}Live sessions <span class="pill info">{{ live_sessions | length }}</span></h2><span class="muted">Your Claude sessions connected to Cairnwright</span></div>
   <div class="list">
     {% for s in live_sessions %}
     <div class="list-row" data-session-state="{{ s.state }}">

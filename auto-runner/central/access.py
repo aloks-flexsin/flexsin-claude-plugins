@@ -11,6 +11,10 @@
 - `POST /projects/<slug>/delete` (site admins; the slug typed by hand, then a confirm step) deletes a project for good.
 - The guard answers 404 to anyone signed out, to non-members and to members below `min_role`: never 403.
 - Project creation and every membership change (and refusal) write an audit row with the project's id.
+- **Workspaces** (decision record 0016): a project belongs to one workspace (`POST /projects` takes `workspace`, a
+  workspace slug; blank is the creator's only workspace, else the default one). Inviting someone to a project adds them
+  as a member of its workspace when they are not one yet (audited `workspace.member.add`), and is refused in a personal
+  workspace, which takes no one else. Anyone outside the project's workspace gets 404 from the guard below.
 - `/projects/<slug>/tokens` (managers, owners and admins) creates, revokes and rotates API tokens (see tokens.py);
   a new token appears once, on the page that answers its creation or rotation, and is never in an audit row.
 - `GET /api/v1/project` (a project token with any scope) answers the token's project: slug, name and repo_url, so the
@@ -20,7 +24,7 @@ import functools
 
 from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
-from . import accounts, audit, auth, frictions, identities, invites, org, projects, sessions, tokens, ui
+from . import accounts, audit, auth, frictions, identities, invites, org, projects, sessions, tokens, ui, workspaces
 from .db import get_db
 
 bp = Blueprint("projects", __name__)
@@ -56,7 +60,9 @@ def project_access(min_role):
 def _list_page(error=None, status=200, form=None):
     from . import shell                                   # shell imports pages that import this module
     db, moment = get_db(), auth.now()
-    rows = [dict(p, nav=shell.project_nav(db, p, g.account, projects.effective_role(db, p, g.account), moment))
+    names = workspaces.labels(db, g.account)
+    rows = [dict(p, nav=shell.project_nav(db, p, g.account, projects.effective_role(db, p, g.account), moment),
+                 workspace=names.get(workspaces.workspace_id_of(p)))
             for p in projects.visible_to(db, g.account)]
     rows.sort(key=lambda p: -(p["nav"]["approval"] + p["nav"]["blockers"]))      # those needing you first; stable
     q = (request.args.get("q") or "").strip()[:200]
@@ -66,8 +72,17 @@ def _list_page(error=None, status=200, form=None):
     is_admin = g.account["role"] == projects.ADMIN
     managed = org.managed_departments(db, g.account)
     depts = [d for d in org.departments(db) if is_admin or d["id"] in managed] if can_create else []
+    choices = workspaces.creation_choices(db, g.account) if can_create else []
+    default_ws = workspaces.default_for_creation(db, g.account)
+    if choices and default_ws not in {w["id"] for w in choices}:
+        default_ws = choices[0]["id"]
+    managed_ws = [w for w in workspaces.workspaces_of(db, g.account) if w["role"] in workspaces.ADMIN_ROLES] \
+        if not is_admin else []
     page = render_template("projects.html", projects=rows, q=q, is_admin=is_admin, can_create=can_create,
-                           departments=depts, error=error, form=form or {})
+                           departments=depts, error=error, form=form or {}, workspace_choices=choices,
+                           managed_workspaces=managed_ws,
+                           default_workspace=default_ws,
+                           department_required=bool(managed) and not is_admin and not workspaces.managed_ids(db, g.account))
     return page, status
 
 
@@ -86,16 +101,23 @@ def project_create():
     slug, name = request.form.get("slug", ""), request.form.get("name", "")
     repo_url = request.form.get("repo_url", "")
     department_id = request.form.get("department_id") or None
+    workspace_slug = (request.form.get("workspace") or "").strip().lower()
     try:
-        if not projects.can_create(db, account, department_id):
-            raise projects.ProjectError("choose one of your departments")
-        project = projects.create(db, slug, name, _at(), repo_url, department_id)
+        if workspace_slug:
+            chosen = workspaces.get_by_slug(db, workspace_slug)
+            workspace_id = chosen["id"] if chosen else None
+        else:
+            workspace_id = workspaces.default_for_creation(db, account)
+        if workspace_id is None or not projects.can_create(db, account, department_id, workspace_id):
+            raise projects.ProjectError("choose one of your departments and workspaces" if department_id or workspace_id is None
+                                        else "choose a workspace you manage, or one of your departments")
+        project = projects.create(db, slug, name, _at(), repo_url, department_id, workspace_id, by=g.account)
     except projects.ProjectError as exc:
         # The refused URL is not shown again: it may hold a credential someone pasted by mistake.
         return _list_page(error=str(exc), status=400, form={"slug": slug.strip()[:64], "name": name.strip()[:200]})
     audit.record(db, "project.create", _at(), account_id=account["id"], project_id=project["id"],
                  detail={"slug": project["slug"], "name": project["name"], "repo_url": project["repo_url"],
-                         "department_id": department_id})
+                         "department_id": department_id, "workspace_id": workspace_id})
     db.commit()
     return redirect(url_for("tasks.tasks_page", slug=project["slug"]))
 
@@ -183,7 +205,7 @@ def repository_page(slug):
 def repo_url_set(slug):
     db = get_db()
     try:
-        before = projects.set_repo_url(db, g.project["id"], request.form.get("repo_url", ""))
+        before = projects.set_repo_url(db, g.project["id"], request.form.get("repo_url", ""), by=g.account)
     except projects.ProjectError as exc:
         # Neither the refused value nor any part of it goes in the audit row: it may hold a credential.
         _record(db, "project.repo_url.refused", {"reason": str(exc)})
@@ -266,9 +288,10 @@ def member_add(slug):
     try:
         if role not in projects.MEMBER_ROLES:
             raise projects.ProjectError("role must be one of %s" % ", ".join(projects.MEMBER_ROLES))
+        projects.check_open_to_members(db, g.project["id"], email)
         if accounts.find_by_email(db, email) is None:
-            created = invites.create_account(db, email, now=_at())
-        added = projects.add_member(db, g.project["id"], email, role, _at())
+            created = invites.create_account(db, email, now=_at(), join_default=False)   # the project's workspace is theirs
+        added = projects.add_member(db, g.project["id"], email, role, _at(), by=g.account)
     except (projects.ProjectError, accounts.AccountError) as exc:
         _record(db, "member.add.refused", {"email": email.strip().lower()[:320], "role": role[:16],
                                            "reason": str(exc)})
@@ -277,7 +300,12 @@ def member_add(slug):
         _record(db, "account.create", {"target_id": created["id"], "email": created["email"], "role": created["role"],
                                        "via": "invite"})
     _record(db, "member.add", {"target_id": added["id"], "email": added["email"], "role": role})
-    if invites.has_password(accounts.get(db, added["id"])):
+    if added.get("workspace_added"):
+        _record(db, "workspace.member.add", {"target_id": added["id"], "email": added["email"], "role": "member",
+                                             "workspace_id": workspaces.workspace_id_of(g.project), "via": "project"})
+    target = accounts.get(db, added["id"])
+    if invites.has_password(target) or not workspaces.may_issue_link(db, g.account, target,
+                                                                     workspaces.workspace_id_of(g.project)):
         return redirect(url_for("projects.members_page", slug=slug))
     raw = invites.issue(db, added["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": added["id"], "email": added["email"]})
@@ -293,6 +321,9 @@ def member_reinvite(slug, account_id):
     target = _member_or_404(db, account_id)
     if not target["pending"]:
         return _members_page(error="%s has already set a password; an admin can send a reset link." % target["email"],
+                             status=400)
+    if not workspaces.may_issue_link(db, g.account, accounts.get(db, account_id), workspaces.workspace_id_of(g.project)):
+        return _members_page(error="%s also belongs to another workspace; the platform admin sends their link." % target["email"],
                              status=400)
     raw = invites.issue(db, account_id, "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": account_id, "email": target["email"]})

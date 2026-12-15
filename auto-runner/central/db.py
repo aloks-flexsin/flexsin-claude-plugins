@@ -17,6 +17,7 @@ TABLES = (
     "oauth_refresh",
     "person_time", "department", "designation", "department_manager", "rate_hit", "time_entry",
     "knowledge_node", "knowledge_edge", "knowledge_revision", "knowledge_handover",
+    "workspace", "workspace_member", "invite_request",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -62,8 +63,15 @@ COLUMNS_ADDED = (
     ("project_task", "labels", "TEXT"),
     ("project_task", "est_minutes", "INTEGER"),
     ("todo_guess", "error", "VARCHAR(200)"),
+    ("project", "workspace_id", "VARCHAR(64)"),
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
+last_workspace_backfill = {}                         # what the latest init_db gave the default workspace (the CLI prints it)
+INVITE_REQUEST_INDEXES = (                           # not unique: one pending row per email is kept by code (not portable)
+    "CREATE INDEX IF NOT EXISTS invite_request_email ON invite_request (email, status)",
+    "CREATE INDEX IF NOT EXISTS invite_request_status ON invite_request (status, created_at)",
+)
+WORKSPACE_MEMBER_INDEX = "CREATE INDEX IF NOT EXISTS workspace_member_account ON workspace_member (account_id)"
 
 
 class DuplicateRepositories(RuntimeError):
@@ -291,9 +299,10 @@ def fill_repo_keys(db):
 
 def init_db(url, lock_report=None):
     """Apply schema.sql (idempotent: every table is CREATE TABLE IF NOT EXISTS), add each COLUMNS_ADDED column an older
-    database lacks, fill `project.repo_key` and make it unique (one project per repository). Return the columns added
-    ("table.column"). On Postgres, turn on row-level security on every table (`lock_tables`; a dict given as
-    `lock_report` gets its `locked` and `skipped` lists). Raise
+    database lacks, fill `project.repo_key` and make it unique (one project per repository), and bring the workspaces up
+    to date (`workspaces.backfill`: the default workspace, every project and every account in it; its counts are left in
+    `last_workspace_backfill`). Return the columns added ("table.column"). On Postgres, turn on row-level
+    security on every table (`lock_tables`; a dict given as `lock_report` gets its `locked` and `skipped` lists). Raise
     DuplicateRepositories, before adding any column, key or index, when two projects name the same repository."""
     with open(SCHEMA_PATH, encoding="utf-8") as f:
         script = f.read()
@@ -308,9 +317,16 @@ def init_db(url, lock_report=None):
         task_assignee_optional(db)                   # not a column add: a NOT NULL is dropped (the task pool)
         fill_repo_keys(db)
         db.execute(REPO_KEY_INDEX)
+        db.execute(WORKSPACE_MEMBER_INDEX)           # a person's workspaces are read on every request
+        for statement in INVITE_REQUEST_INDEXES:     # the pending count and the email lookup of the invite requests
+            db.execute(statement)
+        from . import accounts, workspaces
+        backfilled = workspaces.backfill(db, accounts.now_iso())   # the default workspace, its projects and members
         locked, skipped = lock_tables(db)            # Postgres: no access through the REST Data API
         if lock_report is not None:
             lock_report.update(locked=locked, skipped=skipped)
+        last_workspace_backfill.clear()
+        last_workspace_backfill.update(backfilled)
         db.commit()
     finally:
         db.close()

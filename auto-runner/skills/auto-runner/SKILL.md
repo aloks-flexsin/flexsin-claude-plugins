@@ -1,6 +1,6 @@
 ---
 name: auto-runner
-description: Pick up a task, work on T-12, do the next task, build/fix/add something for this project, status of my tasks, answer a blocker, stop. The one entry point of auto-runner. Plans, builds in its own git worktree, tests, opens the pull request and finishes the task on the Flexsin central service, with no approval prompts for routine steps.
+description: Pick up a task, work on T-12, do the next task, build/fix/add something for this project, status of my tasks, answer a blocker, stop. The one entry point of auto-runner. Plans, builds in its own git worktree, tests, opens the pull request and finishes the task on Cairnwright (the Flexsin central service), with no approval prompts for routine steps.
 argument-hint: "[task in plain words, T-<n>, status, stop ... or nothing to pick up the next task]"
 allowed-tools:
   - mcp__flexsin-central__whoami

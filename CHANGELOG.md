@@ -3,11 +3,18 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: a project owner or workspace admin can no longer take over a pending invitee of another workspace by adding the same email (only the platform admin, or a workspace holding the person alone, gets a link); a repository clash no longer names another workspace's project; the timesheet, live sessions and push notifications now respect a left or disabled workspace.
 
 ## [0.50.0] - 2026-12-15
 ### Added
+- Central: invite requests (decision record 0016): a public `/request-invite` form (honeypot, rate limit, one generic thank-you) and `/admin/invite-requests` where a platform admin approves into a workspace or as a personal account, or declines, plus `list_invite_requests` and `decide_invite_request`; approving an existing account never resets its password.
+- Central: workspaces (decision record 0016): every project belongs to a workspace and people see only the projects of their own, with `/admin/workspaces` and `/workspaces/<slug>` to manage them, admin-created personal accounts with a personal workspace (`create_personal_account`), and `list_workspaces`; run `python -m central init-db` to create the default workspace.
+- Central: the public Cairnwright website (decision record 0016): `/` shows a night-trail page with a three.js scene (five stations, real HTML, inline-SVG fallback, reduced-motion still frames) to anyone not signed in, with its own stylesheet, a year-long cache for its versioned files and `robots.txt`; the build is in `auto-runner/central/site-src`.
 - One entry point: `/auto-runner <anything>` (or just "pick up a task") routes a task, a status question, a blocker or a stop through central, builds each task in its own git worktree and asks for no approval on routine steps; the other 18 commands are hidden from the `/` menu, the hook points to `/auto-runner` (and `/auto-runner allow edits` is the edit-guard escape), plugin updates are automatic (`autoUpdate` on the marketplace here, and a recommended `plugin` setup piece for every project set up through central), and in an auto-mode project central's setup block tells clients to apply the missing pieces instead of asking first.
 - Central: the MCP setup block recommends project subagents for model routing (`developer` on Sonnet, `docs-researcher` and a read-only `Explore` on Haiku), so an Opus session delegates the bulk work to cheaper models; optional, never blocks work, and a person's no is remembered.
+### Changed
+- Central: the product is now called Cairnwright in what people see (page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title`, the push default title) and has a new logo; the plugin id `auto-runner`, the `/auto-runner:*` commands, the MCP key `flexsin-central`, cookies, variables and the deploy host are unchanged (decision record 0016).
 
 ## [0.49.0] - 2026-12-14
 ### Added

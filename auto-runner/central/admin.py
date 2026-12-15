@@ -4,6 +4,10 @@
   roles (org.py). Each account on `/admin/accounts` gets its designation there too. Audited `department.save`,
   `department.managers`, `designation.save`, `account.designation`.
 
+- `POST /admin/accounts/personal` (name, email) makes a **personal account** (decision record 0016): an account with no
+  password, a personal workspace of its own that the person owns alone, and a one-time link shown once (never stored in
+  the clear or audited). Only here: there is no self-service path. Audited `account.create` (via personal),
+  `workspace.create` and `invite.create`.
 - Admin pages answer 404 to anyone who is not a signed-in, enabled admin, so they do not reveal themselves.
 - A password change or reset ends every session of that account (the person signs in again).
 - The last enabled admin cannot be disabled or demoted (enforced in accounts.py).
@@ -12,7 +16,7 @@
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
 
 from . import (accounts, audit, auth, identities, invites, notifications, org, passwords, personal, push, retirement,
-               sessions, ui)
+               sessions, ui, workspaces)
 from .db import get_db
 
 bp = Blueprint("admin", __name__)
@@ -35,14 +39,25 @@ def _target(db, account_id):
     return account
 
 
+def _workspace_names(db):
+    """-> {account id: [names of the workspaces it belongs to]} for the accounts list; empty before init-db."""
+    found = workspaces._read(db, lambda: db.query("SELECT m.account_id, w.name FROM workspace_member m"
+                                                   " JOIN workspace w ON w.id = m.workspace_id ORDER BY w.name"))
+    out = {}
+    for r in ([] if found is workspaces._MISSING else found):
+        out.setdefault(r["account_id"], []).append(r["name"])
+    return out
+
+
 def _list_page(error=None, status=200, form_email="", link=None):
     """`link`: {'email', 'link', 'kind'} to show a just-made one-time link once."""
     db = get_db()
     seen, counts = accounts.last_active(db), accounts.project_counts(db)
     q = (request.args.get("q") or "").strip().lower()[:accounts.MAX_EMAIL]
     titles = org.names_by_account(db)
+    in_workspaces = _workspace_names(db)
     rows = [dict(a, pending=not invites.has_password(a), last_active=seen.get(a["id"]), projects=counts.get(a["id"], 0),
-                 designation=titles.get(a["id"]))
+                 designation=titles.get(a["id"]), workspaces=in_workspaces.get(a["id"], []))
             for a in accounts.list_all(db)]
     total = len(rows)
     if q:
@@ -78,6 +93,35 @@ def account_add():
         return _list_page(error=str(exc), status=400, form_email=email.strip()[:accounts.MAX_EMAIL])
     audit.record(db, "account.create", _at(), account_id=g.account["id"],
                  detail={"target_id": created["id"], "email": created["email"], "role": created["role"], "via": "invite"})
+    raw = invites.issue(db, created["id"], "invite", g.account["id"], auth.now())
+    audit.record(db, "invite.create", _at(), account_id=g.account["id"],
+                 detail={"target_id": created["id"], "email": created["email"]})
+    db.commit()
+    return _list_page(link={"email": created["email"], "link": invites.link(raw), "kind": "invite"})
+
+
+@bp.post("/admin/accounts/personal")
+def account_personal():
+    """A personal account: the person, no password (a one-time link instead) and a personal workspace they own alone."""
+    _require_admin()
+    db = get_db()
+    email, name = request.form.get("email", ""), request.form.get("name", "")
+    try:
+        if not workspaces.ready(db):
+            raise accounts.AccountError("workspaces need a database update: a person runs python -m central init-db")
+        label = accounts.clean_name(name)
+        created = invites.create_account(db, email, now=_at(), join_default=False)
+        if label:
+            accounts.set_name(db, created["id"], label)
+        workspace = workspaces.create_personal(db, created, label, g.account["id"], _at())
+    except (accounts.AccountError, workspaces.WorkspaceError) as exc:
+        return _list_page(error=str(exc), status=400, form_email=email.strip()[:accounts.MAX_EMAIL])
+    audit.record(db, "account.create", _at(), account_id=g.account["id"],
+                 detail={"target_id": created["id"], "email": created["email"], "role": created["role"],
+                         "kind": "personal", "workspace_id": workspace["id"]})
+    audit.record(db, "workspace.create", _at(), account_id=g.account["id"],
+                 detail={"workspace_id": workspace["id"], "slug": workspace["slug"], "kind": "personal",
+                         "owner_id": created["id"]})
     raw = invites.issue(db, created["id"], "invite", g.account["id"], auth.now())
     audit.record(db, "invite.create", _at(), account_id=g.account["id"],
                  detail={"target_id": created["id"], "email": created["email"]})

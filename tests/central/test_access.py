@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from central import access, accounts, audit, db, projects
+from central import access, accounts, audit, db, projects, workspaces
 
 PW = 'violet-anchor-58-tide'
 START = datetime.datetime(2026, 10, 31, 9, 0, tzinfo=datetime.timezone.utc)
@@ -178,7 +178,8 @@ def test_only_admins_create_projects(world, conn):
     gamma = projects.get_by_slug(conn, 'gamma')
     [row] = audit.rows(conn, 'project.create')
     assert row['account_id'] == world['accounts']['admin']['id'] and row['project_id'] == gamma['id']
-    assert row['detail'] == {'slug': 'gamma', 'name': 'Gamma', 'repo_url': REPO, 'department_id': None}
+    assert row['detail'] == {'slug': 'gamma', 'name': 'Gamma', 'repo_url': REPO, 'department_id': None,
+                             'workspace_id': workspaces.DEFAULT_ID}
     assert gamma['repo_url'] == REPO
 
 

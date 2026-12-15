@@ -7,6 +7,9 @@ tool does not exist, so the tools never drift behind the pages.
 # page endpoint -> the tool that does the same thing
 TOOL_FOR = {
     "admin.account_add": "create_account",
+    "admin.account_personal": "create_personal_account",
+    "invite_requests.approve_post": "decide_invite_request",
+    "invite_requests.decline_post": "decide_invite_request",
     "admin.account_designation": "set_account_designation",
     "admin.department_managers": "set_department_managers",
     "admin.department_save": "save_department",
@@ -81,6 +84,7 @@ WEB_ONLY = {
     "oauth.token_post": "machine endpoint: MCP clients exchange codes for tokens (OAuth)",
     "auth.signout": "signing out is the web's",
     "auth.theme_post": "a browser display setting",
+    "invite_requests.submit": "the public request form is for a visitor in a browser, with no account to act as (admins decide with decide_invite_request)",
     "invites.accept_post": "a person accepts an invite and sets a password on the page",
     "mcp.mcp_token_create": "a token never mints another token",
     "mcp.mcp_token_revoke": "a person revokes a token where they made it (admins: revoke_account_tokens)",
@@ -100,4 +104,10 @@ WEB_ONLY = {
     "todos.todo_file_delete": "deletes stay on the web",
     "todos.todo_link_delete": "deletes stay on the web",
     "todos.todo_send": "sending a to-do to a project is done on the page (add_task makes a task)",
+    "workspace_pages.workspace_create": "making a team workspace is a platform admin's act on the page (list_workspaces reads them)",
+    "workspace_pages.workspace_disabled": "disabling a workspace cuts every member off, so it is asked for on the page",
+    "workspace_pages.member_add": "a workspace's members are managed on its page, where a new person's link is shown once",
+    "workspace_pages.member_reinvite": "a workspace's members are managed on its page, where a new person's link is shown once",
+    "workspace_pages.member_role": "a workspace's members are managed on its page",
+    "workspace_pages.member_remove": "removing a person from a workspace is asked for on its page",
 }

@@ -271,6 +271,9 @@ def store(db, project, events, at):
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
         known = seen.get(clean["id"])
         if known is None:
+            # Event ids are the table's key across every project (and workspace, decision record 0016), 128-bit random ones
+            # made by the runner. An id another project already holds answers the same 409 as a different body in this
+            # one, which says nothing about the other project, so this lookup stays platform-wide on purpose.
             row = db.query_one("SELECT project_id, body_hash FROM event WHERE id = ?", (clean["id"],))
             known = (row["project_id"], row["body_hash"]) if row else None
         if known is not None:

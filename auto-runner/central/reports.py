@@ -19,7 +19,7 @@ import secrets
 
 from flask import Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for
 
-from . import audit, auth, ingest, projects, ratelimit, sessions, summary, tasks, ui
+from . import audit, auth, ingest, projects, ratelimit, sessions, summary, tasks, ui, workspaces
 from .access import project_access
 from .db import get_db
 
@@ -171,6 +171,8 @@ def shared(token):
     project = db.query_one("SELECT * FROM project WHERE id = ?", (link["project_id"],)) if link else None
     row = db.query_one("SELECT * FROM project_task WHERE id = ?", (link["task_id"],)) if link else None
     if not link or not project or not project.get("client_links") or not row or row["status"] != "done":
+        abort(404)
+    if workspaces.is_disabled(db, project):                 # a disabled workspace's client links stop too (0016)
         abort(404)
     response = make_response(render_template("share.html", client=client_of(db, project, row, moment)))
     response.headers["Cache-Control"] = "no-store"

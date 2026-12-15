@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_tabs.html" import admin_tabs %}
+{% block title %}Workspaces{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="lead">Accounts of everyone who can sign in, the log of every notification sent, and where runners got stuck.</p>
+{{ admin_tabs('workspaces') }}
+<div class="page-head">
+  <div><h2>Workspaces</h2><p class="lead">A workspace is a tenant: its members see its projects and nothing else. People and
+    their accounts are shared, so one email can belong to several workspaces. A personal workspace belongs to one person and is
+    made together with their account (Accounts &rsaquo; Add personal account).</p></div>
+</div>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% if not ready %}
+<p class="alert" role="alert">Workspaces need a database update: a person runs <code>python -m central init-db</code> once. Until then every project is in the default workspace.</p>
+{% else %}
+<form method="post" action="{{ url_for('workspace_pages.workspace_create') }}" class="stack-form form-card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="w-name">Name</label>
+  <input id="w-name" name="name" type="text" maxlength="200" required value="{{ form.name or '' }}" placeholder="Acme Ltd">
+  <label for="w-slug">Slug (lower-case letters, digits and dashes)</label>
+  <input id="w-slug" name="slug" type="text" maxlength="64" required pattern="[a-z0-9][a-z0-9-]*" value="{{ form.slug or '' }}" placeholder="acme">
+  <div class="row-actions"><button type="submit" class="btn primary">Create team workspace</button></div>
+</form>
+{% endif %}
+{% if rows %}
+<div class="list">
+  {% for w in rows %}
+  <div class="list-row">
+    <div class="grow"><strong><a href="{{ url_for('workspace_pages.workspace_page', slug=w.slug) }}">{{ w.name }}</a></strong> <code>{{ w.slug }}</code>
+      <div class="row-sub muted">{{ w.members }} member{{ "s" if w.members != 1 }} · {{ w.projects }} project{{ "s" if w.projects != 1 }}{% if w.kind == "personal" %} · personal{% endif %}</div></div>
+    {% if w.disabled %}{{ ui.status("account", "disabled") }}{% endif %}
+    <form method="post" action="{{ url_for('workspace_pages.workspace_disabled', slug=w.slug) }}"{% if not w.disabled %} data-confirm="Disable the workspace {{ w.name }}?" data-confirm-detail="Every member loses access to its projects at once (they get 404) and its machine tokens and client links stop. Nothing is deleted; enable it again to bring everything back." data-confirm-action="Disable"{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="disabled" value="{{ '0' if w.disabled else '1' }}">
+      <button type="submit" class="btn{{ ' danger' if not w.disabled }}">{{ "Enable" if w.disabled else "Disable" }}</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% elif ready %}
+{{ ui.empty("No workspace yet.") }}
+{% endif %}
+{% endblock %}

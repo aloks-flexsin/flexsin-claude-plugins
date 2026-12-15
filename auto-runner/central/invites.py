@@ -37,16 +37,22 @@ def has_password(account):
     return bool(account) and account["password_hash"] != NO_PASSWORD
 
 
-def create_account(db, email, role="user", now=None):
-    """Create and commit an account that has no password yet; return its row."""
+def create_account(db, email, role="user", now=None, join_default=True):
+    """Create and commit an account that has no password yet; return its row. It joins the default workspace unless
+    `join_default` is False: a caller that puts the person in a workspace of its own (a project's invite, a personal
+    account) passes False so they do not also land in the default one."""
     if role not in accounts.INVITE_ROLES:
         raise accounts.AccountError("role must be one of %s" % ", ".join(accounts.INVITE_ROLES))
     email = accounts.normalize_email(email)
     if accounts.find_by_email(db, email) is not None:
         raise accounts.AccountError("an account with that email already exists")
     account_id = secrets.token_hex(16)
+    at = now or accounts.now_iso()
     db.execute("INSERT INTO account (id, email, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-               (account_id, email, NO_PASSWORD, role, 0, now or accounts.now_iso()))
+               (account_id, email, NO_PASSWORD, role, 0, at))
+    if join_default:
+        from . import workspaces                       # it imports accounts, as this module does
+        workspaces.join_default(db, account_id, role, at)
     db.commit()
     return accounts.get(db, account_id)
 

@@ -104,12 +104,13 @@ class HttpWorld:
         return self.root / project / '.auto'
 
     def _project(self, slug):
-        from central import projects, tokens
+        from central import projects, tokens, workspaces
         if slug not in self.projects:
             p = projects.create(self.conn, slug, slug.title(), self.AT, f'https://github.com/example/{slug}.git')
             owner = secrets.token_hex(16)
             self.conn.execute('INSERT INTO account (id, email, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)',
                               (owner, f'owner@{slug}.example.com', 'x', 'user', 0, self.AT))
+            workspaces.join_default(self.conn, owner, 'user', self.AT)       # a person belongs to a workspace (record 0016)
             self.conn.execute('INSERT INTO member (project_id, account_id, role, created_at) VALUES (?, ?, ?, ?)',
                               (p['id'], owner, 'owner', self.AT))
             self.conn.commit()

@@ -14,7 +14,7 @@ import json
 
 from flask import current_app, g, request
 
-from . import auth, blockers, notifications, org, projects, push, runners, runs, tasks, ui
+from . import accounts, auth, blockers, invite_requests, notifications, org, projects, push, runners, runs, tasks, ui, workspaces
 from .db import get_db
 
 RECENT = 12
@@ -52,7 +52,8 @@ def project_nav(db, project, account, role, now):
             "can_manage": projects.allows(role, "owner"), "can_tokens": projects.allows(role, "manager"),
             "open_tasks": sum(n for s, n in by.items() if s not in ("done", "done_elsewhere", "closed", "rejected")),
             "approval": by.get("plan_review", 0), "live_runs": live, "blockers": waiting,
-            "show_slug": projects._slugify(project["name"]) != project["slug"]}
+            "show_slug": projects._slugify(project["name"]) != project["slug"],
+            "workspace": workspaces.labels(db, account).get(workspaces.workspace_id_of(project))}
 
 
 # ---------- Board: recent activity ----------
@@ -206,6 +207,8 @@ def init_app(app):
                "notif_count": notifications.unread_count(db, account["id"]),
                "side": side_projects(db, account, g.project["slug"] if g.get("project") else None),
                "todo_due": _todo_due(db, account)}
+        if account["role"] == accounts.ADMIN_ROLE:                    # the Admin menu's count of invite requests (0016)
+            out["invite_pending"] = invite_requests.pending_count(db)
         # Queue item A1: the "turn on push" bar on every signed-in page except the Account page (its own section).
         if push.configured() and request.endpoint != "admin.account_page":
             out["push_ask_key"] = (current_app.config.get("CENTRAL_VAPID_PUBLIC_KEY") or "").strip()

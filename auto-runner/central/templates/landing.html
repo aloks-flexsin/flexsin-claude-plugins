@@ -1,0 +1,252 @@
+{% extends "site_base.html" %}
+{% block title %}Cairnwright: unattended Claude Code work, tested and on the record{% endblock %}
+{% block description %}Cairnwright runs Claude Code tasks unattended, each in its own git worktree, tested before it is committed and delivered as a pull request. When it cannot decide, it stops and asks, and what it learned stays on the record.{% endblock %}
+{% block og_title %}Cairnwright: unattended Claude Code work, tested and on the record{% endblock %}
+{% block og_description %}Each task in its own git worktree, tested before it is committed, delivered as a pull request. A person is asked only when it cannot decide.{% endblock %}
+{% block og_image %}
+{%- set card = public_url('/static/site/og.png') %}
+{%- if card %}
+<meta property="og:image" content="{{ card }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Dark stones falling toward a line of lanterns beside a pale trail, under stars.">
+{%- endif %}
+{% endblock %}
+{% block head %}
+<script src="{{ site_asset('cairnwright.js') }}" defer></script>
+{% endblock %}
+{% block body_attrs %} class="site"{% endblock %}
+{% block body %}
+<canvas id="trail-canvas" class="trail-canvas" aria-hidden="true"></canvas>
+
+<header class="site-head">
+  <div class="head-in">
+    <a class="wordmark" href="#top">{{ brand_mark(28) }}<span>{{ BRAND_NAME }}</span></a>
+    <nav class="head-nav" aria-label="Page sections">
+      <a href="#queue">The trail</a>
+      <a href="#keeps">What it keeps</a>
+      <a href="#teams">Teams</a>
+      <a href="#review">Review</a>
+    </nav>
+    <div class="head-cta">
+      <a class="link-quiet" href="{{ url_for('auth.signin') }}">Sign in</a>
+      <a class="btn small primary" href="#invite">Request an invite</a>
+    </div>
+  </div>
+</header>
+
+<nav class="rail" aria-label="Stations of the trail">
+  <ol>
+    <li><a href="#queue" data-rail="1"><span class="sr">Station 1, queue</span></a></li>
+    <li><a href="#worktree" data-rail="2"><span class="sr">Station 2, worktree</span></a></li>
+    <li><a href="#tests" data-rail="3"><span class="sr">Station 3, tests</span></a></li>
+    <li><a href="#blocker" data-rail="4"><span class="sr">Station 4, blocker</span></a></li>
+    <li><a href="#cairn" data-rail="5"><span class="sr">Station 5, cairn</span></a></li>
+  </ol>
+</nav>
+
+<main id="main" tabindex="-1">
+<div class="trail" data-trail>
+
+  <section class="stop hero side-left" id="top" data-stop="0" data-side="left" tabindex="-1" aria-labelledby="hero-title">
+    <div class="panel hero-panel">
+      <p class="eyebrow">A trail for unattended work</p>
+      <h1 id="hero-title"><span class="h1-name">{{ BRAND_NAME }}</span><span class="h1-line">Leave the task. Come back to a tested pull request, and the trail that led to it.</span></h1>
+      <p class="lede">Cairnwright runs your Claude Code tasks unattended: each in its own git worktree, tested before it is committed, delivered as a pull request. When it cannot decide, it stops and asks. What it learned stays on the record.</p>
+      <div class="cta">
+        <a class="btn primary" href="#invite">Request an invite</a>
+        <a class="btn" href="{{ url_for('auth.signin') }}">Sign in</a>
+      </div>
+      <p class="fine">Invite-only. Scroll to follow one task along the trail.</p>
+    </div>
+    <a class="scroll-cue" href="#queue"><span class="sr">Start the trail: station 1, queue</span><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  </section>
+
+  <section class="stop station side-right" id="queue" data-stop="1" data-side="right" tabindex="-1" aria-labelledby="queue-title">
+    <div class="panel">
+      <p class="tag"><span class="num">01</span> Queue</p>
+      <h2 id="queue-title">Every task starts as a rough stone</h2>
+      <p>Tasks live on Cairnwright, not in anyone's terminal. Add one on the page, or just tell your Claude what you need. Each task gets a written plan, and the server checks that plan before a line of code is written.</p>
+      <figure class="fb-art" role="img" aria-label="Rough stones drifting down toward a line of lanterns.">
+        <svg viewBox="0 0 320 150" focusable="false" aria-hidden="true">
+          <path class="f-rough" d="M38 22l15-7 13 9-3 15-16 4-11-11z"/>
+          <path class="f-rough" d="M104 12l12-5 11 7-2 12-13 3-9-8z"/>
+          <path class="f-rough" d="M170 36l17-6 12 10-4 14-17 3-10-12z"/>
+          <path class="f-rough" d="M236 14l13-6 12 8-3 13-15 4-9-9z"/>
+          <path class="f-rough" d="M82 70l12-5 10 7-2 11-12 3-8-7z"/>
+          <path class="f-rough" d="M212 74l14-5 11 8-3 12-14 3-8-9z"/>
+          <path class="f-trace" d="M60 50v14M134 36v18M186 62v12M254 42v14M112 92v10M232 98v10"/>
+          <path class="f-ground" d="M14 130H306"/>
+          <circle class="f-halo" cx="40" cy="126" r="8"/><circle class="f-lantern" cx="40" cy="126" r="3.5"/>
+          <circle class="f-halo" cx="92" cy="126" r="8"/><circle class="f-lantern" cx="92" cy="126" r="3.5"/>
+          <circle class="f-halo" cx="144" cy="126" r="8"/><circle class="f-lantern" cx="144" cy="126" r="3.5"/>
+          <circle class="f-halo" cx="196" cy="126" r="8"/><circle class="f-lantern" cx="196" cy="126" r="3.5"/>
+          <circle class="f-halo" cx="248" cy="126" r="8"/><circle class="f-lantern" cx="248" cy="126" r="3.5"/>
+          <circle class="f-halo" cx="292" cy="126" r="8"/><circle class="f-lantern" cx="292" cy="126" r="3.5"/>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stop station side-left" id="worktree" data-stop="2" data-side="left" tabindex="-1" aria-labelledby="worktree-title">
+    <div class="panel">
+      <p class="tag"><span class="num">02</span> Worktree</p>
+      <h2 id="worktree-title">Each task gets its own chamber</h2>
+      <p>The work happens in a separate git worktree, on its own branch, next to your checkout and never inside it. Two tasks cannot step on each other, and your own edits stay yours. When the task is finished the worktree is removed.</p>
+      <figure class="fb-art" role="img" aria-label="Three separate chambers, each holding one stone.">
+        <svg viewBox="0 0 320 150" focusable="false" aria-hidden="true">
+          <rect class="f-chamber" x="14" y="26" width="86" height="92" rx="3"/>
+          <rect class="f-chamber" x="117" y="26" width="86" height="92" rx="3"/>
+          <rect class="f-chamber" x="220" y="26" width="86" height="92" rx="3"/>
+          <path class="f-rough" d="M38 78l15-7 13 9-3 15-16 4-11-11z"/>
+          <path class="f-rough" d="M141 78l15-7 13 9-3 15-16 4-11-11z"/>
+          <path class="f-rough" d="M244 78l15-7 13 9-3 15-16 4-11-11z"/>
+          <path class="f-ground" d="M6 124H314"/>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stop station side-right" id="tests" data-stop="3" data-side="right" tabindex="-1" aria-labelledby="tests-title">
+    <div class="panel">
+      <p class="tag"><span class="num">03</span> Tests</p>
+      <h2 id="tests-title">Nothing is kept untested</h2>
+      <p>Each step runs the tests it can affect and is committed only when they pass: one commit per stone. A step that goes red is fixed or stopped, never committed. The project's checks run again on the pull request.</p>
+      <figure class="fb-art" role="img" aria-label="A stone, rough on one side and polished on the other, with a sweep of light between them.">
+        <svg viewBox="0 0 320 150" focusable="false" aria-hidden="true">
+          <rect class="f-chamber" x="70" y="22" width="180" height="100" rx="3"/>
+          <path class="f-rough" d="M118 94l8-25 20-9 14 4v48l-30 4-12-8z"/>
+          <path class="f-bone" d="M160 64c22 0 38 14 38 32s-16 28-38 28z"/>
+          <path class="f-sweep" d="M160 28V118"/>
+          <path class="f-tick" d="M214 52l7 7 14-15"/>
+          <path class="f-ground" d="M6 128H314"/>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stop station side-left" id="blocker" data-stop="4" data-side="left" tabindex="-1" aria-labelledby="blocker-title">
+    <div class="panel">
+      <p class="tag tag-amber"><span class="num">04</span> Blocker</p>
+      <h2 id="blocker-title">When it cannot decide, it stops and asks</h2>
+      <p>A blocker is a question with options and a recommendation. It waits on a page, and in a notification, for someone who is allowed to answer. The answer goes back to the runner, which carries on exactly where it stopped. It does not guess.</p>
+      <figure class="fb-art" role="img" aria-label="An amber stone waiting while a small figure with a lantern walks toward it.">
+        <svg viewBox="0 0 320 150" focusable="false" aria-hidden="true">
+          <rect class="f-chamber" x="40" y="26" width="120" height="92" rx="3"/>
+          <circle class="f-amber-halo" cx="100" cy="86" r="30"/>
+          <path class="f-amber" d="M80 94l9-26 21-8 15 5v46l-32 5-13-9z"/>
+          <path class="f-trace" d="M190 108H168"/>
+          <path class="f-figure" d="M222 118l8-46 8 46z"/>
+          <circle class="f-figure" cx="230" cy="62" r="7"/>
+          <circle class="f-halo" cx="206" cy="92" r="12"/><circle class="f-lantern" cx="206" cy="92" r="4.5"/>
+          <path class="f-trace" d="M212 94l12 4"/>
+          <path class="f-ground" d="M6 124H314"/>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stop station side-right" id="cairn" data-stop="5" data-side="right" tabindex="-1" aria-labelledby="cairn-title">
+    <div class="panel">
+      <p class="tag"><span class="num">05</span> Cairn</p>
+      <h2 id="cairn-title">Green work becomes the cairn</h2>
+      <p>A tested branch becomes a pull request. When its required checks are green the Supervisor merges it, or a person does when the project is in manual mode. Merged work is the cairn: stone on stone, each one a commit someone can find again.</p>
+      <figure class="fb-art" role="img" aria-label="Five stones stacked on a ridge under stars.">
+        <svg viewBox="0 0 320 150" focusable="false" aria-hidden="true">
+          <circle class="f-star" cx="30" cy="22" r="1.4"/><circle class="f-star" cx="84" cy="40" r="1.1"/><circle class="f-star" cx="262" cy="26" r="1.4"/>
+          <circle class="f-star" cx="292" cy="58" r="1"/><circle class="f-star" cx="214" cy="14" r="1.1"/><circle class="f-star" cx="120" cy="16" r="1"/>
+          <path class="f-ridge" d="M0 132C70 126 110 112 160 112S250 126 320 132V150H0z"/>
+          <ellipse class="f-bone" cx="160" cy="106" rx="42" ry="10"/>
+          <ellipse class="f-bone" cx="162" cy="92" rx="33" ry="9"/>
+          <ellipse class="f-bone" cx="159" cy="79" rx="25" ry="8"/>
+          <ellipse class="f-bone" cx="161" cy="68" rx="18" ry="7"/>
+          <ellipse class="f-amber" cx="160" cy="58" rx="12" ry="6"/>
+        </svg>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stop station side-left" id="keeps" data-stop="6" data-side="left" tabindex="-1" aria-labelledby="keeps-title">
+    <div class="panel wide">
+      <p class="tag"><span class="num">&middot;</span> What it keeps</p>
+      <h2 id="keeps-title">The cairn is also the memory</h2>
+      <p>Whoever walks the trail next, a person or another Claude, starts with the history instead of a blank page. Nothing is deleted: an edit keeps the earlier version and the reason for it.</p>
+      <ul class="keeps">
+        <li><strong>Tasks</strong> <span>who asked, who claimed it, what happened.</span></li>
+        <li><strong>Plans</strong> <span>what was intended, who approved it and why.</span></li>
+        <li><strong>Blockers</strong> <span>the question, the options, the answer and who gave it.</span></li>
+        <li><strong>Project memory</strong> <span>decisions and the reason for them, systems, client commitments, incidents, and who holds which access. It lists where a secret is kept, never the secret.</span></li>
+        <li><strong>Handover</strong> <span>when someone leaves, what they held stays open until someone new holds it, or it is accepted as it is.</span></li>
+      </ul>
+    </div>
+  </section>
+
+</div>
+
+<section class="plain" id="teams" tabindex="-1" aria-labelledby="teams-title">
+  <div class="wrap">
+    <p class="tag"><span class="num">&middot;</span> For teams</p>
+    <h2 id="teams-title">A workspace for each team, an account for each person</h2>
+    <div class="cols">
+      <div>
+        <h3>Invite-only, on purpose</h3>
+        <p>There is no sign-up form. You ask for an invite, and an administrator decides. If you are approved, you set your own password through a one-time link. No password is ever shared.</p>
+      </div>
+      <div>
+        <h3>Each team in its own workspace</h3>
+        <p>A team's projects, people and history live in its workspace. A project you are not part of does not show up for you at all, not even by name.</p>
+      </div>
+      <div>
+        <h3>Personal accounts</h3>
+        <p>Someone who works alone gets a personal account that an administrator creates for them, with a workspace of their own. They can still be added to a team's workspace later.</p>
+      </div>
+      <div>
+        <h3>Roles inside a project</h3>
+        <p>Owners, managers, developers and viewers. The role decides who may answer a blocker, who may run work and who may only read.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plain alt" id="review" tabindex="-1" aria-labelledby="review-title">
+  <div class="wrap">
+    <p class="tag"><span class="num">&middot;</span> How work reaches review</p>
+    <h2 id="review-title">From a plan to a merged pull request</h2>
+    <ol class="flow">
+      <li><strong>Plan</strong> <span>written, then checked before any code.</span></li>
+      <li><strong>Worktree</strong> <span>its own branch, apart from your checkout.</span></li>
+      <li><strong>Tests</strong> <span>one tested commit per step.</span></li>
+      <li><strong>Pull request</strong> <span>opened against your main branch, never pushed to it.</span></li>
+      <li><strong>Merge</strong> <span>by the Supervisor once the required checks are green.</span></li>
+    </ol>
+    <div class="cols two">
+      <div>
+        <h3>Autonomy is the default</h3>
+        <p>In the default setting the Supervisor decides the plan and merges a green pull request without waiting for you. You hear about what needs a person, not about every step.</p>
+      </div>
+      <div>
+        <h3>Manual mode, when you ask</h3>
+        <p>Switch a project, or a single task, to manual and a person approves the plan and merges, as before.</p>
+      </div>
+    </div>
+    <p class="note">Some things stay a person's call in either mode: production data and destructive migrations, new secrets or paid accounts, and licences you have not approved.</p>
+  </div>
+</section>
+
+<section class="plain invite" id="invite" tabindex="-1" aria-labelledby="invite-title">
+  <div class="wrap narrow">
+    <p class="tag"><span class="num">&middot;</span> Invite</p>
+    <h2 id="invite-title">Request an invite</h2>
+    <p>Tell us who you are and what you would use it for. An administrator reads every request. If it is approved, they send you a one-time link to set your own password.</p>
+    {% include "_request_invite_form.html" %}
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <p><strong>{{ BRAND_NAME }}</strong> is made by Flexsin.</p>
+    <p class="foot-links"><a href="{{ url_for('auth.signin') }}">Sign in</a> <a href="{{ url_for('invite_requests.page') }}">Request an invite</a></p>
+  </div>
+</footer>
+{% endblock %}

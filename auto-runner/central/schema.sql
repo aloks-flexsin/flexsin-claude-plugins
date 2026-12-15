@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS project (
     client_shows_cost INTEGER NOT NULL DEFAULT 0,  -- 1: a task's Client view shows its time and cost (task #35)
     client_links INTEGER NOT NULL DEFAULT 0,       -- 1: managers may share a done task's Client view by link (task #35)
     client_shows_tokens INTEGER NOT NULL DEFAULT 0, -- 1: the client timesheet lists each task's tokens (timesheet.py)
-    department_id VARCHAR(64)                       -- its department (org.py); NULL: none
+    department_id VARCHAR(64),                      -- its department (org.py); NULL: none
+    workspace_id VARCHAR(64)                        -- its workspace (workspaces.py); NULL: the default workspace
 );
 
 CREATE TABLE IF NOT EXISTS member (
@@ -656,4 +657,44 @@ CREATE TABLE IF NOT EXISTS knowledge_handover (
     resolved_at VARCHAR(32),
     created_at VARCHAR(32) NOT NULL,
     UNIQUE (project_id, account_id, item_ref)
+);
+
+-- Workspaces (decision record 0016, workspaces.py): the tenant. An account is global and membership is per workspace.
+-- A project belongs to one workspace, and project.workspace_id NULL means the default workspace (id wks_default).
+-- kind is team or personal (one person, made by a platform admin). role is owner, admin or member.
+CREATE TABLE IF NOT EXISTS workspace (
+    id VARCHAR(64) PRIMARY KEY,
+    slug VARCHAR(64) NOT NULL UNIQUE,
+    name VARCHAR(200) NOT NULL,
+    kind VARCHAR(16) NOT NULL DEFAULT 'team',
+    disabled INTEGER NOT NULL DEFAULT 0,
+    created_at VARCHAR(32) NOT NULL,
+    created_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_member (
+    workspace_id VARCHAR(64) NOT NULL REFERENCES workspace (id) ON DELETE CASCADE,
+    account_id VARCHAR(64) NOT NULL REFERENCES account (id) ON DELETE CASCADE,
+    role VARCHAR(16) NOT NULL DEFAULT 'member',
+    created_at VARCHAR(32) NOT NULL,
+    PRIMARY KEY (workspace_id, account_id)
+);
+
+-- Invite requests (decision record 0016, section 4; invite_requests.py): a visitor asks a platform admin for an invite.
+-- A request never creates an account by itself. status is pending, approved or declined. The email is normalised
+-- (accounts.normalize_email). One pending row per email is kept by the code (a partial unique index is not portable), so
+-- its indexes (db.INVITE_REQUEST_INDEXES) are not unique. No IP address is stored. account_id and workspace_id are set when an admin approves.
+CREATE TABLE IF NOT EXISTS invite_request (
+    id VARCHAR(64) PRIMARY KEY,
+    email VARCHAR(320) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    company VARCHAR(200),
+    note VARCHAR(1000),
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    created_at VARCHAR(32) NOT NULL,
+    decided_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    decided_at VARCHAR(32),
+    decision_note VARCHAR(500),
+    account_id VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    workspace_id VARCHAR(64) REFERENCES workspace (id) ON DELETE SET NULL
 );

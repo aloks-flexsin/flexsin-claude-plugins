@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}{{ ws.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ ws.name }}</h1>
+    <p class="lead">{% if personal %}A personal workspace: it belongs to one person and takes no one else.{% else %}The people and projects of this workspace. Only its members see its projects.{% endif %}
+      {% if platform %}<a href="{{ url_for('workspace_pages.admin_page') }}">All workspaces</a>{% endif %}</p></div>
+  {% if ws.disabled %}{{ ui.status("account", "disabled") }}{% endif %}
+</div>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% if invite %}
+<div class="result-card" role="status">
+  <p><strong>{{ "Invited" if invite.new else "New link for" }} {{ invite.email }}.</strong>
+    Send them this link (chat or email). It is shown only now, works once and expires in {{ lifetime_hours }} hours; they set their own password with it.</p>
+  {{ ui.copy_field("Invite link for " ~ invite.email, invite.link, "invite-link") }}
+</div>
+{% endif %}
+<div class="stack">
+<section class="block">
+  <div class="block-head">
+    <h2>People <span class="muted">{{ members | length }}</span></h2>
+    {% if not personal %}
+    <details class="pop" id="invite"{% if error and form_email %} open{% endif %}>
+      <summary class="btn primary">Add a person</summary>
+      <form method="post" action="{{ url_for('workspace_pages.member_add', slug=ws.slug) }}" class="pop-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="m-email">Email</label>
+        <input id="m-email" type="email" name="email" value="{{ form_email }}" required placeholder="name@company.com">
+        <label for="m-role">Role in this workspace</label>
+        <select id="m-role" name="role">{% for r in roles %}{% if r != "owner" or can_owner %}<option value="{{ r }}"{% if r == "member" %} selected{% endif %}>{{ role_labels[r] }}</option>{% endif %}{% endfor %}</select>
+        <button type="submit" class="btn primary">Add</button>
+        <p class="muted small">Someone new gets an account and you get a one-time link to send them. Someone with an account is added at once.</p>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  <div class="list">
+    {% for m in members %}
+    <div class="list-row">
+      {{ ui.person(m.email, m.name, m.email) }}
+      <span class="muted nowrap grow-sm">{% if m.disabled %}<span class="chip tone-neutral"><span class="mark square" aria-hidden="true"></span>Disabled</span>{% elif m.last_active %}active {{ ui.when(m.last_active) }}{% else %}not active recently{% endif %}</span>
+      {% if personal %}<span class="pill">{{ role_labels[m.role] }}</span>{% else %}
+      {% if m.role != "owner" or can_owner %}
+      <form method="post" action="{{ url_for('workspace_pages.member_role', slug=ws.slug, account_id=m.account_id) }}" class="inline role-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="role" aria-label="Role for {{ m.email }}" data-autosave>
+          {% for r in roles %}{% if r != "owner" or can_owner %}<option value="{{ r }}"{% if r == m.role %} selected{% endif %}>{{ role_labels[r] }}</option>{% endif %}{% endfor %}
+        </select>
+        <button type="submit" class="btn autosave-btn">Save</button>
+      </form>
+      {% else %}<span class="pill">{{ role_labels[m.role] }}</span>{% endif %}
+      {% if m.role != "owner" or can_owner %}
+      <details class="pop row-menu">
+        <summary class="btn" aria-label="More for {{ m.email }}">⋯</summary>
+        <div class="pop-body">
+          <form method="post" action="{{ url_for('workspace_pages.member_remove', slug=ws.slug, account_id=m.account_id) }}" data-confirm="Remove {{ m.email | display_name }} from {{ ws.name }}?" data-confirm-detail="They lose access to every project of this workspace at once and leave those projects. Tasks they are building go back to approved for someone else. Their account and their other workspaces are not affected." data-confirm-action="Remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn danger">Remove from workspace</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% if pending %}
+<section class="block">
+  <div class="block-head"><h2>Pending invites <span class="muted">{{ pending | length }}</span></h2></div>
+  <div class="list">
+    {% for m in pending %}
+    <div class="list-row">
+      {{ ui.person(m.email, None, role_labels[m.role]) }}
+      <span class="muted grow-sm">{% if m.link_expires %}link works until {{ ui.when(m.link_expires) }}{% else %}the link has expired{% endif %}</span>
+      <form method="post" action="{{ url_for('workspace_pages.member_reinvite', slug=ws.slug, account_id=m.account_id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn">New invite link</button>
+      </form>
+      {% if not personal %}
+      <form method="post" action="{{ url_for('workspace_pages.member_remove', slug=ws.slug, account_id=m.account_id) }}" class="inline" data-confirm="Remove {{ m.email }} from {{ ws.name }}?" data-confirm-detail="The invite stops being useful: they would have no workspace. Their account stays." data-confirm-action="Remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn danger">Remove</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+<section class="block">
+  <div class="block-head"><h2>Projects <span class="muted">{{ projects | length }}</span></h2></div>
+  {% if projects %}
+  <div class="list">
+    {% for p in projects %}
+    <div class="list-row">
+      <div class="grow"><strong><a href="{{ url_for('tasks.tasks_page', slug=p.slug) }}">{{ p.name }}</a></strong> <code>{{ p.slug }}</code>
+        <div class="row-sub muted">{{ (p.repo_url or "no repository yet") | replace("https://", "") | replace(".git", "") | replace("%20", " ") }}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  {{ ui.empty("No project in this workspace yet. An owner or admin creates one on Projects.") }}
+  {% endif %}
+</section>
+</div>
+{% endblock %}

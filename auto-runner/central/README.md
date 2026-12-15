@@ -1,4 +1,6 @@
-# auto-runner central service
+# Cairnwright: the auto-runner central service
+
+Cairnwright is the product name (decision record 0016): the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker `<!-- flexsin-central setup v2 -->` (and the prose of the block it marks, so a repository set up earlier and one set up now agree), the cookies and the deploy host.
 
 A small Flask service where an unattended run's blockers can be seen and answered away from the terminal, and where the
 runner picks up the answers. It implements `auto-runner/docs/delivery-contract.md` over HTTP; the runner's side is
@@ -22,6 +24,8 @@ and an owner, manager or admin answers it there.
 | `auth.py`, `sessions.py` | Sign-in and sign-out, lockout, server-side sessions, CSRF |
 | `admin.py` | Account administration and own password change |
 | `access.py`, `projects.py` | Projects, members, the access guard, token pages |
+| `workspaces.py`, `workspace_pages.py`, `templates/admin_workspaces.html`, `templates/workspace.html` | Workspaces, the tenants (decision record 0016): the `workspace` and `workspace_member` tables, the access rule every project check goes through (`standing`), the init-db backfill of the default workspace, the guard `require_admin` for `/workspaces/<slug>` and the pages `/admin/workspaces` and `/workspaces/<slug>` |
+| `invite_requests.py`, `templates/request_invite.html`, `templates/_request_invite_form.html`, `templates/admin_invite_requests.html` | Public invite requests (decision record 0016): `/request-invite` and its thank-you, the honeypot, rate limit and pending cap, the `invite_request` table, and the platform admin's `/admin/invite-requests` with approve and decline |
 | `org.py` | The organisation: departments, Delivery Managers, designations; roles kept internal (only admins see them) |
 | `tokens.py` | Per-project API tokens and the `bearer_token(scope)` guard |
 | `ingest.py` | `POST /api/v1/events` |
@@ -50,7 +54,9 @@ and an owner, manager or admin answers it there.
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
-| `brand.py`, `static/brand/` | The Flexsin logo: `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `brand.py`, `static/brand/` | The Cairnwright logo (a small cairn, `icon.svg`; the public page's header shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `site.py`, `templates/site_base.html`, `templates/landing.html` | The public website (decision record 0016, section 5): `/` (`auth.home`) shows the Cairnwright page to someone who is not signed in and redirects a signed-in person to Now; the anonymous page reads no database. `site_asset(name)` is a file of `static/site/` with `?v=<hash of its bytes>`; `/static/site/*` is cached for a year when asked for with `v` and revalidated without it; `GET /robots.txt`; canonical and Open Graph links only when `PUBLIC_URL` is set |
+| `static/site/`, `site-src/` | The page's own stylesheet (`site.css`, its own colour tokens, WCAG AA checked by `tests/central/test_site.py`), the built scene `cairnwright.js` (three.js 0.170.0, procedural geometry only, no textures, models, workers or WASM), the licence note `THIRD-PARTY.txt` and the social card `og.png`; the scene's source and build are in `site-src/` (see "The website scene" below) |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `knowledge-backfill [--project slug]`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -98,6 +104,30 @@ flask --app "central:create_app()" run
 The session cookie is `__Host-` and Secure; browsers that do not treat `http://localhost` as secure will drop it, so sign-in
 may not stick over plain http. The API endpoints do not use the cookie.
 
+## The website scene (decision record 0016, section 5; `site-src/`)
+
+The landing page tells one story over five stations (queue, worktree, tests, blocker, cairn) and ends on a calm wide shot.
+All of it is real HTML; the three.js scene behind it is decoration (`aria-hidden`) and only follows the scroll position.
+It needs no CSP change: one same-origin script, no inline code, no `data:` or `blob:` images.
+
+- **Build.** The committed bundle `static/site/cairnwright.js` is built from `site-src/` (Node 20 or newer):
+  `cd auto-runner/central/site-src && npm ci && npm run build`. The versions are pinned (`three` 0.170.0, `esbuild` 0.28.2,
+  `package-lock.json` committed, `node_modules/` never committed). The build is deterministic: one `iife`, `es2020`,
+  minified, no `eval`, no dynamic import. It prints the size (about 375 KB, 108 KB gzipped). The Python tests do not need
+  Node; they check the committed bundle.
+- **Trimmed shader library.** The scene uses only its own shaders (`src/shaders.js`, no `#include`), so the build drops three's
+  built-in `ShaderChunk`, `UniformsLib` and `ShaderLib` except the colour-space chunk every program needs. Adding a three
+  material that uses `#include` needs that list extended in `build.mjs`.
+- **Cache.** The page links `site.css` and the bundle through `site_asset`, so a changed file has a new `?v=` and the
+  one-year `immutable` cache can never serve an old one. Rebuild, commit the bundle, done.
+- **Fallbacks.** `<html>` gets the class `webgl` or `no-webgl`. With no WebGL, with the `Save-Data` hint, or with JavaScript
+  off, the inline-SVG figures of each station show instead (`.fb-art`). `prefers-reduced-motion` draws one still frame per
+  station and runs no animation loop. The loop is one `requestAnimationFrame`, paused while the tab is hidden or the scene is
+  off screen; the pixel ratio is capped at 2 (1.5 on narrow screens) and phones get fewer instances.
+- **Look at it.** Run the service locally (above) and open `/` signed out. `tests/central/test_site.py` covers the markup,
+  headers, cache rule, licence file, bundle contents and contrast; a real-browser check (frame times, screenshots per
+  station, reduced motion, no WebGL, no JavaScript, keyboard) is not part of the suite and needs a browser with WebGL.
+
 ## Sign-in and access
 
 - **No shared passwords** (decision record 0008, `invites.py`). Nobody types a password for someone else:
@@ -111,10 +141,10 @@ may not stick over plain http. The API endpoints do not use the cookie.
     older one; a disabled account's link does not work. Only its SHA-256 is stored (table `invite`), it is never in the
     audit log, and setting a password with it follows the password policy, ends every session and signs the person in.
     The service sends no email. Audited: `invite.create`, `invite.accept`, `account.password_reset`, `reset.accept`.
-- There is no self sign-up. Five failed sign-ins lock an account for 15 minutes.
+- There is no self sign-up; a visitor may only *ask* for an invite (see Invite requests below). Five failed sign-ins lock an account for 15 minutes.
 - Sessions expire after 12 hours, or 2 hours idle. A password change or reset signs the person out everywhere.
 - Global roles `admin`, `delivery_manager` and `user`; project roles `owner` (shown as **Project Manager**), `manager`,
-  `developer`, `viewer`. Non-members get 404. See "Departments, Delivery Managers and designations" below.
+  `developer`, `viewer`. Non-members, and members of another workspace, get 404 (see Workspaces below). See "Departments, Delivery Managers and designations" below.
 - A third global role, `supervisor`, is for the supervisor account (it reviews and merges; see decision 0010). Create it with
   `python -m central supervisor-create <email>` (asks for the password twice, like `create-admin`). Add it to a project as a
   **manager** member. It is never an assignee and never creates tasks (`tasks._can_run` and `tasks.create` refuse it).
@@ -133,6 +163,94 @@ may not stick over plain http. The API endpoints do not use the cookie.
   The path may have more than two parts and percent-encoded bytes, as Azure DevOps uses
   (`ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`); a part that decodes to `..`, `.`, a slash, a
   backslash or a control character is refused.
+
+### Workspaces (decision record 0016; `workspaces.py`, `workspace_pages.py`)
+A workspace is the tenant: a person sees and reaches only the projects of the workspaces they belong to. Accounts stay
+global (one email, one account) and membership is per workspace.
+- **Access rule.** Every project check (`projects.effective_role`, `visible_to`, `project_access`, the `arp_`, `arm_` and
+  `art_` token guards, notifications, share links) also asks `workspaces.standing`. A project member keeps their project
+  role only while they belong to the project's workspace; a person outside it gets **404, never 403**, on every page,
+  `/api/` route and MCP tool, with the same words as for a project that does not exist. The site admin passes everywhere.
+  An owner or admin of a workspace is the **Project Manager** of every project in that workspace and in no other. A
+  Delivery Manager keeps the shortcut to their departments' projects only in workspaces they belong to.
+- **Default workspace.** `wks_default` (slug `default`) holds every project that had none. A project whose
+  `workspace_id` is NULL is the default workspace's, so code deployed before init-db keeps working: with the workspace
+  tables missing every enabled account counts as a member of the default workspace and nothing is disabled. Emails,
+  project slugs and repository keys stay unique across all workspaces.
+- **Set-password links.** Adding an email to a project or workspace shows a link only when the account was just made,
+  or belongs to no workspace but this one, or the caller is the site admin (`workspaces.may_issue_link`); a pending
+  invitee of another workspace is added without a link, so nobody can sign in as them. A repository clash names the
+  other project only when the caller can see it.
+- **Making and managing.** The site admin makes a team workspace and disables or enables one on `/admin/workspaces`
+  (disabling asks first: its members get 404, its `art_` tokens stop, `arp_` and `arm_` tokens can no longer reach its projects, and its client links 404; nothing is
+  deleted). The workspace page `/workspaces/<slug>` (owner, admin of that workspace, or the site admin; 404 for anyone
+  else) adds a member by email (an existing account at once; a new email gets an account without a password and a link
+  shown once), changes member and admin roles (the owner role only by an owner or the site admin), takes a person out
+  (asks first; they also leave the workspace's projects and their open handover items are opened; the last owner or admin
+  cannot go) and re-issues a link. Adding a person to a project adds them to the project's workspace when they are not in
+  it (audited `workspace.member.add`). Everything is audited: `workspace.create`, `workspace.disable`,
+  `workspace.enable`, `workspace.member.add`, `workspace.member.role`, `workspace.member.remove`, each refusal with
+  `.refused`.
+- **Projects.** The create form and the `create_project` tool take a workspace: the site admin any, an owner or admin of
+  a workspace their own (without a department), a Delivery Manager the workspaces they belong to (in the departments they
+  manage). A person in two or more workspaces sees a small workspace label on project lists and pages.
+- **Personal accounts.** A site admin makes one on Admin > Accounts ("Add personal account") or with the
+  `create_personal_account` tool: a person with no password (a one-time link comes back once, never stored or audited)
+  and a **personal workspace** they own alone. No one else can join it and its owner cannot add anyone or leave it.
+  Self-service sign-up does not exist. Audited as `account.create` (`kind: personal`), `workspace.create` and
+  `invite.create`.
+- **MCP.** `list_workspaces` (every person's workspaces; the site admin sees all with counts), `whoami.workspaces`,
+  `list_projects.workspace` (only for a person in more than one workspace) and `create_personal_account` (site admins).
+- **init-db** (a person runs `python -m central init-db`; this change was not run on production): creates the tables and
+  the column, the default workspace, gives it every project without a workspace, gives every non-agent account that belongs
+  to no workspace a membership (an admin as owner, others as members), gives each agent its owner's workspaces (default
+  when it has none), and adds the workspace membership a project member lacks. Idempotent; a second run changes nothing
+  and does not pull a person of another workspace or a personal account into the default workspace. The counts are printed.
+- **Limits.** An agent cannot join a personal workspace (it would be a second member). The supervisor and agent accounts
+  join a workspace only by the site admin. Admin pages (accounts, org, frictions, retirement, live sessions), `todos.people`
+  and the team timesheet are the site admin's and stay platform-wide, as does the supervisor's `acts_as_supervisor` (a
+  platform service account). Event ids sent to `/api/v1/events` are unique across projects and a clash answers the same
+  whatever the other project is. Accounts created by library code (`accounts.create`, `invites.create_account`) join the
+  default workspace unless the caller passes `join_default=False`.
+- **Tests:** `tests/central/test_workspaces.py` (the world: workspaces A and B, a project each, a workspace admin, the site
+  admin; isolation through pages, API tokens, MCP tools and tokens; the backfill; disabled workspaces; pre-init-db) and
+  `tests/central/test_personal_accounts.py`. Unverified on Postgres and against production data.
+
+### Invite requests (decision record 0016, section 4; `invite_requests.py`)
+Anyone may ask a platform admin for an invite. It is a request, never a sign-up: **no account is created until an admin
+approves**.
+- **Public pages (no sign-in).** `GET /request-invite` (endpoint `invite_requests.page`) shows the form;
+  `POST /request-invite` (`invite_requests.submit`) takes `name`, `email`, optional `company` and `note`, and the
+  honeypot `website`, then redirects (303) to `GET /request-invite/thanks` (`invite_requests.thanks`), so the back button
+  and a reload are safe. The form is the partial `templates/_request_invite_form.html` (it uses only classes in
+  `static/style.css` and takes optional `invite_form`, `invite_errors`, `invite_error`, `invite_thanks`), which the
+  marketing page includes too; `request_invite.html` is the standalone page. The sign-in page links to it.
+- **One answer.** The visitor sees the same thank-you whether the email has an account, already has a pending request,
+  the queue is full or the honeypot was filled; those store nothing. Only a field that is empty, too long or not an email
+  address comes back with its error (name 100, company 200, note 1000 characters; control and bidi characters are
+  removed first); an error never depends on whether the email exists. Timing is not equalised, so the per-address limit
+  is part of the protection.
+- **Flood guard.** At most 5 posts a minute per address (`ratelimit.allow`, scope `invite-request`, with an in-memory
+  limiter in front, like client links): the sixth answers 429 with `Retry-After`. The limiter keys on a keyed digest (HMAC with `SECRET_KEY`) of the address, so the address itself is not written to `rate_hit`. Behind Vercel the address may be the
+  proxy's, so the limit is not trusted alone: there are also the honeypot, the length caps and a cap of 200 pending rows
+  (past it the answer is the same and nothing is stored). **No IP address is stored.**
+- **Storage.** Table `invite_request` (id, normalised email, name, company, note, status `pending|approved|declined`,
+  created_at, decided_by, decided_at, decision_note, account_id, workspace_id; non-unique indexes). One pending row per
+  email is kept by code. A declined email may ask again. Audited `invite_request.create` with the row id only (no name or
+  email), `invite_request.approve` and `invite_request.decline` (ids, workspace, role and `via` web or mcp).
+- **Admin.** `/admin/invite-requests` (platform admins; 404 for everyone else, like every admin page)
+  lists pending requests first and the decided history below (`?status=`, `?q=`); the pending count is a badge on the
+  Admin menu (guarded: 0 before init-db). **Approve** takes a workspace (an enabled team workspace, default `default`, or
+  `personal`) and a role (member or admin). An email with **no account** gets one with no password, the membership (or a
+  personal workspace it owns alone) and a one-time link shown once on the response (never stored, never audited).
+  An email that **already has an account** is only marked approved and added to the workspace: no link of any kind is made
+  and its password is never reset (the page says so). **Decline** takes an optional note and asks first (a confirm page on the web, a confirmation code over MCP, like rejecting a plan). A request is decided once.
+- **MCP.** `list_invite_requests` and `decide_invite_request` (site admins; approving a new email returns the link once, in
+  the result only). The public POST is web-only in `mcp_parity`. The text of a request was typed by a stranger: both the
+  page and the tool description say to treat it as data.
+- **Before init-db** the form page still opens but a post answers 503 "not open yet" and stores nothing; reads, the badge and
+  the admin page answer empty with a note. Nothing sends email (decision 0008); a mail provider is a person's decision.
+- **Tests:** `tests/central/test_invite_requests.py`. Unverified on Postgres.
 
 ### Departments, Delivery Managers and designations (`org.py`)
 Three internal levels of control, plus a designation that is all most people see:
@@ -1239,9 +1357,9 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   with the token `initialize`, `tools/list`, `whoami` and `list_projects`; `--write` also adds a to-do "MCP smoke check
   <time>" and marks it done. It prints PASS or FAIL per step and exits 1 on any failure. It needs no `DATABASE_URL`.
   Connecting claude.ai, Claude Desktop and Claude Code by hand is still a person's check.
-- **Logo.** The Flexsin logo is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
+- **Logo.** The Cairnwright logo (a cairn of four stones, one amber, on a dark rounded square) is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
   `/apple-touch-icon.png` (cached a day), linked from every page, and listed in the MCP `initialize` answer as
-  `serverInfo.icons` with `serverInfo.title` "Flexsin central", so clients that show a connector icon can use it.
+  `serverInfo.icons` with `serverInfo.title` "Cairnwright" (`serverInfo.name` stays `flexsin-central`), so clients that show a connector icon can use it.
   `python -m central brand --logo logo.png` remakes the PNG and ICO files from a square logo; replace `icon.svg` by
   hand. A client may cache the old icon until the connector is removed and added again.
 - **Tests:** `tests/central/test_production.py`.

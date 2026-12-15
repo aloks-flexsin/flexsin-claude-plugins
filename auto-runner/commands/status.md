@@ -1,5 +1,5 @@
 ---
-description: "Show where work stands: the queue, the last runs, my central tasks and anything waiting on a person"
+description: "Show where work stands: the queue, the last runs, my Cairnwright tasks and anything waiting on a person"
 user-invocable: false
 ---
 

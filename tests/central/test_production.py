@@ -131,7 +131,7 @@ def test_the_logo_is_served_at_the_root_and_named_in_server_info(app, team, conn
         resp = c.get(path)
         assert resp.status_code == 200 and resp.mimetype.startswith(kind), path
     info = rpc(app, token(conn, 'dev'), 'initialize', {'protocolVersion': '2025-06-18'}).get_json()['result']['serverInfo']
-    assert info['title'] == 'Flexsin central'
+    assert info['title'] == 'Cairnwright' and info['name'] == 'flexsin-central'
     assert [i['mimeType'] for i in info['icons']] == ['image/png', 'image/svg+xml']
     assert info['icons'][0]['src'].endswith('/icon.png') and info['icons'][0]['src'].startswith('http')
     assert '<link rel="icon" href="/favicon.ico"' in c.get('/signin').get_data(as_text=True)

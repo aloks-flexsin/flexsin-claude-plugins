@@ -1,0 +1,19 @@
+{
+  "name": "cairnwright-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build of the Cairnwright landing page scene (three.js bundled with esbuild into ../static/site/cairnwright.js)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

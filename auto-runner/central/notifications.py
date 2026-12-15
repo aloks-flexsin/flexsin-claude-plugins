@@ -46,7 +46,7 @@ import secrets
 
 from flask import Blueprint, abort, g, redirect, render_template, url_for
 
-from . import accounts, auth, projects, push, sessions, ui
+from . import accounts, auth, projects, push, sessions, ui, workspaces
 from .db import get_db
 
 bp = Blueprint("notifications", __name__)
@@ -131,7 +131,10 @@ def notify(db, account_ids, project, kind, text, link, dedupe, now):
     at = _at(now)
     done = []
     for account_id in dict.fromkeys(a for a in account_ids if a):     # keep order, drop repeats
-        if account_id not in members or accounts.is_agent(accounts.get(db, account_id)):   # agents read no inbox
+        person = accounts.get(db, account_id)
+        if account_id not in members or accounts.is_agent(person):                         # agents read no inbox
+            continue
+        if not workspaces.has_access(db, project, person):                  # left or disabled workspace: no pushes
             continue
         if db.query_one("SELECT id FROM notification WHERE account_id = ? AND dedupe = ? AND resolved_at IS NULL",
                         (account_id, dedupe)):
@@ -148,9 +151,9 @@ def notify(db, account_ids, project, kind, text, link, dedupe, now):
 def _push(db, notification_id, account_id, project, text, link, dedupe, at):
     """Push one new notification to the person's browsers and record how it went; never raises."""
     try:
-        title = project["name"] or "auto-runner"
+        title = project["name"] or "Cairnwright"
     except (KeyError, IndexError, TypeError):
-        title = "auto-runner"
+        title = "Cairnwright"
     state, detail = push.send_to_account(db, account_id, push.payload_for(title, text, link, dedupe), at)
     try:
         db.execute("UPDATE notification SET push_state = ?, push_detail = ? WHERE id = ?",
@@ -166,19 +169,34 @@ def resolve(db, dedupe, now):
     return cur.rowcount
 
 
+def _reachable(db, account_id):
+    """The ids of the projects the person can still reach. A notification about a project they have left, or whose
+    workspace they were taken out of (decision record 0016), is not shown or counted: it would name a project they may
+    no longer see."""
+    return {p["id"] for p in projects.visible_to(db, accounts.get(db, account_id))}
+
+
 def unread_count(db, account_id):
-    """Notifications still waiting on the person that they have not opened."""
-    row = db.query_one("SELECT COUNT(*) AS n FROM notification WHERE account_id = ? AND read_at IS NULL"
-                       " AND resolved_at IS NULL", (account_id,))
-    return row["n"] or 0
+    """Notifications still waiting on the person that they have not opened, about projects they can still reach."""
+    rows = db.query("SELECT project_id, COUNT(*) AS n FROM notification WHERE account_id = ? AND read_at IS NULL"
+                    " AND resolved_at IS NULL GROUP BY project_id", (account_id,))
+    if not rows:
+        return 0
+    reachable = _reachable(db, account_id)
+    return sum(r["n"] for r in rows if r["project_id"] in reachable)
 
 
 def for_account(db, account_id, limit=200):
-    """The person's notifications with their project: waiting ones first, newest first within each."""
-    return db.query("SELECT n.*, p.slug AS project_slug, p.name AS project_name FROM notification n"
+    """The person's notifications with their project: waiting ones first, newest first within each. Only those about
+    projects they can still reach."""
+    rows = db.query("SELECT n.*, p.slug AS project_slug, p.name AS project_name FROM notification n"
                     " JOIN project p ON p.id = n.project_id WHERE n.account_id = ?"
-                    " ORDER BY CASE WHEN n.resolved_at IS NULL THEN 0 ELSE 1 END, n.created_at DESC, n.id DESC"
-                    " LIMIT %d" % int(limit), (account_id,))
+                    " ORDER BY CASE WHEN n.resolved_at IS NULL THEN 0 ELSE 1 END, n.created_at DESC, n.id DESC",
+                    (account_id,))
+    if not rows:
+        return rows
+    reachable = _reachable(db, account_id)
+    return [r for r in rows if r["project_id"] in reachable][:int(limit)]
 
 
 def delivery(row):
