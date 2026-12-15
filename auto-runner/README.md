@@ -289,6 +289,26 @@ Schema v2 sections (objects, every nested key optional, unknown nested keys and 
 Besides `models.implementer`, three sections act: `acceptance.browser` (the browser stage below), `changelog` (the changelog step) and
 `docs.map`/`docs.check` (the docs gate). Each does nothing when the file does not turn it on.
 
+## Workflows for a person's Claude (decision record 0017; syntax-checked and tested with fakes, never run by a real Claude Code)
+
+The plugin ships three Claude Code dynamic workflows in `workflows/` at the plugin root, one per stage, so a person's
+interactive session can renew its claim and look at the result between stages (a workflow cannot ask a question mid-run).
+Claude Code's docs say a plugin's `workflows/` folder is namespaced by the plugin name, so `meta.name` `understand` runs as
+`/auto-runner:understand`; **not confirmed here**: no session has loaded this plugin and run them, so check that the three
+commands appear after installing. The unattended runner (`auto_run.py`) does not run them.
+
+| File | Command | What it does |
+|---|---|---|
+| `workflows/understand.js` | `/auto-runner:understand` | Read-only. `args` = `{goal, areas: [{name, paths?, question?}]}`; one reader per area, then one agent joins the notes into a map (constraints, files, risks, suggested slices). |
+| `workflows/implement.js` | `/auto-runner:implement` | `args` = `{goal, slices: [{name, files, acceptance, notes?}]}` (an approved plan's slices, no file in two slices); each slice builds in its own worktree (`isolation: 'worktree'`) and the result names its branch and summary. The session merges the branches, runs the tests and makes the single commit. |
+| `workflows/verify.js` | `/auto-runner:verify` | Read-only. `args` = `{goal, base?, dimensions?}`; one reviewer per dimension reads the diff, one skeptic per dimension tries to refute that batch (unsure means refuted); returns the confirmed findings, and those without a verdict as unverified. |
+
+Every prompt starts with the same guard rails: no push, no merge, no approving a plan, no central tools (the
+`flexsin-central` MCP server), stay in the worktree, and the one commit and `finish_task` belong to the orchestrating
+session. `tests/auto_runner/test_workflows.py` checks each file (`node --check` when node exists, a pure-literal `meta`
+whose phases match the `phase()` calls, no `Date.now`, `Math.random` or `import`, the guard rails in every prompt) and that
+this table lists them.
+
 ## Engineering principles (tested with a fake agent; no real model has been given them yet)
 `docs/engineering-principles.md` ships with the plugin and applies to every project unless it says otherwise:
 **think like a senior technical manager** (start from the intent, own the outcome end to end, decide technical choices

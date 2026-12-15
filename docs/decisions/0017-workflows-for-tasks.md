@@ -55,7 +55,7 @@ fit, but nothing tells the session when to use one, what it may do, or lets a pl
   `-p` limits above; that is a later step with its own record.
 - **A structured `post_plan` field.** The section is read from the plan text; a field would be a schema change.
 - **A per-project cap configuration.** The caps are constants until a project asks for different ones.
-- **Plugin-shipped named workflows** (`auto-runner/workflows/`): none are written yet.
+- **More plugin-shipped workflows:** `auto-runner/workflows/` holds `understand`, `implement` and `verify` (one per stage); others wait for a real plan that needs them. That the plugin loader lists them as `/auto-runner:<name>` follows the Claude Code docs and has not been confirmed in a live session.
 
 ## Consequences
 
@@ -68,4 +68,4 @@ fit, but nothing tells the session when to use one, what it may do, or lets a pl
 
 - Whether 40 agents and 15 USD are the right auto-mode caps for this team's budget.
 - Whether to take the unattended runner as the next step, and with which limits.
-- Whether the first plugin-shipped workflows (understand, verify) should be written once a few real plans use this.
+- Whether the shipped workflows do what a real task needs once a person has run them.

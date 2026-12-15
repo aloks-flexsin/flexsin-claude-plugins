@@ -24,6 +24,11 @@
       "name": "central service",
       "paths": ["auto-runner/central/**"],
       "docs": ["auto-runner/central/README.md"]
+    },
+    {
+      "name": "auto-runner workflows",
+      "paths": ["auto-runner/workflows/*.js"],
+      "docs": ["auto-runner/README.md"]
     }
   ]
 }

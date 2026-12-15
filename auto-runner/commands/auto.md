@@ -92,6 +92,8 @@ Write the plan in the usual way (context, approach, files, risks, how it will be
   (understand, change, verify; each its own workflow), **Pattern** per stage, **Agents** (the most `agent()` calls, a number),
   **Models** per role, **Writes** (which stages write; they use worktree isolation, or `None.`) and **Budget** (USD, a number).
   The plan gate sends back a plan that misses one, and leaves a plan above 40 agents or 15 USD for a person in auto mode.
+  The plugin ships one vetted script per stage to name in **Stages**: `/auto-runner:understand` (read-only fan-out into a map),
+  `/auto-runner:implement` (one isolated worktree per slice) and `/auto-runner:verify` (read-only adversarial review of the diff).
 
 End the plan with a section **Queue items** that contains the items exactly as they will go into the queue file:
 

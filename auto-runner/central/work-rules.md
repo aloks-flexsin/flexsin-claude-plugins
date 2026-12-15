@@ -112,6 +112,10 @@ Use one only when the plan says so (`## Workflow plan`).
 - **Renew the claim** (`renew_claim`) between stages and while a workflow runs: a claim lasts 2 hours.
 - **Never approve or merge.** A workflow does not approve a plan or merge a pull request; in manual mode a person does
   both. The safety rules below hold inside it: no secrets, no deploys, no production data.
+- **Shipped scripts**, one per stage, each with the guard rails in its prompts: `/auto-runner:understand` (read-only map of the
+  areas you pass), `/auto-runner:implement` (each approved slice in its own worktree; you merge, test and commit) and
+  `/auto-runner:verify` (read-only adversarial review of the diff). Prefer them over writing a new script; read the result,
+  call `renew_claim`, then start the next.
 - When your client cannot run workflows, build as before and say so in the `finish_task` note.
 
 ## Project memory
