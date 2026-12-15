@@ -87,7 +87,7 @@ Write the plan in the usual way (context, approach, files, risks, how it will be
   not. Research belongs here, in planning: the items then build what the plan chose.
 
 - **Workflow plan (optional).** A **Workflow plan** section is exactly `No workflow.` when a Claude Code dynamic workflow is not
-  warranted (leaving it out counts the same); the unattended runner builds the items as before and does not run workflows
+  warranted (leaving it out counts the same); the unattended runner builds the items as before (it runs workflows only when the project turned `workflows` on, decision 0018)
   (decision 0017). A person's interactive session, working the task over MCP, may instead write labelled lines: **Stages**
   (understand, change, verify; each its own workflow), **Pattern** per stage, **Agents** (the most `agent()` calls, a number),
   **Models** per role, **Writes** (which stages write; they use worktree isolation, or `None.`) and **Budget** (USD, a number).
