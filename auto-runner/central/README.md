@@ -177,6 +177,10 @@ global (one email, one account) and membership is per workspace.
   `workspace_id` is NULL is the default workspace's, so code deployed before init-db keeps working: with the workspace
   tables missing every enabled account counts as a member of the default workspace and nothing is disabled. Emails,
   project slugs and repository keys stay unique across all workspaces.
+- **Set-password links.** Adding an email to a project or workspace shows a link only when the account was just made,
+  or belongs to no workspace but this one, or the caller is the site admin (`workspaces.may_issue_link`); a pending
+  invitee of another workspace is added without a link, so nobody can sign in as them. A repository clash names the
+  other project only when the caller can see it.
 - **Making and managing.** The site admin makes a team workspace and disables or enables one on `/admin/workspaces`
   (disabling asks first: its members get 404, its `art_` tokens stop, `arp_` and `arm_` tokens can no longer reach its projects, and its client links 404; nothing is
   deleted). The workspace page `/workspaces/<slug>` (owner, admin of that workspace, or the site admin; 404 for anyone

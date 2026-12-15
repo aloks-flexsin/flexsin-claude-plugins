@@ -117,7 +117,9 @@ def t_add_member(ctx, args):
     out = {"project": project["slug"], "email": added["email"], "new_account": created is not None}
     if org.sees_roles(ctx.account):
         out["role"] = member_role
-    if not invites.has_password(accounts.get(ctx.db, added["id"])):
+    target_row = accounts.get(ctx.db, added["id"])
+    if not invites.has_password(target_row) and workspaces.may_issue_link(ctx.db, ctx.account, target_row,
+                                                                          workspaces.workspace_id_of(project)):
         raw = invites.issue(ctx.db, added["id"], "invite", ctx.account["id"], ctx.moment)
         _rec(ctx, project, "invite.create", target_id=added["id"], email=added["email"])
         out["invite"] = _link(raw, "invite")
@@ -134,6 +136,9 @@ def t_reinvite_member(ctx, args):
     target = _member(ctx, project, args["email"])
     if not target["pending"]:
         raise ToolError("%s has already set a password; an admin can make a reset link (account_link)" % target["email"])
+    if not workspaces.may_issue_link(ctx.db, ctx.account, accounts.get(ctx.db, target["account_id"]),
+                                     workspaces.workspace_id_of(project)):
+        raise ToolError("%s also belongs to another workspace; the platform admin sends their link" % target["email"])
     raw = invites.issue(ctx.db, target["account_id"], "invite", ctx.account["id"], ctx.moment)
     _rec(ctx, project, "invite.create", target_id=target["account_id"], email=target["email"])
     _audit(ctx, "reinvite_member", project=project, email=target["email"])
@@ -196,7 +201,7 @@ def t_remove_member(ctx, args):
 def t_set_project_repo(ctx, args):
     project, role = _visible_project(ctx, args["project"])
     _need_role(role, "owner", "change the repository")
-    before = _wrap(projects.set_repo_url, ctx.db, project["id"], args["repo_url"])
+    before = _wrap(projects.set_repo_url, ctx.db, project["id"], args["repo_url"], by=ctx.account)
     after = projects.get_by_slug(ctx.db, project["slug"])["repo_url"]
     _rec(ctx, project, "project.repo_url", **{"from": before, "to": after})
     _audit(ctx, "set_project_repo", project=project)
@@ -282,7 +287,7 @@ def t_create_project(ctx, args):
     if not projects.can_create(ctx.db, ctx.account, dept["id"] if dept else None, workspace_id):
         raise ToolError("choose one of your departments, or a workspace you manage")
     project = _wrap(projects.create, ctx.db, args["slug"], args["name"], _at(ctx), args.get("repo_url", ""),
-                    dept["id"] if dept else None, workspace_id)
+                    dept["id"] if dept else None, workspace_id, by=ctx.account)
     _rec(ctx, project, "project.create", slug=project["slug"], name=project["name"], repo_url=project["repo_url"],
          department_id=dept["id"] if dept else None, workspace_id=workspace_id)
     _audit(ctx, "create_project", project=project)

@@ -123,6 +123,22 @@ def member_role(db, workspace_id, account_id):
     return held.get(workspace_id)
 
 
+def may_issue_link(db, caller, target, workspace_id):
+    """May `caller` mint a set-password link for the existing account `target` while acting in `workspace_id`?
+    The platform admin always may. Anyone else only for an ordinary user account that belongs to no workspace but
+    this one: a pending invitee of another workspace (or any site admin, agent or supervisor) is not theirs, and a
+    link would sign the caller in as that person. Before init-db there is one tenant, so the answer is yes."""
+    if caller["role"] == accounts.ADMIN_ROLE:
+        return True
+    if target["role"] != "user":
+        return False
+    rows = _read(db, lambda: db.query("SELECT workspace_id FROM workspace_member WHERE account_id = ?",
+                                      (target["id"],)))
+    if rows is _MISSING:
+        return True
+    return all(r["workspace_id"] == workspace_id for r in rows)
+
+
 def is_member(db, workspace_id, account_id):
     return member_role(db, workspace_id, account_id) is not None
 

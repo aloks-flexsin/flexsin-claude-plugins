@@ -161,7 +161,8 @@ def member_add(slug):
                                        "via": "workspace", "workspace_id": g.workspace["id"]})
     _record(db, "workspace.member.add", {"workspace_id": g.workspace["id"], "target_id": target["id"],
                                          "email": target["email"], "role": role})
-    if invites.has_password(accounts.get(db, target["id"])):
+    target_row = accounts.get(db, target["id"])
+    if invites.has_password(target_row) or not workspaces.may_issue_link(db, g.account, target_row, g.workspace["id"]):
         return redirect(url_for("workspace_pages.workspace_page", slug=slug))
     raw = invites.issue(db, target["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": target["id"], "email": target["email"]})
@@ -176,6 +177,9 @@ def member_reinvite(slug, account_id):
     target = _member_or_404(db, account_id)
     if not target["pending"] or target["site_role"] == accounts.AGENT:
         return _page(error="%s has already set a password; the platform admin can send a reset link." % target["email"],
+                     status=400)
+    if not workspaces.may_issue_link(db, g.account, accounts.get(db, account_id), g.workspace["id"]):
+        return _page(error="%s also belongs to another workspace; the platform admin sends their link." % target["email"],
                      status=400)
     raw = invites.issue(db, account_id, "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": account_id, "email": target["email"]})

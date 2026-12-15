@@ -28,7 +28,7 @@ import secrets
 
 from flask import Blueprint, abort, g, render_template
 
-from . import accounts, auth, blockers, projects, sessions
+from . import accounts, auth, blockers, projects, sessions, workspaces
 from .db import get_db, schema_missing
 from .mcp import ToolError, _compact, tool
 
@@ -179,7 +179,11 @@ def live(db, moment, account_id=None, include_stale=False):
     working -> idle, then the latest call first -> [view], or None before init-db."""
     def build(d):
         out = []
+        me = accounts.get(d, account_id) if account_id is not None else None
         for row in _rows(d, account_id, moment):
+            if me is not None and row["project_id"] and not workspaces.has_access(
+                    d, d.query_one("SELECT * FROM project WHERE id = ?", (row["project_id"],)), me):
+                row = dict(row, project_id=None, task_number=None, project_slug=None)   # left or disabled workspace
             state, task = _state(d, row, moment)
             if state == "stale" and not include_stale:
                 continue

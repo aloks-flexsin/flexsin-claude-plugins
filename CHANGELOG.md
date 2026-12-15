@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Fixed
+- Central: a project owner or workspace admin can no longer take over a pending invitee of another workspace by adding the same email (only the platform admin, or a workspace holding the person alone, gets a link); a repository clash no longer names another workspace's project; the timesheet, live sessions and push notifications now respect a left or disabled workspace.
 
 ## [0.50.0] - 2026-12-15
 ### Added

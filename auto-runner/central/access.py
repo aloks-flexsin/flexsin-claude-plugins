@@ -111,7 +111,7 @@ def project_create():
         if workspace_id is None or not projects.can_create(db, account, department_id, workspace_id):
             raise projects.ProjectError("choose one of your departments and workspaces" if department_id or workspace_id is None
                                         else "choose a workspace you manage, or one of your departments")
-        project = projects.create(db, slug, name, _at(), repo_url, department_id, workspace_id)
+        project = projects.create(db, slug, name, _at(), repo_url, department_id, workspace_id, by=g.account)
     except projects.ProjectError as exc:
         # The refused URL is not shown again: it may hold a credential someone pasted by mistake.
         return _list_page(error=str(exc), status=400, form={"slug": slug.strip()[:64], "name": name.strip()[:200]})
@@ -205,7 +205,7 @@ def repository_page(slug):
 def repo_url_set(slug):
     db = get_db()
     try:
-        before = projects.set_repo_url(db, g.project["id"], request.form.get("repo_url", ""))
+        before = projects.set_repo_url(db, g.project["id"], request.form.get("repo_url", ""), by=g.account)
     except projects.ProjectError as exc:
         # Neither the refused value nor any part of it goes in the audit row: it may hold a credential.
         _record(db, "project.repo_url.refused", {"reason": str(exc)})
@@ -303,7 +303,9 @@ def member_add(slug):
     if added.get("workspace_added"):
         _record(db, "workspace.member.add", {"target_id": added["id"], "email": added["email"], "role": "member",
                                              "workspace_id": workspaces.workspace_id_of(g.project), "via": "project"})
-    if invites.has_password(accounts.get(db, added["id"])):
+    target = accounts.get(db, added["id"])
+    if invites.has_password(target) or not workspaces.may_issue_link(db, g.account, target,
+                                                                     workspaces.workspace_id_of(g.project)):
         return redirect(url_for("projects.members_page", slug=slug))
     raw = invites.issue(db, added["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": added["id"], "email": added["email"]})
@@ -319,6 +321,9 @@ def member_reinvite(slug, account_id):
     target = _member_or_404(db, account_id)
     if not target["pending"]:
         return _members_page(error="%s has already set a password; an admin can send a reset link." % target["email"],
+                             status=400)
+    if not workspaces.may_issue_link(db, g.account, accounts.get(db, account_id), workspaces.workspace_id_of(g.project)):
+        return _members_page(error="%s also belongs to another workspace; the platform admin sends their link." % target["email"],
                              status=400)
     raw = invites.issue(db, account_id, "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": account_id, "email": target["email"]})

@@ -118,6 +118,9 @@ def sheet(db, account, first, last, offset):
     pad = datetime.timedelta(days=1)
     for r in db.query("SELECT * FROM time_entry WHERE account_id = ? AND done_at >= ? AND done_at < ? ORDER BY done_at DESC, id",
                       (account["id"], (first - pad).isoformat(), (last + 2 * pad).isoformat())):
+        if r["project_id"] and r["project_id"] not in slugs and db.query_one(
+                "SELECT 1 AS one FROM project WHERE id = ?", (r["project_id"],)):
+            continue                  # a project that exists but the person can no longer reach (record 0016)
         day = todos.local_now(offset, sessions.parse_iso(r["done_at"])).date()
         if not first <= day <= last:
             continue

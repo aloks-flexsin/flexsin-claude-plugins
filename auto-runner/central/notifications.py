@@ -46,7 +46,7 @@ import secrets
 
 from flask import Blueprint, abort, g, redirect, render_template, url_for
 
-from . import accounts, auth, projects, push, sessions, ui
+from . import accounts, auth, projects, push, sessions, ui, workspaces
 from .db import get_db
 
 bp = Blueprint("notifications", __name__)
@@ -131,7 +131,10 @@ def notify(db, account_ids, project, kind, text, link, dedupe, now):
     at = _at(now)
     done = []
     for account_id in dict.fromkeys(a for a in account_ids if a):     # keep order, drop repeats
-        if account_id not in members or accounts.is_agent(accounts.get(db, account_id)):   # agents read no inbox
+        person = accounts.get(db, account_id)
+        if account_id not in members or accounts.is_agent(person):                         # agents read no inbox
+            continue
+        if not workspaces.has_access(db, project, person):                  # left or disabled workspace: no pushes
             continue
         if db.query_one("SELECT id FROM notification WHERE account_id = ? AND dedupe = ? AND resolved_at IS NULL",
                         (account_id, dedupe)):

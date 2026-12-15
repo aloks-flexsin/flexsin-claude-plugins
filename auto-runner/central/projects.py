@@ -153,13 +153,17 @@ def _free_slug(db, url):
     raise ProjectError("no free slug for this repository: enter one")
 
 
-def _refuse_taken_repo(db, key, project_id=None):
+def _refuse_taken_repo(db, key, project_id=None, by=None):
+    """One project per repository, across workspaces. With `by` (the caller) the other project's slug is named only
+    when the caller can see that project: a project of another workspace must not be revealed (record 0016)."""
     other = get_by_repo_key(db, key)
     if other is not None and other["id"] != project_id:
+        if by is not None and other["id"] not in {p["id"] for p in visible_to(db, by)}:
+            raise ProjectError("this repository already belongs to another project: one project per repository")
         raise ProjectError('this repository already belongs to project "%s": one project per repository' % other["slug"])
 
 
-def create(db, slug, name, now, repo_url, department_id=None, workspace_id=None):
+def create(db, slug, name, now, repo_url, department_id=None, workspace_id=None, by=None):
     """Create and commit a project; return its row. One project per repository: a repository that another project
     already has (in any URL form) is refused. An empty slug is filled in from the repository (slug_from_repo, or
     '<owner>-<repo>' when taken) and an empty name with the repository's name. `workspace_id` None is the default
@@ -168,7 +172,7 @@ def create(db, slug, name, now, repo_url, department_id=None, workspace_id=None)
     key = repo_key(repo_url)
     if key is None:
         raise ProjectError(REPO_URL_HELP)
-    _refuse_taken_repo(db, key)
+    _refuse_taken_repo(db, key, by=by)
     slug = normalize_slug(slug) if (slug or "").strip() else _free_slug(db, repo_url)
     name = (name or "").strip() or key.rsplit("/", 1)[1]
     if len(name) > MAX_NAME:
@@ -212,7 +216,7 @@ def creates_projects(db, account):
                                              or bool(workspaces.managed_ids(db, account)))
 
 
-def set_repo_url(db, project_id, repo_url):
+def set_repo_url(db, project_id, repo_url, by=None):
     """Change a project's repository URL and commit; return the previous value (None when it was not set)."""
     repo_url = normalize_repo_url(repo_url)
     key = repo_key(repo_url)
@@ -221,7 +225,7 @@ def set_repo_url(db, project_id, repo_url):
     before = db.query_one("SELECT repo_url FROM project WHERE id = ?", (project_id,))
     if before is None:
         raise ProjectError("no such project")
-    _refuse_taken_repo(db, key, project_id)
+    _refuse_taken_repo(db, key, project_id, by=by)
     db.execute("UPDATE project SET repo_url = ?, repo_key = ? WHERE id = ?", (repo_url, key, project_id))
     db.commit()
     return before["repo_url"]
