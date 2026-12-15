@@ -871,6 +871,10 @@ def run_claude(cmd, cwd, on_line=None, timeout_s=None, tick=None, extra_env=None
                     on_line(line)
                 except Exception:                           # noqa: BLE001 - a label never breaks the agent's run
                     pass
+    except BaseException:                                   # e.g. Ctrl-C: the agent has its own group, so stop it here
+        if watcher is not None:
+            _stop_process(proc)
+        raise
     finally:
         done.set()
         proc.stdout.close()

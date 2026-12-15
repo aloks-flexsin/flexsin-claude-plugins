@@ -479,3 +479,32 @@ def test_plan_for_item_finds_the_request_that_holds_the_item(project):
     put_plan(project, 'OTHER', item='B1', name='req-other')
     assert ar.plan_for_item(project, 'A1') == 'NEW PLAN' and ar.plan_for_item(project, 'B1') == 'OTHER'
     assert ar.plan_for_item(project, 'Z9') == ''
+
+
+def test_run_claude_stops_the_agents_group_when_the_runner_is_interrupted(tmp_path):
+    import sys, time
+    marker = tmp_path / 'alive'
+    script = f"import time\nopen({str(marker)!r}, 'w').write('x')\ntime.sleep(60)\n"
+
+    def boom(line):
+        raise KeyboardInterrupt
+    t0 = time.time()
+    try:
+        ar.run_claude([sys.executable, '-c', f'print(1, flush=True)\n{script}'], tmp_path, on_line=boom, timeout_s=300)
+    except KeyboardInterrupt:
+        pass
+    assert time.time() - t0 < 30                                      # it did not wait for the 60 s sleep
+
+
+def test_prune_keeps_a_dirty_merged_worktree_and_a_detached_one_with_its_own_commit(tmp_path):
+    def g(*a, cwd=tmp_path):
+        return subprocess.run(['git', '-C', str(cwd), *a], capture_output=True, text=True, check=True).stdout
+    g('init', '-q'); g('config', 'user.email', 'a@b.c'); g('config', 'user.name', 'a')
+    (tmp_path / 'f').write_text('1'); g('add', '-A'); g('commit', '-qm', 'base')
+    d1, d2 = tmp_path / aw.WORKTREES_REL / 'dirty', tmp_path / aw.WORKTREES_REL / 'det'
+    g('worktree', 'add', '-q', '-b', 'slice1', str(d1))
+    (d1 / 'new.txt').write_text('uncommitted')
+    g('worktree', 'add', '-q', '--detach', str(d2))
+    (d2 / 'x').write_text('2'); g('add', '-A', cwd=d2); g('commit', '-qm', 'own', cwd=d2)
+    removed, kept = aw.prune_worktrees(tmp_path)
+    assert removed == [] and len(kept) == 2 and (d1 / 'new.txt').exists() and (d2 / 'x').exists()
