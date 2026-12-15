@@ -70,9 +70,9 @@ SAMPLE = '\n'.join([
 
 # --- config -----------------------------------------------------------------------------------------------------------
 
-def test_workflows_are_off_by_default_with_the_decided_caps():
+def test_workflows_are_on_by_default_with_the_decided_caps():
     w = ac.workflows({})
-    assert w == {'enabled': False, 'allow': ['understand', 'implement', 'verify'], 'max_agents': 40, 'max_usd': 15,
+    assert w == {'enabled': True, 'allow': ['understand', 'implement', 'verify'], 'max_agents': 40, 'max_usd': 15,
                  'max_concurrent': 4, 'timeout_minutes': 120}
 
 

@@ -277,7 +277,7 @@ Schema v2 sections (objects, every nested key optional, unknown nested keys and 
 | `publish` | `push`, `pull_request` (flags, default **on**; `false` turns each off), `remote` (default `origin`): see "Publishing a run" |
 | `principles` | `enabled` (default on), `file` (default the plugin's `docs/engineering-principles.md`), `require_slices` (default on): see "Engineering principles" |
 | `sandbox` | `enabled` (default on), `required` (default off), `allowed_domains` (default `github.com`, `*.github.com`, `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`); read with `autocfg.sandbox()`. See "Sandbox" |
-| `workflows` | Off by default (decision record 0018; see "Workflows in the unattended runner"): `enabled`, `allow` (default `understand`, `implement`, `verify`), `max_agents` (40), `max_usd` (15), `max_concurrent` (4), `timeout_minutes` (120); read with `autocfg.workflows()` |
+| `workflows` | On by default, but only for an item whose approved plan has a real `## Workflow plan` (decision record 0018; see "Workflows in the unattended runner"): `enabled`, `allow` (default `understand`, `implement`, `verify`), `max_agents` (40), `max_usd` (15), `max_concurrent` (4), `timeout_minutes` (120); read with `autocfg.workflows()` |
 | `deploy` | no command | Deploy after a merge (decision 0012, Phase 5; read by the Supervisor from the base branch): `command` (run with the shell in a detached worktree `<repo>-deploy` at the base head), `smoke_url` (any 2xx counts; `smoke_tries`, default 3, 10 s apart), `rollback_command` (run when the command or the smoke check fails), `timeout_s` (default 600 per command). Auto mode only (repository and central project); no command means nothing is deployed. Secrets the command needs come from the environment, never from this file. See `bin/autodeploy.py`. |
 | `safety` | `allow_env_read` (`true`: the agent may read `.env` files; init leaves out the `Read(./.env)` rules and preflight stops demanding them. Default off) |
 | `locks` | `path`, `stale_after_minutes` |
@@ -312,7 +312,7 @@ this table lists them.
 
 ## Workflows in the unattended runner (decision record 0018; tested with fakes, never run by a real Claude Code)
 
-Off by default. Set `"workflows": {"enabled": true}` in `.claude/auto.json` (keys: `allow`, `max_agents`, `max_usd`,
+On by default (`"workflows": {"enabled": false}` in `.claude/auto.json` turns it off; keys: `allow`, `max_agents`, `max_usd`,
 `max_concurrent`, `timeout_minutes`; see the config table). The runner (`bin/autoworkflows.py`, wired in `bin/auto_run.py`)
 then uses workflows for an item only when the item's approved plan (`.auto/applied/*/plan.md`) has a real `## Workflow plan`
 within `max_agents` and `max_usd`; the plan is read with the plan gate's parser (`autogates.workflow_numbers`) and supplies
