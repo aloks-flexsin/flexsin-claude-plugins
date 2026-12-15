@@ -1,5 +1,6 @@
 ---
 description: Run one Supervisor pass (approve or send back plans, merge green pull requests) and print a summary
+user-invocable: false
 ---
 
 Run this and show the output as it is. It needs no setup (decision record 0012): it runs as the Supervise stage under

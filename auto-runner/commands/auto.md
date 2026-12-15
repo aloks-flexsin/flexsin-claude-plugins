@@ -1,6 +1,7 @@
 ---
 description: Plan a task, then (once you accept the plan) queue it and run it unattended in a separate worktree
-argument-hint: [<what to build>] [budget=5] [iterations=N]   (no task: take my next task from the central service; `watch`: keep taking them)
+argument-hint: "[<what to build>] [budget=5] [iterations=N]   (no task: take my next task from the central service; `watch`: keep taking them)"
+user-invocable: false
 ---
 
 The user wants this done in autonomous mode: **$ARGUMENTS**

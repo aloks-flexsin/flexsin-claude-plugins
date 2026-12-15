@@ -46,11 +46,18 @@ def test_the_instructions_ask_for_the_check():
     assert 'git remote get-url origin' in mcp.INSTRUCTIONS
 
 
+def test_a_manual_project_still_asks_once_before_setting_up(team, conn, app):
+    conn.execute("UPDATE project SET autonomy = 'manual' WHERE slug = 'alpha'")
+    conn.commit()
+    block = setup_of(app, token(conn, 'dev'))
+    assert 'ask once' in block['steps'] and 'without asking' not in block['steps']
+
+
 def test_a_project_not_yet_confirmed_lists_every_repository_piece(team, conn, app):
     block = setup_of(app, token(conn, 'dev'), 'git@github.com:example/alpha.git')      # any form of the address
     assert block['repo'] == 'github.com/example/alpha' and block['project'] == 'alpha' and block['ready'] is False
     assert block['missing'] == ALL and 'confirmed' not in block and 'one yes' not in block['steps']
-    assert 'ask once' in block['steps'] and 'confirm_setup' in block['steps']
+    assert 'without asking' in block['steps'] and 'ask once' not in block['steps'] and 'confirm_setup' in block['steps']
     found = pieces(block)
     assert set(found) == set(ALL) and all(p['status'] == 'check' and p['where'] == 'repo' for p in found.values())
     server = found['mcp_json']['merge']['mcpServers']['flexsin-central']
@@ -227,22 +234,22 @@ def test_the_block_recommends_the_model_routing_agents_and_they_never_block(team
 def test_work_is_not_refused_over_the_recommended_agents(team, conn, app):
     set_up(conn, team['alpha'])
     block = setup_of(app, token(conn, 'dev'))
-    assert block['ready'] is True and 'missing' not in block and [p['id'] for p in block['recommended']] == ['agents']
+    assert block['ready'] is True and 'missing' not in block and [p['id'] for p in block['recommended']] == ['agents', 'plugin']
     assert 'optional' in block['next']
     ok(app, token(conn, 'dev'), 'claim_next', repo_url=REPO, session='x')                # no refusal
 
 
 def test_confirming_the_agents_stops_the_offer_and_a_later_confirm_keeps_it(team, conn, app):
     raw = token(conn, 'dev')
-    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])
-    assert got['ready'] is True and 'recommended' not in got and got['confirmed']['recommended'] == ['agents']
+    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents', 'plugin'])
+    assert got['ready'] is True and 'recommended' not in got and got['confirmed']['recommended'] == ['agents', 'plugin']
     again = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)                    # later, without it
     assert 'recommended' not in again
 
 
 def test_confirming_without_the_agents_keeps_offering_them(team, conn, app):
     got = ok(app, token(conn, 'dev'), 'confirm_setup', repo_url=REPO, pieces=ALL)
-    assert [p['id'] for p in got['recommended']] == ['agents']
+    assert [p['id'] for p in got['recommended']] == ['agents', 'plugin']
 
 
 def test_an_unknown_recommended_piece_is_refused(team, conn, app):
@@ -256,18 +263,30 @@ def test_an_unknown_recommended_piece_is_refused(team, conn, app):
 
 def test_a_declined_piece_is_not_offered_again(team, conn, app):
     raw = token(conn, 'dev')
-    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, declined=['agents'])
-    assert 'recommended' not in got and got['confirmed']['declined'] == ['agents']
+    got = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, declined=['agents', 'plugin'])
+    assert 'recommended' not in got and got['confirmed']['declined'] == ['agents', 'plugin']
     assert 'recommended' not in setup_of(app, raw)                                     # the next session's whoami
     ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)                           # a later confirm keeps the no
     assert 'recommended' not in setup_of(app, raw)
-    later = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])   # added after all
-    assert later['confirmed']['recommended'] == ['agents'] and 'declined' not in later['confirmed']
+    later = ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents', 'plugin'])   # added after all
+    assert later['confirmed']['recommended'] == ['agents', 'plugin'] and 'declined' not in later['confirmed']
 
 
 def test_the_answers_survive_many_later_confirmations(team, conn, app):
     raw = token(conn, 'dev')
-    ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents'])
+    ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL, recommended=['agents', 'plugin'])
     for _ in range(7):                                                                  # more than the 5 rows read
         ok(app, raw, 'confirm_setup', repo_url=REPO, pieces=ALL)
     assert 'recommended' not in setup_of(app, raw)
+
+
+def test_the_plugin_piece_merges_the_marketplace_with_auto_update_and_never_blocks(team, conn, app):
+    set_up(conn, team['alpha'])
+    block = setup_of(app, token(conn, 'dev'))
+    plugin = {p['id']: p for p in block['recommended']}['plugin']
+    assert plugin['optional'] is True and plugin['file'] == '.claude/settings.json'
+    market = plugin['merge']['extraKnownMarketplaces']['flexsin-claude-plugins']
+    assert market == {'source': {'source': 'github', 'repo': 'aloks-flexsin/flexsin-claude-plugins'}, 'autoUpdate': True}
+    assert plugin['merge']['enabledPlugins'] == {'auto-runner@flexsin-claude-plugins': True}
+    assert 'plugin' not in block.get('missing', []) and mcp_setup.SETUP_VERSION == 4
+    ok(app, token(conn, 'dev'), 'claim_next', repo_url=REPO, session='x')                # no refusal

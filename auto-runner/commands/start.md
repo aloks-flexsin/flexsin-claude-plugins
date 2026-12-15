@@ -1,6 +1,7 @@
 ---
-description: (Being retired: use /loop /mcp__flexsin-central__work) The one command once you are set up - make sure this computer's runner is working (setting up first if needed), and add a task if you give one
-argument-hint: ["what you want built, in plain words"]
+description: "(Being retired: use /auto-runner) The one command once you are set up - make sure this computer's runner is working (setting up first if needed), and add a task if you give one"
+argument-hint: "[\"what you want built, in plain words\"]"
+user-invocable: false
 ---
 
 > **Being retired.** The watcher this command drives goes away in a coming release (MCP pivot, phase 3). Work from your own Claude instead: create a Claude token on central (My tokens), connect it once, then run `/loop /mcp__flexsin-central__work` in the project. Tell the person this once, then carry on below.

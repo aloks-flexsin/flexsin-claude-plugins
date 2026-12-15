@@ -1,6 +1,7 @@
 ---
 description: Add a task to the pool (or for yourself); in auto mode it is planned, approved and built with no one waiting
-argument-hint: <what to build> [--pool]
+argument-hint: "<what to build> [--pool]"
+user-invocable: false
 ---
 
 Add a task on the central service (decision record 0012). The task: **$ARGUMENTS**

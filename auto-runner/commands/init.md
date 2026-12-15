@@ -1,6 +1,7 @@
 ---
-description: (Old name, kept one release: use /auto-runner:setup) Set this project up for unattended runs (preview first, then apply after you agree)
-argument-hint: [--central-url URL | --local] [--central-project SLUG] [--token-env NAME] [--with-rules]
+description: "(Old name, kept one release: use /auto-runner:setup) Set this project up for unattended runs (preview first, then apply after you agree)"
+argument-hint: "[--central-url URL | --local] [--central-project SLUG] [--token-env NAME] [--with-rules]"
+user-invocable: false
 ---
 
 Set up the auto-runner for this project. The central service is the default: blockers are raised and answered there.

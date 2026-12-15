@@ -1,6 +1,7 @@
 ---
-description: Set up or check everything auto-runner needs here: sign-in, config, identity, sandbox, CI, deploy (preview first)
-argument-hint: [check] | [<slug> to clone a project]
+description: "Set up or check everything auto-runner needs here: sign-in, config, identity, sandbox, CI, deploy (preview first)"
+argument-hint: "[check] | [<slug> to clone a project]"
+user-invocable: false
 ---
 
 One guided setup (decision record 0012). It replaces `init`, `setup` (capabilities), `central`, `join` and `doctor`;

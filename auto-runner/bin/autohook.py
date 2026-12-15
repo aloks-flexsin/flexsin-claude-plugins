@@ -6,16 +6,16 @@
     python autohook.py usage      # PreToolUse (the central service's post_plan and finish_task MCP tools)
 
 `prompt`: in a project whose `.claude/auto.json` has `central.enabled`, prints a one-line reminder (Claude Code adds a
-UserPromptSubmit hook's stdout to the conversation) that new work is planned with `/auto-runner:auto` and sent for
-approval with `autotasks.py propose`. Prints nothing for other projects, for prompts that start with `/` (slash commands),
+UserPromptSubmit hook's stdout to the conversation) that new work goes through `/auto-runner`, which plans it,
+builds it in its own worktree and opens the pull request. Prints nothing for other projects, for prompts that start with `/` (slash commands),
 and when the config or the hook input cannot be read. A hook never stops the person's prompt: it always exits 0.
-A second line asks the session to offer `/auto-runner:init` when `.claude/settings.json` does not set `autoCompactWindow`
+A second line asks the session to offer `/auto-runner setup` when `.claude/settings.json` does not set `autoCompactWindow`
 (`autosafe.AUTO_COMPACT_KEY`), so a project onboarded before that setting existed still gets it; an unreadable settings
 file says nothing.
 A prompt that is `/auto-runner:allow-edits` instead calls `allow` for the hook input's `session_id` and prints one line.
 
 `guard` (opt-in with `"enforce_runner": true` in `.claude/auto.json`): blocks an edit of a path inside the main checkout
-(exit 2 with a message on stderr naming `/auto-runner:auto`; Claude Code shows it to the session). Allowed: paths under
+(exit 2 with a message on stderr naming `/auto-runner`; Claude Code shows it to the session). Allowed: paths under
 `.auto/`, paths outside the project (the runner's worktree sits next to it), every path when the project itself is a
 linked git worktree (`.git` is a file, as in the runner's worktree), and a session with a live allow file.
 `allow` writes `.auto/run/allow-<session_id>` holding the time; it lets that one session edit until the file is deleted
@@ -42,10 +42,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 REMINDER = ('auto-runner: this project is connected to the central service. Do not build a new request in this '
-            'checkout: plan it with /auto-runner:auto, then send the plan for approval with autotasks.py propose.')
+            'checkout: use /auto-runner (or say "pick up a task"); it plans, builds in its own worktree and opens the '
+            'pull request.')
 
 COMPACT_REMINDER = ('auto-runner: this project does not set autoCompactWindow in .claude/settings.json, so sessions '
-                    'here keep the person\'s own limit. Offer to run /auto-runner:init, which adds 400000 (sessions '
+                    'here keep the person\'s own limit. Offer to run /auto-runner setup, which adds 400000 (sessions '
                     'compact near 400k tokens); it is committed with the project.')
 
 ALLOW_COMMAND = '/auto-runner:allow-edits'
@@ -53,7 +54,7 @@ MANUAL_COMMAND = '/auto-runner:manual'       # `/auto-runner:manual edits` is th
 ALLOW_HOURS = 12
 ALLOW_DIR = Path('.auto') / 'run'
 BLOCKED = ('auto-runner: this checkout is guarded ("enforce_runner": true in .claude/auto.json), so {path} is not '
-           'edited here. Queue the work and run it with /auto-runner:auto (it builds in its own worktree), or type '
+           'edited here. Run it with /auto-runner (it builds in its own worktree), or type '
            '/auto-runner:allow-edits to let this session edit here for 12 hours.')
 ALLOWED = ('auto-runner: edits in this checkout are allowed for this session for 12 hours '
            '(delete .auto/run/allow-{sid} to end it sooner).')

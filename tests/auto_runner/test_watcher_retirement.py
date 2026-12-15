@@ -47,5 +47,5 @@ def test_the_watcher_commands_say_they_are_being_retired():
     for name in ('start.md', 'stop.md', 'tick.md'):
         body = (ROOT / 'commands' / name).read_text(encoding='utf-8')
         head = body.split('\n---\n', 1)[0]
-        assert 'description: (Being retired: use ' + LOOP + ')' in head, name
+        assert '(Being retired: use /auto-runner)' in head, name
         assert '**Being retired.**' in body and LOOP in body, name

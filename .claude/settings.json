@@ -24,7 +24,8 @@
       "source": {
         "source": "github",
         "repo": "aloks-flexsin/flexsin-claude-plugins"
-      }
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {

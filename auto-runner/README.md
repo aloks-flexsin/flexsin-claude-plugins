@@ -19,32 +19,61 @@ claude plugin marketplace add aloks-flexsin/flexsin-claude-plugins
 claude plugin install auto-runner@flexsin-claude-plugins
 ```
 
+**Updates.** Claude Code does not update a third-party marketplace on its own unless `autoUpdate` is on for it. Turn it on
+once under `/plugin` > Marketplaces, or commit it in the project's `.claude/settings.json`: `extraKnownMarketplaces.flexsin-claude-plugins`
+= `{"source": {"source": "github", "repo": "aloks-flexsin/flexsin-claude-plugins"}, "autoUpdate": true}` with
+`enabledPlugins["auto-runner@flexsin-claude-plugins"] = true`. Every project set up through central gets exactly this from the
+recommended `plugin` setup piece, in the setup pull request. Claude Code then refreshes the marketplace at the start of a
+session and updates the plugin when the version in `plugin.json` changes (each release, not each merge); it says "Run
+/reload-plugins to apply", and the new version loads at the next start anyway. Whoever turned the auto-updater off
+(`DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`) still gets plugin updates with `FORCE_AUTOUPDATE_PLUGINS=1`. Not confirmed:
+whether a project-committed `autoUpdate` applies before the folder is trusted; if it does not, turn it on once under
+`/plugin`. `/auto-runner update` runs `autoupdate.py check` and `apply` without a second question and says `/reload-plugins`.
+
 Or load it for one session without installing, from a clone: `claude --plugin-dir ./auto-runner`.
 Check the manifest with `claude plugin validate ./auto-runner` (needs the `claude` CLI on PATH).
 
-## Commands (decision record 0012)
-With autonomy the default, most steps run by themselves. The commands a person uses:
+## One command: `/auto-runner` (decision records 0012 and 0015)
+Type `/auto-runner <anything>`, `/auto-runner` on its own, or just say "pick up a task". The skill
+`skills/auto-runner/SKILL.md` runs `git remote get-url origin`, then `whoami` with `repo`, applies a missing setup
+without asking (repository pieces go through a pull request, which is the review) and routes the request. Central owns
+the state; the conversation is only the interface.
 
-| Command | Does |
+| You type | It does |
 |---|---|
-| `/auto-runner:setup` | One guided setup: sign-in and the central service, this project's config (and a CI workflow when there is none), identity (asked once and kept with `autocentral.py identity`), capabilities, sandbox and deploy settings, each previewed first; it ends by installing and starting the always-on watcher, so the runner is working when it finishes (T-39). `setup check` only reads; `setup <slug>` clones a project first: the one command for joining a project. |
-| `/auto-runner:start ["task"]` | The one command once you are set up (central task T-39): sets up what is missing (keeping existing settings), saves the identity once, makes sure the always-on watcher runs (installs the service after one yes; a background watcher where no service is possible) and, with a task, adds it (`autotasks.py add`). The watcher supervises too, so `start supervisor` (the old supervisor-only loop) is kept one release only. Also offers `/loop 15m /auto-runner:tick`. |
-| `/auto-runner:stop` | Writes `.auto/STOP`, which the runner, the watcher and the supervisor loop obey between steps. |
-| `/auto-runner:add <what>` | Adds an open task for you or, with `--pool`, the pool (`autotasks.py add`, which also takes `--follow-up-of N` and `--depends-on N[,M]`; the service checks they are tasks of the project); in auto mode it is planned, approved and built without anyone waiting. |
-| `/auto-runner:status` | The queue, the last runs and the central tasks (`auto_report.py status` and `log -n 3`, `autotasks.py list`). |
-| `/auto-runner:manual on\|off [task N]` | Manual mode for one task (`autotasks.py manual N on\|off`, `POST /api/v1/tasks/<n>/manual`) or the project (`autonomy` in `.claude/auto.json` and the central switch); `manual edits` is the old `allow-edits` (the hook accepts both). |
-| `/auto-runner:tick` | One idempotent step for `/loop`: `autowatch.py --once` (take or continue a task, plan it or build its next items), then one supervisor pass when the supervisor is configured. |
-| `/auto-runner:update` | Unchanged. |
+| nothing, "pick up a task", "next", "work" | The `work` loop (`central://rules/work`), then the next task until `claim_next` returns nothing; no `/loop` needed. |
+| `T-12`, `#12`, "task 12" | Claims that task and runs the same loop. |
+| plain words describing work | Classifies it, `add_task`s it for you, claims it and builds it now; the plan goes through central's plan gate, not through you. |
+| new project, requirements or specs | The `intake` prompt (`central://rules/intake`). |
+| "status", "my tasks" | `my_work`, `list_blockers`, `pending_merges` (read only). |
+| "blockers", "answer blocker ..." | `list_blockers`, `get_blocker`, `answer_blocker`. |
+| "stop", "pause" | `release_claim` (work stays on its branch) and `.auto/STOP` for a local runner. |
+| "manual ..." / "auto ..." | `set_task_manual` / `set_project_autonomy`. |
+| "setup", "update" | The setup block, or `autoupdate.py check` and apply. |
+
+Each claimed task is built in a linked worktree next to the checkout (`../<repo>.tasks/T-<n>`), never in your own
+checkout, and removed once `finish_task` is accepted. The skill's `allowed-tools` pre-approves central's work and read
+tools (not the confirm-coded ones), `git` and `gh pr` steps, so a routine step raises no permission prompt; the project's
+deny rules (no force push, no push to `main`) still win.
+
+**The other commands are hidden.** Every file in `commands/` has `user-invocable: false`: it leaves the `/` menu and
+typing it is refused, while Claude can still use it (the skill reads `auto.md` and `setup.md` for a project that is not
+on central). They are removed in the planned removal release.
+
+**What still needs a person** (decision record 0012): production data and destructive migrations, new secrets or paid
+accounts, licences off the allowlist, a major architecture change, and central's confirm-coded calls (rejecting a plan,
+closing a task, removing a member, revoking tokens). Merging on green and the Supervisor's deploy need no one.
+Tested with `tests/auto_runner/test_entry_skill.py`.
 
 **Being retired (MCP pivot, phase 3).** The watcher (`autowatch.py`, and with it `start`, `stop` and `tick`), its
 service installers (`autoservice.py`) and computer sign-in (`autocentral.py login`, `arp_` tokens) work for one more
 release, then go. Their command descriptions start with "(Being retired: ...)", and the scripts print a note on stderr
 (`autosafe.retiring`; set `AUTO_RUNNER_QUIET_RETIREMENT=1` to hide it). Instead, create a Claude token on central's My
-tokens page, connect it once, and run `/loop /mcp__flexsin-central__work` in the project: your own Claude claims, plans,
+tokens page, connect it once, and run `/auto-runner` in the project: your own Claude claims, plans,
 builds and finishes the tasks. Central's Admin › Watcher retirement page shows when everyone has moved. Tested with
 `tests/auto_runner/test_watcher_retirement.py`.
 
-The old names `init`, `central`, `join`, `doctor`, `log` and `allow-edits` keep working for one release; their
+The old names `init`, `central`, `join`, `doctor`, `log` and `allow-edits` still work for Claude but are hidden from the menu; their
 descriptions name the new command. `/auto-runner:setup` reads their instructions, so they stay the single source.
 `/auto-runner:auto <task>` still plans and builds a task in the session, and `spec`, `resume` and `supervisor` are the
 steps the others use. The capability steps that were `/auto-runner:setup` live in `docs/steps/capabilities.md`.

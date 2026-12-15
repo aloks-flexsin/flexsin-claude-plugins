@@ -1,6 +1,7 @@
 ---
 description: Switch a task, the project, or this session's edits to manual mode (a person decides), or back to auto
 argument-hint: on|off [task N] | edits
+user-invocable: false
 ---
 
 Manual mode brings back every person-in-the-loop step (decision record 0012). Arguments: **$ARGUMENTS**

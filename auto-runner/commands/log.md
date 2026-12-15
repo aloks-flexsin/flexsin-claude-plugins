@@ -1,6 +1,7 @@
 ---
-description: (Old name, kept one release: use /auto-runner:status) Show the last auto-runner iterations (item, result, commit, cost) with the end of each log
-argument-hint: [-n 5] [--full N]
+description: "(Old name, kept one release: use /auto-runner:status) Show the last auto-runner iterations (item, result, commit, cost) with the end of each log"
+argument-hint: "[-n 5] [--full N]"
+user-invocable: false
 ---
 
 Run this and show the output as it is. It only reads; it changes no file.

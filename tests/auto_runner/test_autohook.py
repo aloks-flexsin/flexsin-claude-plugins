@@ -38,15 +38,15 @@ def run(p, prompt='add a CSV export', env=None, stdin=None):
 def test_onboarded_project_gets_one_line_reminder(tmp_path):
     code, out = run(project(tmp_path, CENTRAL))
     assert code == 0
-    assert 'autotasks.py propose' in out and '/auto-runner:auto' in out
+    assert '/auto-runner' in out and 'pick up a task' in out and '/auto-runner:auto' not in out
     assert out.count('\n') == 1
 
 
 def test_a_project_without_the_auto_compact_limit_is_asked_to_run_init(tmp_path):
     code, out = run(project(tmp_path, CENTRAL, compact=None))
     assert code == 0 and out.count('\n') == 2
-    assert '/auto-runner:init' in out and 'autoCompactWindow' in out and '400000' in out
-    assert 'autotasks.py propose' in out                                    # the routing reminder is still there
+    assert '/auto-runner setup' in out and 'autoCompactWindow' in out and '400000' in out
+    assert 'pick up a task' in out                                          # the routing reminder is still there
 
 
 def test_the_limit_is_not_asked_for_again(tmp_path):
@@ -55,14 +55,14 @@ def test_the_limit_is_not_asked_for_again(tmp_path):
                      else project(tmp_path / 'null', CENTRAL, compact=None))
         if value is None:
             continue
-        assert '/auto-runner:init' not in out and out.count('\n') == 1
+        assert '/auto-runner setup' not in out and out.count('\n') == 1
 
 
 def test_an_unreadable_settings_file_says_nothing_about_the_limit(tmp_path):
     p = project(tmp_path, CENTRAL, compact=None)
     (p / '.claude' / 'settings.json').write_text('{oops', encoding='utf-8')
     _, out = run(p)
-    assert '/auto-runner:init' not in out and out.count('\n') == 1
+    assert '/auto-runner setup' not in out and out.count('\n') == 1
 
 
 def test_a_project_not_onboarded_is_never_asked(tmp_path):
@@ -76,7 +76,7 @@ def test_claude_project_dir_wins_over_cwd(tmp_path):
     out = io.StringIO()
     body = json.dumps({'cwd': str(elsewhere), 'prompt': 'fix it'})
     ah.main(['prompt'], stdin=io.StringIO(body), stdout=out, env={'CLAUDE_PROJECT_DIR': str(p)})
-    assert 'autotasks.py propose' in out.getvalue()
+    assert '/auto-runner' in out.getvalue()
 
 
 def test_not_onboarded_prints_nothing(tmp_path):
@@ -110,7 +110,7 @@ def test_runs_as_a_real_process(tmp_path):
     r = subprocess.run([sys.executable, str(BIN / 'autohook.py'), 'prompt'], input=body, capture_output=True,
                        text=True, cwd=str(tmp_path), env={'PATH': '', 'SYSTEMROOT': ''})
     assert r.returncode == 0
-    assert 'autotasks.py propose' in r.stdout
+    assert '/auto-runner' in r.stdout
 
 
 def test_hooks_json_points_every_command_at_autohook():
@@ -159,7 +159,7 @@ def test_guard_blocks_main_checkout_paths(tmp_path):
     for tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
         code, err = guard(p, p / 'src' / 'app.py', tool=tool)
         assert code == 2
-        assert '/auto-runner:auto' in err and 'src/app.py' in err and '/auto-runner:allow-edits' in err
+        assert '/auto-runner' in err and '/auto-runner:auto' not in err and 'src/app.py' in err and '/auto-runner:allow-edits' in err
     assert guard(p, 'README.md')[0] == 2                  # a relative path is taken from the session's cwd
 
 
@@ -233,7 +233,7 @@ def test_guard_runs_as_a_real_process(tmp_path):
                        'tool_input': {'file_path': str(p / 'x.py')}})
     r = subprocess.run([sys.executable, str(BIN / 'autohook.py'), 'guard'], input=body, capture_output=True,
                        text=True, cwd=str(tmp_path), env={'PATH': '', 'SYSTEMROOT': ''})
-    assert r.returncode == 2 and '/auto-runner:auto' in r.stderr
+    assert r.returncode == 2 and '/auto-runner' in r.stderr
 
 
 def test_hooks_json_registers_the_guard():
