@@ -18,7 +18,7 @@ roles to admins); `add_member` from a Project or Delivery Manager adds the perso
 An invite or reset link (a person's way to set a password) comes back once, exactly as the page shows it. Passwords,
 project machine tokens, client links and uploads stay on the web.
 """
-from . import accounts, audit, frictions, invites, mcp, org, personal, projects, retirement, sessions
+from . import accounts, audit, frictions, invites, mcp, org, personal, projects, retirement, sessions, workspaces
 from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 from .mcp_work import _need_role
 
@@ -100,14 +100,18 @@ def t_add_member(ctx, args):
     email = args["email"]
     created = None
     try:
+        projects.check_open_to_members(ctx.db, project["id"], email)
         if accounts.find_by_email(ctx.db, email) is None:
-            created = invites.create_account(ctx.db, email, now=_at(ctx))
-        added = projects.add_member(ctx.db, project["id"], email, member_role, _at(ctx))
+            created = invites.create_account(ctx.db, email, now=_at(ctx), join_default=False)  # the project's workspace is theirs
+        added = projects.add_member(ctx.db, project["id"], email, member_role, _at(ctx), by=ctx.account)
     except (projects.ProjectError, accounts.AccountError) as exc:
         raise ToolError(str(exc))
     if created is not None:
         _rec(ctx, project, "account.create", target_id=created["id"], email=created["email"], role=created["role"])
     _rec(ctx, project, "member.add", target_id=added["id"], email=added["email"], role=member_role)
+    if added.get("workspace_added"):
+        _rec(ctx, project, "workspace.member.add", target_id=added["id"], email=added["email"], role="member",
+             workspace_id=workspaces.workspace_id_of(project), via_project=True)
     out = {"project": project["slug"], "email": added["email"], "new_account": created is not None}
     if org.sees_roles(ctx.account):
         out["role"] = member_role
@@ -255,21 +259,30 @@ def _department(ctx, name):
     return found
 
 
-@tool("create_project", "Create a project (site admins, and Delivery Managers in one of their departments): a slug, a "
-      "name, its repository address and its department.",
+@tool("create_project", "Create a project (site admins, Delivery Managers in one of their departments, and the owners and "
+      "admins of a workspace in it): a slug, a name, its repository address, its department and its workspace.",
       {"slug": {"type": "string"}, "name": {"type": "string"}, "repo_url": {"type": "string"},
-       "department": {"type": "string", "description": "the department's name; required for a Delivery Manager"}},
+       "department": {"type": "string", "description": "the department's name; required for a Delivery Manager"},
+       "workspace": {"type": "string", "description": "the workspace's slug, from list_workspaces; default: your only "
+                                                      "workspace, else the default one"}},
       ["slug", "name"], level="write")
 def t_create_project(ctx, args):
     if not projects.creates_projects(ctx.db, ctx.account):
-        raise ToolError("only site admins and Delivery Managers create projects")
+        raise ToolError("only site admins, Delivery Managers and workspace admins create projects")
     dept = _department(ctx, args.get("department"))
-    if not projects.can_create(ctx.db, ctx.account, dept["id"] if dept else None):
-        raise ToolError("choose one of your departments")
+    if args.get("workspace"):
+        chosen = workspaces.get_by_slug(ctx.db, args["workspace"])
+        if chosen is None:
+            raise ToolError("no workspace %r (list_workspaces shows yours)" % args["workspace"])
+        workspace_id = chosen["id"]
+    else:
+        workspace_id = workspaces.default_for_creation(ctx.db, ctx.account)
+    if not projects.can_create(ctx.db, ctx.account, dept["id"] if dept else None, workspace_id):
+        raise ToolError("choose one of your departments, or a workspace you manage")
     project = _wrap(projects.create, ctx.db, args["slug"], args["name"], _at(ctx), args.get("repo_url", ""),
-                    dept["id"] if dept else None)
+                    dept["id"] if dept else None, workspace_id)
     _rec(ctx, project, "project.create", slug=project["slug"], name=project["name"], repo_url=project["repo_url"],
-         department_id=dept["id"] if dept else None)
+         department_id=dept["id"] if dept else None, workspace_id=workspace_id)
     _audit(ctx, "create_project", project=project)
     return {"slug": project["slug"], "name": project["name"], "repo_url": project["repo_url"]}
 
@@ -338,6 +351,30 @@ def t_create_account(ctx, args):
     _rec(ctx, None, "invite.create", target_id=created["id"], email=created["email"])
     _audit(ctx, "create_account", email=created["email"])
     return {"email": created["email"], "role": created["role"], "invite": _link(raw, "invite")}
+
+
+@tool("create_personal_account", "Create a personal account (site admins): a person with no password (a one-time link comes "
+      "back once) and a personal workspace of their own that nobody else can join. Only a site admin makes one.",
+      {"email": {"type": "string"}, "name": {"type": "string", "description": "the person's name"}}, ["email"],
+      level="write")
+def t_create_personal_account(ctx, args):
+    _need_admin(ctx)
+    if not workspaces.ready(ctx.db):
+        raise ToolError("workspaces need a database update: a person runs python -m central init-db")
+    label = _wrap(accounts.clean_name, args.get("name"))
+    created = _wrap(invites.create_account, ctx.db, args["email"], now=_at(ctx), join_default=False)
+    if label:
+        _wrap(accounts.set_name, ctx.db, created["id"], label)
+    workspace = _wrap(workspaces.create_personal, ctx.db, created, label, ctx.account["id"], _at(ctx))
+    _rec(ctx, None, "account.create", target_id=created["id"], email=created["email"], role=created["role"],
+         kind="personal", workspace_id=workspace["id"])
+    _rec(ctx, None, "workspace.create", workspace_id=workspace["id"], slug=workspace["slug"], kind="personal",
+         owner_id=created["id"])
+    raw = invites.issue(ctx.db, created["id"], "invite", ctx.account["id"], ctx.moment)
+    _rec(ctx, None, "invite.create", target_id=created["id"], email=created["email"])
+    _audit(ctx, "create_personal_account", email=created["email"])
+    return {"email": created["email"], "workspace": {"slug": workspace["slug"], "name": workspace["name"], "kind": "personal"},
+            "invite": _link(raw, "invite")}
 
 
 @tool("set_account_role", "Change an account's site role (site admins).",

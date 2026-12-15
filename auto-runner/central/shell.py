@@ -14,7 +14,7 @@ import json
 
 from flask import current_app, g, request
 
-from . import auth, blockers, notifications, org, projects, push, runners, runs, tasks, ui
+from . import auth, blockers, notifications, org, projects, push, runners, runs, tasks, ui, workspaces
 from .db import get_db
 
 RECENT = 12
@@ -52,7 +52,8 @@ def project_nav(db, project, account, role, now):
             "can_manage": projects.allows(role, "owner"), "can_tokens": projects.allows(role, "manager"),
             "open_tasks": sum(n for s, n in by.items() if s not in ("done", "done_elsewhere", "closed", "rejected")),
             "approval": by.get("plan_review", 0), "live_runs": live, "blockers": waiting,
-            "show_slug": projects._slugify(project["name"]) != project["slug"]}
+            "show_slug": projects._slugify(project["name"]) != project["slug"],
+            "workspace": workspaces.labels(db, account).get(workspaces.workspace_id_of(project))}
 
 
 # ---------- Board: recent activity ----------

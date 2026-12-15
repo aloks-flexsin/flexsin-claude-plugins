@@ -3,7 +3,8 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Projects</h1>
-    <p class="lead">Every project you can see, those needing you first.</p></div>
+    <p class="lead">Every project you can see, those needing you first.{% for w in managed_workspaces %}
+      <a href="{{ url_for('workspace_pages.workspace_page', slug=w.slug) }}">Manage {{ w.name }}</a>{% endfor %}</p></div>
   <div class="head-actions">
     <form method="get" action="{{ url_for('projects.projects_page') }}" class="search" role="search">
       <label class="sr-only" for="p-q">Search projects</label>
@@ -27,6 +28,7 @@
       {% if p.nav.blockers %}<span class="chip tone-bad"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.blockers }} blocker{{ "s" if p.nav.blockers != 1 }}</span>{% endif %}
       {% if p.nav.live_runs %}<span class="chip tone-info"><span class="mark dot" aria-hidden="true"></span>{{ p.nav.live_runs }} running</span>{% endif %}
       <span class="muted">{{ p.nav.open_tasks }} open task{{ "s" if p.nav.open_tasks != 1 }}</span>
+      {% if p.workspace %}<span class="muted workspace-label">{{ p.workspace }}</span>{% endif %}
     </span>
   </a>
   {% endfor %}
@@ -45,10 +47,17 @@
     (the repository's name; <code>owner-repo</code> when that slug is taken).</p>
   <label>Slug (optional) <input type="text" name="slug" value="{{ form.slug }}" pattern="[a-z0-9-]+" maxlength="64"></label>
   <label>Name (optional) <input type="text" name="name" value="{{ form.name }}" maxlength="200"></label>
-  <label>Department <select name="department_id"{% if not is_admin %} required{% endif %}>
-    {% if is_admin %}<option value="">No department</option>{% endif %}
+  {% if departments or is_admin %}
+  <label>Department <select name="department_id"{% if department_required %} required{% endif %}>
+    {% if not department_required %}<option value="">No department</option>{% endif %}
     {% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
   </select></label>
+  {% endif %}
+  {% if workspace_choices | length > 1 %}
+  <label>Workspace <select name="workspace">
+    {% for w in workspace_choices %}<option value="{{ w.slug }}"{% if w.id == default_workspace %} selected{% endif %}>{{ w.name }}</option>{% endfor %}
+  </select></label>
+  {% endif %}
   <button type="submit" class="btn primary">Create project</button>
 </form>
 </details>

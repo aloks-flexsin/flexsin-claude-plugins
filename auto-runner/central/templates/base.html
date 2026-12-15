@@ -73,6 +73,7 @@
     <div class="side-label">Admin</div>
     <a class="side-item rail-only" href="{{ url_for('admin.accounts_page') }}" title="Admin">{{ ui.icon("admin") }}<span class="grow side-text">Admin</span></a>
     <a class="side-item" href="{{ url_for('admin.accounts_page') }}"{% if ep == "admin.accounts_page" %} aria-current="page"{% endif %}>Accounts</a>
+    <a class="side-item" href="{{ url_for('workspace_pages.admin_page') }}"{% if ep == "workspace_pages.admin_page" %} aria-current="page"{% endif %}>Workspaces</a>
     <a class="side-item" href="{{ url_for('mytime.team_page') }}"{% if ep in ("mytime.team_page", "mytime.member_page") %} aria-current="page"{% endif %}>Team timesheet</a>
     <a class="side-item" href="{{ url_for('mcp_sessions.admin_page') }}"{% if ep == "mcp_sessions.admin_page" %} aria-current="page"{% endif %}>Live sessions</a>
     <a class="side-item" href="{{ url_for('admin.notifications_log') }}"{% if ep == "admin.notifications_log" %} aria-current="page"{% endif %}>Notification log</a>

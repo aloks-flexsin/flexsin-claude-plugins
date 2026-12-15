@@ -7,6 +7,7 @@ tool does not exist, so the tools never drift behind the pages.
 # page endpoint -> the tool that does the same thing
 TOOL_FOR = {
     "admin.account_add": "create_account",
+    "admin.account_personal": "create_personal_account",
     "admin.account_designation": "set_account_designation",
     "admin.department_managers": "set_department_managers",
     "admin.department_save": "save_department",
@@ -100,4 +101,10 @@ WEB_ONLY = {
     "todos.todo_file_delete": "deletes stay on the web",
     "todos.todo_link_delete": "deletes stay on the web",
     "todos.todo_send": "sending a to-do to a project is done on the page (add_task makes a task)",
+    "workspace_pages.workspace_create": "making a team workspace is a platform admin's act on the page (list_workspaces reads them)",
+    "workspace_pages.workspace_disabled": "disabling a workspace cuts every member off, so it is asked for on the page",
+    "workspace_pages.member_add": "a workspace's members are managed on its page, where a new person's link is shown once",
+    "workspace_pages.member_reinvite": "a workspace's members are managed on its page, where a new person's link is shown once",
+    "workspace_pages.member_role": "a workspace's members are managed on its page",
+    "workspace_pages.member_remove": "removing a person from a workspace is asked for on its page",
 }
