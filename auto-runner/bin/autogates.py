@@ -285,24 +285,49 @@ def _biggest(text):
     return max(found) if found else None
 
 
-def workflow_reasons(plan, autonomy='manual'):
-    """-> (changes reasons, person reasons) for the optional "Workflow plan" section (decision record 0017). No
-    section, or exactly `No workflow.`, has none. Otherwise the plan needs the labelled lines Stages, Pattern, Agents,
-    Models, Writes and Budget, a numeric agent cap and USD figure, and worktree isolation for every writing stage
-    (changes); in auto mode a plan above WORKFLOW_MAX_AGENTS or WORKFLOW_MAX_USD is left for a person."""
+def workflow_parse(plan):
+    """-> (kind, found) for the optional "Workflow plan" section: kind is 'absent', 'none' (exactly `No workflow.`),
+    'empty' or 'plan'; `found` maps each labelled line (stages, pattern, agents, models, writes, budget) to its text.
+    The one reading of the section: the gate (`workflow_reasons`) and the unattended runner (`workflow_numbers`) both use it."""
     body = _section_lines(plan, WORKFLOW)
     if body is None:
-        return [], []
+        return 'absent', {}
     text = '\n'.join(body).strip()
     if text.lower() in WORKFLOW_NONE:
-        return [], []
+        return 'none', {}
     if not text:
-        return ['the "Workflow plan" section is empty: write exactly `No workflow.` or the labelled lines'], []
+        return 'empty', {}
     found = {}
     for line in body:
         m = WORKFLOW_LINE.match(line)
         if m:
             found.setdefault(m.group(1).lower(), m.group(2).strip())
+    return 'plan', found
+
+
+def workflow_numbers(plan):
+    """-> None when the plan has no real workflow (absent, `No workflow.`, empty or lacking a label, Agents or Budget
+    number, i.e. the gate would send it back), else {'stages', 'agents', 'budget'} (the largest numbers on the
+    Agents and Budget lines)."""
+    kind, found = workflow_parse(plan)
+    if kind != 'plan' or any(not found.get(name) for name in WORKFLOW_LABELS):
+        return None
+    agents, budget = _biggest(found['agents']), _biggest(found['budget'])
+    if agents is None or budget is None:
+        return None
+    return {'stages': found['stages'], 'agents': agents, 'budget': budget}
+
+
+def workflow_reasons(plan, autonomy='manual'):
+    """-> (changes reasons, person reasons) for the optional "Workflow plan" section (decision record 0017). No
+    section, or exactly `No workflow.`, has none. Otherwise the plan needs the labelled lines Stages, Pattern, Agents,
+    Models, Writes and Budget, a numeric agent cap and USD figure, and worktree isolation for every writing stage
+    (changes); in auto mode a plan above WORKFLOW_MAX_AGENTS or WORKFLOW_MAX_USD is left for a person."""
+    kind, found = workflow_parse(plan)
+    if kind in ('absent', 'none'):
+        return [], []
+    if kind == 'empty':
+        return ['the "Workflow plan" section is empty: write exactly `No workflow.` or the labelled lines'], []
     changes, person = [], []
     missing = [name for name in WORKFLOW_LABELS if not found.get(name)]
     if missing:

@@ -63,6 +63,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -96,6 +97,8 @@ autojourney = _load('autorunner_journey', 'autojourney.py')
 autodeck = _load('autorunner_deck', 'autodeck.py')
 autocentral = _load('autorunner_central', 'autocentral.py')
 autoforge = _load('autorunner_forge_run', 'autoforge.py')
+autogates = _load('autorunner_gates_run', 'autogates.py')
+autoworkflows = _load('autorunner_workflows', 'autoworkflows.py')
 
 AUTO_DIR = '.auto'
 STALE_NOTE = '(stale artifact)'
@@ -147,7 +150,7 @@ DENIAL_TEXT = re.compile(r"requested permissions? to|haven't granted it|requires
 def permission_denials(output):
     """-> the tool calls the agent was refused for lack of permission, as short text ("Bash: corepack pnpm install").
     Read from the result's `permission_denials` when the CLI gives them, else from refused tool results in the transcript."""
-    found, uses = [], {}
+    found, uses, from_result = [], {}, None
 
     def describe(tool, args):
         args = args if isinstance(args, dict) else {}
@@ -165,8 +168,10 @@ def permission_denials(output):
         if not isinstance(obj, dict):
             continue
         if obj.get('type') == 'result' and isinstance(obj.get('permission_denials'), list):
-            return list(dict.fromkeys(describe(d.get('tool_name', 'tool'), d.get('tool_input'))
-                                      for d in obj['permission_denials'] if isinstance(d, dict)))
+            # A workflow makes the CLI emit two result events (one when it launches, one at the end); the last is complete.
+            from_result = list(dict.fromkeys(describe(d.get('tool_name', 'tool'), d.get('tool_input'))
+                                             for d in obj['permission_denials'] if isinstance(d, dict)))
+            continue
         for part in ((obj.get('message') or {}).get('content') or []) if isinstance(obj.get('message'), dict) else []:
             if not isinstance(part, dict):
                 continue
@@ -176,7 +181,7 @@ def permission_denials(output):
                 text = part.get('content') if isinstance(part.get('content'), str) else json.dumps(part.get('content'))
                 if DENIAL_TEXT.search(text or '') and part.get('tool_use_id') in uses:
                     found.append(describe(*uses[part['tool_use_id']]))
-    return list(dict.fromkeys(found))
+    return from_result if from_result is not None else list(dict.fromkeys(found))
 
 
 # --- usage limits, a reused worktree's branch, the suite's totals --------------------------------------------------------
@@ -334,8 +339,9 @@ def set_aside(wt, cfg, item, stamp, why='at a usage limit', creds=None):
 
 
 def _runner_paths(cfg):
-    """The paths that belong to the runner, never to an item's work: the queue, .auto/ and the shared folders."""
-    return [cfg['queue_file'].replace('\\', '/'), AUTO_DIR, *[d.replace('\\', '/').rstrip('/') for d in cfg['share_dirs']]]
+    """The paths that belong to the runner, never to an item's work: the queue, .auto/, the workflows' agent worktrees
+    (.claude/worktrees/) and the shared folders."""
+    return [cfg['queue_file'].replace('\\', '/'), AUTO_DIR, autoworkflows.WORKTREES_REL, *[d.replace('\\', '/').rstrip('/') for d in cfg['share_dirs']]]
 
 
 def restore_handover(wt, cfg, item):
@@ -786,36 +792,119 @@ def next_item_id(queue_text, letter):
     return f'{letter}{max(nums, default=0) + 1}'
 
 
-def run_claude(cmd, cwd, on_line=None):
+def _stop_process(proc):
+    """Stop the agent and what it started: its whole process group where there is one, else the process."""
+    try:
+        if os.name != 'nt':
+            os.killpg(proc.pid, 15)
+        else:
+            proc.terminate()
+    except (OSError, ProcessLookupError):
+        return
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name != 'nt':
+                os.killpg(proc.pid, 9)
+            else:
+                proc.kill()
+        except (OSError, ProcessLookupError):
+            pass
+
+
+def run_claude(cmd, cwd, on_line=None, timeout_s=None, tick=None, extra_env=None):
     """-> (returncode, output). The only place the agent is started. With `on_line(line)` (task #37) the output is read
     as it comes, one merged stream (so the runner can never stall on a full pipe), each line handed to `on_line` (whose
-    errors are ignored), and the whole text still returned for the limit, cost and permission checks."""
-    if on_line is None:
-        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding='utf-8', errors='replace', env=child_env())
+    errors are ignored), and the whole text still returned for the limit, cost and permission checks.
+    `timeout_s` stops the agent (and what it started) after that many seconds of wall-clock time: the output then ends
+    with the TIMEOUT_MARK line and the code is TIMEOUT_EXIT. `tick=(every_s, fn)` calls `fn()` every `every_s` seconds
+    while the agent runs (the claim renewal); `fn` returning the word 'stop' stops the agent too, with the output ending in
+    the STOPPED_MARK line. `extra_env` is added to the child's environment."""
+    env = child_env()
+    env.update(extra_env or {})
+    if on_line is None and timeout_s is None and tick is None:
+        r = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
         return r.returncode, (r.stdout or '') + (r.stderr or '')
     proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            encoding='utf-8', errors='replace', env=child_env())
+                            encoding='utf-8', errors='replace', env=env,
+                            start_new_session=(os.name != 'nt' and (timeout_s is not None or tick is not None)))   # own group: a stop reaches its children
+    why = []
+    done = threading.Event()
+
+    def watchdog():
+        started = time.monotonic()
+        every = tick[0] if tick else None
+        next_tick = started + every if every else None
+        while not done.is_set():
+            now = time.monotonic()
+            if timeout_s is not None and now - started >= timeout_s:
+                why.append('timeout')
+                _stop_process(proc)
+                return
+            if next_tick is not None and now >= next_tick:
+                next_tick = now + every
+                try:
+                    if tick[1]() == 'stop':
+                        why.append('stopped')
+                        _stop_process(proc)
+                        return
+                except Exception:                           # noqa: BLE001 - a failed renewal never breaks the agent's run
+                    pass
+            wait = [1.0]
+            if timeout_s is not None:
+                wait.append(max(started + timeout_s - now, 0.01))
+            if next_tick is not None:
+                wait.append(max(next_tick - now, 0.01))
+            done.wait(min(wait))
+
+    watcher = None
+    if timeout_s is not None or tick is not None:
+        watcher = threading.Thread(target=watchdog, daemon=True)
+        watcher.start()
     chunks = []
-    for line in proc.stdout:
-        chunks.append(line)
-        try:
-            on_line(line)
-        except Exception:                                   # noqa: BLE001 - a label never breaks the agent's run
-            pass
-    proc.stdout.close()
-    return proc.wait(), ''.join(chunks)
+    try:
+        for line in proc.stdout:
+            chunks.append(line)
+            if on_line is not None:
+                try:
+                    on_line(line)
+                except Exception:                           # noqa: BLE001 - a label never breaks the agent's run
+                    pass
+    except BaseException:                                   # e.g. Ctrl-C: the agent has its own group, so stop it here
+        if watcher is not None:
+            _stop_process(proc)
+        raise
+    finally:
+        done.set()
+        proc.stdout.close()
+        code = proc.wait()
+        if watcher is not None:
+            watcher.join(timeout=30)
+    text = ''.join(chunks)
+    if why and why[0] == 'timeout':
+        return TIMEOUT_EXIT, text + f'\n{autoworkflows.TIMEOUT_MARK}\nthe agent ran longer than {round(timeout_s / 60)} minute(s) and was stopped\n'
+    if why:
+        return code, text + f'\n{STOPPED_MARK}\n'
+    return code, text
 
 
-def call_claude(claude, cmd, cwd, on_line=None):
-    """Call the agent with `on_line` when it takes one (run_claude, the watcher's meter), else the plain way (tests'
+TIMEOUT_EXIT = 124                         # the exit code of a run stopped for its wall-clock limit (like timeout(1))
+STOPPED_MARK = '--- auto-runner-stopped ---'
+
+
+def call_claude(claude, cmd, cwd, on_line=None, timeout_s=None, tick=None, extra_env=None):
+    """Call the agent with what it takes: `on_line` (run_claude, the watcher's meter), `timeout_s`, `tick`, `extra_env`;
+    an argument that is None or empty is not passed, and a callable that does not take one is not given it (tests'
     fakes take (cmd, cwd) only)."""
     import inspect
     try:
         params = inspect.signature(claude).parameters
     except (TypeError, ValueError):
         params = {}
-    takes = 'on_line' in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
-    return claude(cmd, cwd, on_line=on_line) if on_line is not None and takes else claude(cmd, cwd)
+    open_ended = any(p.kind == p.VAR_KEYWORD for p in params.values())
+    given = {'on_line': on_line, 'timeout_s': timeout_s, 'tick': tick, 'extra_env': extra_env or None}
+    return claude(cmd, cwd, **{k: v for k, v in given.items() if v is not None and (k in params or open_ended)})
 
 
 EDIT_TOOLS = {'Edit': 'editing', 'MultiEdit': 'editing', 'Write': 'writing', 'NotebookEdit': 'editing', 'Read': 'reading'}
@@ -893,6 +982,9 @@ def step_label(line, wt=None):
             label = 'looking something up'
         elif name in ('Task', 'Agent'):
             label = 'handing a part to a helper agent'
+        elif name == 'Workflow':
+            flow = re.sub(r'^.*:', '', str(args.get('name') or ''))
+            label = f'running the {flow} workflow' if re.match(r'^[A-Za-z][A-Za-z0-9_-]{0,39}$', flow) else 'running a workflow'
         elif isinstance(name, str) and PROGRAM.match(name):
             label = f'using {name}'
     return label
@@ -1148,15 +1240,17 @@ def build_prompt(cfg, queue_rel, item=None, packet='', principles='', notes=''):
         + (f"\n\n{notes}" if notes else ''))
 
 
-def agent_allowed_tools(cfg):
+def agent_allowed_tools(cfg, workflow_rules=()):
     """-> the implementer's --allowedTools: git add and commit, the test command, the check command and, when it differs
-    from the test command, the per-item test command up to `{tests}` (the whole command when it has none); no duplicates."""
+    from the test command, the per-item test command up to `{tests}` (the whole command when it has none); no duplicates.
+    `workflow_rules` (autoworkflows.allow_rules, only for an item that runs with workflows) are added last."""
     allowed = list(BASE_ALLOWED)
     item = effective_item_test_command(cfg).split('{tests}')[0].strip()
     for command in (cfg['test_command'], cfg.get('check_command'), item):
         entry = f'Bash({command}:*)' if command else ''
         if entry and entry not in allowed:
             allowed.append(entry)
+    allowed += [r for r in workflow_rules if r not in allowed]
     return allowed
 
 
@@ -1177,7 +1271,8 @@ def _is_ignored(path, names):
 
 def leftovers(cwd, cfg):
     """Uncommitted paths in `cwd`, not counting the queue, .auto/ and shared folders."""
-    names = [cfg['queue_file'].replace('\\', '/'), AUTO_DIR, *[d.replace('\\', '/').rstrip('/') for d in cfg['share_dirs']]]
+    names = [cfg['queue_file'].replace('\\', '/'), AUTO_DIR, autoworkflows.WORKTREES_REL,
+             *[d.replace('\\', '/').rstrip('/') for d in cfg['share_dirs']]]
     out = git(cwd, 'status', '--porcelain', '-uall', check=False, strip=False)
     return [ln for ln in out.splitlines() if ln.strip() and not _is_ignored(ln[3:], names)]
 
@@ -1488,6 +1583,23 @@ def first_open_id(qtext, known=None, scope=None):
     With a `scope` (a set of item IDs), only an item in it."""
     ready = [i for i in queue.ready_items(qtext, known) if scope is None or i in scope]
     return ready[0] if ready else None
+
+
+def plan_for_item(project, item):
+    """-> the approved plan text of the request that holds queue item `item` ('' when none is found): the newest
+    `.auto/applied/*` or `.auto/pending/*` request whose items.md lists it, read from its plan.md. Never the model's own
+    words: the plan the person (or the Supervisor) approved."""
+    best, best_time = '', -1.0
+    for kind in ('applied', 'pending'):
+        for d in (project / AUTO_DIR / kind).glob('*'):
+            try:
+                if item in request_ids((d / 'items.md').read_text(encoding='utf-8')):
+                    stamp = (d / 'plan.md').stat().st_mtime
+                    if stamp > best_time:
+                        best, best_time = (d / 'plan.md').read_text(encoding='utf-8', errors='replace'), stamp
+            except OSError:
+                continue
+    return best
 
 
 def request_ids(itext):
@@ -2196,7 +2308,20 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                              f'not start over.')
             if item in pending_fix:
                 notes.append(pending_fix.pop(item))
-            notes.append(f'This attempt has a budget of ${max_budget_usd}. Commit finished work before about nine tenths of it '
+            wcfg = autocfg.workflows(cfg)
+            wf = autoworkflows.decide(wcfg, plan_for_item(project, item) if wcfg['enabled'] else '', autogates,
+                                      autoworkflows.unavailable(project) if wcfg['enabled'] else '')
+            if wf['why']:
+                friction(item, 'gate_stop', f'workflow_{wf["why"]}')
+                say(f'item {item}: its plan asks for a workflow but it runs without one ({wf["why"].replace("_", " ")})')
+            item_budget = wf['budget'] if wf['enabled'] else max_budget_usd
+            item_allowed = agent_allowed_tools(cfg, wf['rules'])
+            if wf['enabled']:
+                autoworkflows.hide_worktrees(wt)
+                notes.append(autoworkflows.prompt_block(wf, wcfg))
+                say(f'item {item}: runs with workflows ({", ".join(wf["allow"])}; at most {wf["agents"]} agents, '
+                    f'${wf["budget"]:g}, {wcfg["max_concurrent"]} at a time)')
+            notes.append(f'This attempt has a budget of ${item_budget}. Commit finished work before about nine tenths of it '
                          f'is used; if the item cannot be finished in it, leave the box unticked and say what is left.')
             prompt = build_prompt(cfg, queue_rel, item, packet, principles_text(project, cfg), '\n\n'.join(notes))
             head = git(wt, 'rev-parse', 'HEAD')
@@ -2212,9 +2337,33 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
                     live(item, 'agent', label)
             t0 = time.time()
             cmd = ['claude', '-p', prompt, '--permission-mode', 'acceptEdits', '--output-format', 'stream-json', '--verbose',
-                   '--allowedTools', *allowed, '--disallowedTools', *autosafe.PUSH_DENIED,
-                   '--max-budget-usd', str(max_budget_usd), *model, *sandbox_args]
-            code, out = call_claude(claude, cmd, wt, on_line if pusher is not None else None)
+                   '--allowedTools', *item_allowed, '--disallowedTools', *autosafe.PUSH_DENIED,
+                   '--max-budget-usd', str(item_budget), *model, *sandbox_args,
+                   *(['--plugin-dir', str(autoworkflows.PLUGIN_ROOT)] if wf['enabled'] else [])]
+            timeout_s = (wcfg['timeout_minutes'] * 60 if wf['enabled']
+                         else autocfg.section(cfg, 'workflows').get('timeout_minutes', 0) * 60 or None)
+            renew = None
+            if pusher is not None and autotasks.current(auto) is not None:
+                def renew_claim():
+                    """Beat the item's central claim while the agent runs (a claim lasts 2 hours): a lost claim stops it."""
+                    if autotasks.beat(pusher, auto, on_error=central_error) == 'lost':
+                        live_lost[0] = True
+                        return 'stop'
+                renew = (autoworkflows.CLAIM_RENEW_SECONDS, renew_claim)
+            code, out = call_claude(claude, cmd, wt, on_line if pusher is not None else None, timeout_s, renew,
+                                    wf['env'] or None)
+            if wf['enabled']:
+                if autoworkflows.tool_listed(out) is False:
+                    friction(item, 'gate_stop', 'workflow_unavailable')
+                    say(f'item {item}: the agent had no Workflow tool; it built the item without workflows')
+                for detail in autoworkflows.stage_details(out, wf, wcfg):
+                    ledger.emit('workflow_stage', item, detail)
+                    if detail['denied']:
+                        friction(item, 'permission_denied', 'Workflow')
+                removed, kept_wt = autoworkflows.prune_worktrees(wt)
+                if removed or kept_wt:
+                    say(f'item {item}: pruned {len(removed)} workflow worktree(s)'
+                        + (f'; kept {len(kept_wt)} holding unmerged work: {", ".join(kept_wt[:3])}' if kept_wt else ''))
             entry = {'time': datetime.now().isoformat(timespec='seconds'), 'item': item, 'result': None, 'commit': None,
                      'duration_s': None, 'cost_usd': parse_cost(out), 'plan_usage': plan_usage(out),
                      'tokens': autotasks.parse_tokens(out)}
@@ -2222,19 +2371,34 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             hit = usage_limit(out)
             if hit is None and git(wt, 'rev-parse', 'HEAD') == head:
                 hit = usage_limit(out, soft=True)                  # a soft cut-off: no error flag, and nothing committed
-            if hit is None and budget_stop(out):
-                friction(item, 'usage_stop', 'budget')
+            if STOPPED_MARK in out.splitlines() and live_lost[0]:
+                kept = set_aside(wt, cfg, item, stamp, 'at a lost claim', generated())
+                log_text += '\n--- claim lost while the agent ran ---\n' + (f'unfinished work kept as "{kept}"\n' if kept else '')
+                log.write_text(autobrowser.redact(log_text, generated()), encoding='utf-8')
+                entry.update(result='claim_lost', duration_s=round(time.time() - t0, 1))
+                record(project, entry)
+                say('the central task this run works on was released, reassigned or its claim expired while the agent ran: '
+                    'stopping. Its work so far stays on the branch.')
+                exit_code, reason = 1, 'claim_lost'
+                return 1
+            cut = None if hit is not None else ('timeout' if autoworkflows.timed_out(out) else
+                                                'budget' if budget_stop(out) else None)
+            if cut:
+                friction(item, 'usage_stop', cut)
                 handovers[item] = handovers.get(item, 0) + 1
                 if handovers[item] <= MAX_BUDGET_HANDOVERS:
-                    kept = set_aside(wt, cfg, item, stamp, 'at a budget stop', generated())
-                    entry.update(result='budget', duration_s=round(time.time() - t0, 1),
+                    cut_why = 'budget stop' if cut == 'budget' else 'time limit'
+                    kept = set_aside(wt, cfg, item, stamp, f'at a {cut_why}', generated())
+                    entry.update(result=cut, duration_s=round(time.time() - t0, 1),
                                  commit=(lambda h: h[:10] if h != head else None)(git(wt, 'rev-parse', 'HEAD')))
-                    log_text += '\n--- budget stop ---\n' + (f'unfinished work kept as "{kept}"\n' if kept else '')
+                    log_text += f'\n--- {cut_why} ---\n' + (f'unfinished work kept as "{kept}"\n' if kept else '')
                     log.write_text(autobrowser.redact(log_text, generated()), encoding='utf-8')
                     record(project, entry)
-                    set_state(item, 'queued', f'its ${max_budget_usd} budget ran out; continues from its handover')
+                    set_state(item, 'queued', f'its ${item_budget} budget ran out; continues from its handover' if cut == 'budget'
+                              else f'it ran past its {round(timeout_s / 60)} minute limit; continues from its handover')
                     sync_back(wq, pq, statuses)
-                    say(f'the budget of {item} ran out before it finished: it continues from its handover'
+                    say((f'the budget of {item} ran out' if cut == 'budget' else f'{item} ran past its time limit')
+                        + ' before it finished: it continues from its handover'
                         + (f' ("{kept}")' if kept else '') + f' (handover {handovers[item]} of {MAX_BUDGET_HANDOVERS})')
                     budget[0] += 1
                     continue

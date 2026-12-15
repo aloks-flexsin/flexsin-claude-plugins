@@ -108,6 +108,8 @@ SECTIONS = {
               'supervise_minutes': 'count'},
     'sandbox': {'enabled': 'flag', 'required': 'flag', 'allowed_domains': 'texts'},
     'release': {'version_files': 'texts', 'tag_format': 'text', 'auto': 'flag', 'every_hours': 'count'},
+    'workflows': {'enabled': 'flag', 'allow': 'texts', 'max_agents': 'count', 'max_usd': 'amount',
+                  'max_concurrent': 'count', 'timeout_minutes': 'count'},
     'deploy': {'command': 'text', 'smoke_url': 'text', 'rollback_command': 'text', 'smoke_tries': 'count',
                'timeout_s': 'count'},
 }
@@ -119,6 +121,10 @@ SANDBOX_DEFAULTS = {'enabled': True, 'required': False,
                                         'registry.npmjs.org']}
 RELEASE_DEFAULTS = {'version_files': [], 'tag_format': 'v{version}', 'auto': True, 'every_hours': 24}
 DEPLOY_DEFAULTS = {'command': '', 'smoke_url': '', 'rollback_command': '', 'smoke_tries': 3, 'timeout_s': 600}
+# The shipped workflows (auto-runner/workflows/*.js) a project may allow. Off by default (decision record 0018).
+SHIPPED_WORKFLOWS = ('understand', 'implement', 'verify')
+WORKFLOWS_DEFAULTS = {'enabled': False, 'allow': list(SHIPPED_WORKFLOWS), 'max_agents': 40, 'max_usd': 15,
+                      'max_concurrent': 4, 'timeout_minutes': 120}
 DOCS_MAP_DEFAULT = 'docs/doc-map.json'
 KIND_TEXT = {'text': 'text', 'flag': 'true/false', 'count': 'a whole number >= 0',
              'amount': 'a number >= 0', 'texts': 'a list of text', 'percent': 'a whole number from 1 to 100'}
@@ -232,6 +238,18 @@ def release(cfg):
 def deploy(cfg):
     """The `deploy` section with DEPLOY_DEFAULTS filled in: no command means the Supervisor deploys nothing."""
     return {**DEPLOY_DEFAULTS, **section(cfg, 'deploy')}
+
+
+def workflows(cfg):
+    """The `workflows` section with WORKFLOWS_DEFAULTS filled in: off, the three shipped workflows, at most 40 agent()
+    calls and 15 USD per item, 4 agents at a time, 120 minutes. `allow` keeps only the shipped names (a name that is not
+    shipped is dropped, so the config can never allow an arbitrary workflow); the caps are at least 1."""
+    out = {**WORKFLOWS_DEFAULTS, **section(cfg, 'workflows')}
+    out['allow'] = [n for n in dict.fromkeys(out['allow']) if n in SHIPPED_WORKFLOWS]
+    for key in ('max_agents', 'max_concurrent', 'timeout_minutes'):
+        out[key] = max(1, int(out[key]))
+    out['max_usd'] = float(out['max_usd']) if out['max_usd'] > 0 else WORKFLOWS_DEFAULTS['max_usd']
+    return out
 
 
 def sandbox(cfg):
