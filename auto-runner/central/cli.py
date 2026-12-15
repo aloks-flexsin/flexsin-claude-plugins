@@ -12,7 +12,7 @@ from . import accounts, db, passwords
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="python -m central", description="auto-runner central service")
+    parser = argparse.ArgumentParser(prog="python -m central", description="Cairnwright central service (auto-runner)")
     sub = parser.add_subparsers(dest="command", required=True)
     admin = sub.add_parser("create-admin", help="create an admin account (asks for the password twice)")
     admin.add_argument("--email", required=True)

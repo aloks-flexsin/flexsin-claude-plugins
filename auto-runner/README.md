@@ -1,4 +1,6 @@
-# auto-runner
+# Cairnwright (the auto-runner plugin)
+
+Cairnwright is the product name (decision record 0016); the plugin id stays `auto-runner`, its commands stay `/auto-runner:*` and the MCP server key stays `flexsin-central`, so nothing installed breaks. "Flexsin" remains the company and the plugin's author.
 
 A Claude Code plugin. You plan a task with `/auto`, the plan becomes queue items, and a runner works through them unattended in a separate git worktree:
 one item per iteration, an independent test run after each, one commit per green item. After a clean run the runner pushes its own

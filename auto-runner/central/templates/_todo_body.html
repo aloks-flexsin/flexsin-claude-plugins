@@ -80,7 +80,7 @@
     </fieldset>
     <label for="f-labels">Labels (comma or space separated)</label>
     <input id="f-labels" name="labels" type="text" maxlength="400" value="{{ t.labels | join(', ') }}" placeholder="sales, demo">
-    <label for="f-project">Project (a central project or any name)</label>
+    <label for="f-project">Project (a Cairnwright project or any name)</label>
     <input id="f-project" name="project" type="text" maxlength="100" value="{{ t.project_name or '' }}" list="todo-projects">
     <datalist id="todo-projects">{% for p in visible %}<option value="{{ p.name }}">{% endfor %}</datalist>
     <div class="row-actions"><span class="muted todo-saved" data-panel-saved aria-live="polite"></span><button type="submit" class="btn primary">Save</button></div>
@@ -181,7 +181,7 @@
   <p>This to-do is {% if task_slug %}<a href="{{ url_for('tasks.task_page', slug=task_slug, number=t.task_number) }}">task T-{{ t.task_number }} in {{ t.project_name }}</a>{% else %}task T-{{ t.task_number }}{% endif %}.</p>
   {% elif targets %}
   <form method="post" action="{{ url_for('todos.todo_send', number=t.number) }}" class="todo-inline-add"
-        data-confirm="Send this to-do to a project?" data-confirm-detail="A central task is made from its title and notes, assigned to you; a runner can then plan and build it." data-confirm-action="Send to the project">
+        data-confirm="Send this to-do to a project?" data-confirm-detail="A Cairnwright task is made from its title and notes, assigned to you; a runner can then plan and build it." data-confirm-action="Send to the project">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="send-project" class="sr-only">Project</label>
     <select id="send-project" name="project" required>
@@ -189,7 +189,7 @@
     </select>
     <button type="submit" class="btn">Send to a project</button>
   </form>
-  <p class="muted todo-hint">Makes a central task from this to-do, so the auto-runner can build it.</p>
+  <p class="muted todo-hint">Makes a Cairnwright task from this to-do, so the auto-runner can build it.</p>
   {% else %}
   <p class="muted">You are not a developer in any project, so this to-do cannot become a task.</p>
   {% endif %}

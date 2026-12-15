@@ -1,4 +1,6 @@
-# auto-runner central service
+# Cairnwright: the auto-runner central service
+
+Cairnwright is the product name (decision record 0016): the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker `<!-- flexsin-central setup v2 -->` (and the prose of the block it marks, so a repository set up earlier and one set up now agree), the cookies and the deploy host.
 
 A small Flask service where an unattended run's blockers can be seen and answered away from the terminal, and where the
 runner picks up the answers. It implements `auto-runner/docs/delivery-contract.md` over HTTP; the runner's side is
@@ -52,7 +54,7 @@ and an owner, manager or admin answers it there.
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
-| `brand.py`, `static/brand/` | The Flexsin logo: `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `brand.py`, `static/brand/` | The Cairnwright logo (a small cairn, `icon.svg`; the top bar shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `knowledge-backfill [--project slug]`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -1325,9 +1327,9 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   with the token `initialize`, `tools/list`, `whoami` and `list_projects`; `--write` also adds a to-do "MCP smoke check
   <time>" and marks it done. It prints PASS or FAIL per step and exits 1 on any failure. It needs no `DATABASE_URL`.
   Connecting claude.ai, Claude Desktop and Claude Code by hand is still a person's check.
-- **Logo.** The Flexsin logo is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
+- **Logo.** The Cairnwright logo (a cairn of four stones, one amber, on a dark rounded square) is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
   `/apple-touch-icon.png` (cached a day), linked from every page, and listed in the MCP `initialize` answer as
-  `serverInfo.icons` with `serverInfo.title` "Flexsin central", so clients that show a connector icon can use it.
+  `serverInfo.icons` with `serverInfo.title` "Cairnwright" (`serverInfo.name` stays `flexsin-central`), so clients that show a connector icon can use it.
   `python -m central brand --logo logo.png` remakes the PNG and ICO files from a square logo; replace `icon.svg` by
   hand. A client may cache the old icon until the connector is removed and added again.
 - **Tests:** `tests/central/test_production.py`.

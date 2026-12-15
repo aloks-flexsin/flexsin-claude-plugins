@@ -148,9 +148,9 @@ def notify(db, account_ids, project, kind, text, link, dedupe, now):
 def _push(db, notification_id, account_id, project, text, link, dedupe, at):
     """Push one new notification to the person's browsers and record how it went; never raises."""
     try:
-        title = project["name"] or "auto-runner"
+        title = project["name"] or "Cairnwright"
     except (KeyError, IndexError, TypeError):
-        title = "auto-runner"
+        title = "Cairnwright"
     state, detail = push.send_to_account(db, account_id, push.payload_for(title, text, link, dedupe), at)
     try:
         db.execute("UPDATE notification SET push_state = ?, push_detail = ? WHERE id = ?",

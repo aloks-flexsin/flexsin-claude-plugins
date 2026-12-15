@@ -61,16 +61,16 @@ PRINCIPLES = _read(PRINCIPLES_PATH)
 PLAN_TEMPLATE = _read(PLAN_TEMPLATE_PATH)
 MODELS = _models_section(RULES)
 WORK_PROMPT = (
-    "Work on the next central task for this repository, following these rules exactly.\n\n" + RULES +
+    "Work on the next Cairnwright task for this repository, following these rules exactly.\n\n" + RULES +
     "\nStart now: run `git remote get-url origin`, then call `claim_next` with that URL.")
 
 PROMPTS["work"] = {"name": "work", "title": "Work on the next task",
-                   "description": "Claim this repository's next central task, then plan or build it, test, open the pull "
+                   "description": "Claim this repository's next Cairnwright task, then plan or build it, test, open the pull "
                                   "request and report (one task per call; use with /loop to keep going)",
                    "text": WORK_PROMPT}
 RESOURCES["central://rules/work"] = {
-    "uri": "central://rules/work", "name": "work-rules", "title": "Rules for working on central tasks",
-    "description": "How the person's Claude claims, plans, builds, tests and reports a central task", "mimeType": "text/markdown",
+    "uri": "central://rules/work", "name": "work-rules", "title": "Rules for working on Cairnwright tasks",
+    "description": "How the person's Claude claims, plans, builds, tests and reports a Cairnwright task", "mimeType": "text/markdown",
     "text": RULES}
 RESOURCES["central://rules/principles"] = {
     "uri": "central://rules/principles", "name": "engineering-principles", "title": "Engineering principles",
@@ -78,12 +78,12 @@ RESOURCES["central://rules/principles"] = {
                    "what exists before you build", "mimeType": "text/markdown", "text": PRINCIPLES}
 RESOURCES["central://rules/plan"] = {
     "uri": "central://rules/plan", "name": "plan-template", "title": "Plan template",
-    "description": "The sections and queue-item form of a plan for a central task (Slices, Journeys, Reuse check, ...)",
+    "description": "The sections and queue-item form of a plan for a Cairnwright task (Slices, Journeys, Reuse check, ...)",
     "mimeType": "text/markdown", "text": PLAN_TEMPLATE}
 # the intake stage (decision record 0015): from requirements and specifications to an approved, traced backlog
 INTAKE_RULES = _read(INTAKE_RULES_PATH)
 INTAKE_PROMPT = (
-    "Run the intake stage for this repository's central project, following these rules exactly.\n\n" + INTAKE_RULES +
+    "Run the intake stage for this repository's Cairnwright project, following these rules exactly.\n\n" + INTAKE_RULES +
     "\nStart now: run `git remote get-url origin`, call whoami with it, then ask the person where the requirements and "
     "specifications are.")
 PROMPTS["intake"] = {"name": "intake", "title": "Requirements intake",

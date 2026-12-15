@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}auto-runner central{% endblock %}</title>
+<title>{% block title %}{{ BRAND_NAME }}{% endblock %}</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -29,7 +29,7 @@
 {%- endmacro %}
 <header class="topbar"><div class="topbar-in">
   {% if g.account %}<button type="button" class="side-toggle" data-side-toggle aria-controls="side" aria-expanded="{{ 'false' if side_rail else 'true' }}" aria-label="Menu" title="Collapse or expand the menu" hidden>{{ ui.icon("panel") }}</button>{% endif %}
-  <a class="brand" href="{{ url_for('auth.home') }}">auto-runner <span>central</span></a>
+  <a class="brand" href="{{ url_for('auth.home') }}">{{ BRAND_NAME }}</a>
   {% if g.account %}
   <span class="updated"><span class="live-dot" aria-hidden="true"></span><span data-updated>Updated just now</span></span>
   <div class="top-right">

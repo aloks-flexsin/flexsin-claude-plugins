@@ -1,4 +1,4 @@
-"""auto-runner central service: blockers, decisions and deliveries away from the terminal (Flask app factory)."""
+"""Cairnwright, the auto-runner central service: blockers, decisions and deliveries away from the terminal (Flask app factory)."""
 from flask import Flask, jsonify
 
 from . import config as _config

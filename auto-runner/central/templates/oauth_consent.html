@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Connect an app{% endblock %}
 {% block content %}
-<h1>Connect an app to central</h1>
+<h1>Connect an app to {{ BRAND_NAME }}</h1>
 <div class="form-card">
-  <p><strong>{{ client.name }}</strong> wants to use central as you ({{ g.account.email }}).</p>
+  <p><strong>{{ client.name }}</strong> wants to use {{ BRAND_NAME }} as you ({{ g.account.email }}).</p>
   <p>After you allow it, you go back to <strong>{{ back_to }}</strong>. Only allow it if you just started connecting
     from there: the app chose its own name, so check the address.</p>
   <form method="post" action="{{ url_for('oauth.authorize_post') }}" class="stack-form">
