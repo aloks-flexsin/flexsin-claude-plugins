@@ -216,9 +216,10 @@ def list_all(db):
         return []
     members = {r["workspace_id"]: r["n"] for r in db.query(
         "SELECT workspace_id, COUNT(*) AS n FROM workspace_member GROUP BY workspace_id")}
-    counts = {r["ws"]: r["n"] for r in db.query(
-        "SELECT COALESCE(workspace_id, ?) AS ws, COUNT(*) AS n FROM project GROUP BY COALESCE(workspace_id, ?)",
-        (DEFAULT_ID, DEFAULT_ID))}
+    counts = {}                      # a NULL workspace_id is the default workspace's (no parameter inside GROUP BY: Postgres
+    for r in db.query("SELECT workspace_id, COUNT(*) AS n FROM project GROUP BY workspace_id"):   # rejects it)
+        key = r["workspace_id"] or DEFAULT_ID
+        counts[key] = counts.get(key, 0) + r["n"]
     return [dict(r, members=members.get(r["id"], 0), projects=counts.get(r["id"], 0)) for r in rows]
 
 
