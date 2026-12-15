@@ -11,6 +11,9 @@
   names the project (`?project=<slug>`, or `?repo=<host/owner/repo>` when the slug is not known yet), and the account must be an enabled developer or above there, or an admin
   (403 otherwise; 401 for an unknown, revoked, idle-expired or disabled one). A project token may also be sent with
   `?project=`, which must then be its own project.
+- **Workspaces** (decision record 0016): a project token belongs to its own project and so to its workspace, and answers
+  401 once that workspace is disabled; a personal token is checked through `projects.effective_role`, which refuses a
+  project of a workspace the account does not belong to (403, as for any project it is not a developer in).
 """
 import functools
 import hashlib
@@ -18,7 +21,7 @@ import secrets
 
 from flask import abort, g, jsonify, make_response, request
 
-from . import auth, personal, projects
+from . import auth, personal, projects, workspaces
 from .db import get_db
 
 PREFIX = "art_"
@@ -152,7 +155,7 @@ def bearer_token(scope):
                 return view(*args, **kwargs)
             row = lookup(db, raw)
             project = db.query_one("SELECT * FROM project WHERE id = ?", (row["project_id"],)) if row else None
-            if project is None:
+            if project is None or workspaces.is_disabled(db, project):      # a disabled workspace's tokens stop (0016)
                 _fail(401, "a valid bearer token is required")
             if named and named != project["slug"]:
                 _fail(403, "this token belongs to another project")

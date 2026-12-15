@@ -108,6 +108,8 @@ def create_app(config=None):
     app.register_blueprint(todos.bp)
     from . import now
     app.register_blueprint(now.bp)
+    from . import workspace_pages
+    app.register_blueprint(workspace_pages.bp)
     app.register_blueprint(mcp.bp)
     from . import mcp_sessions
     app.register_blueprint(mcp_sessions.bp)

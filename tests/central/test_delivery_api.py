@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from central import audit, db, deliveries, projects, tokens
+from central import audit, db, deliveries, projects, tokens, workspaces
 
 BIN = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'auto-runner', 'bin'))
 if BIN not in sys.path:
@@ -41,6 +41,7 @@ def make_account(conn, email, role='user', disabled=0):
     account_id = secrets.token_hex(16)
     conn.execute('INSERT INTO account (id, email, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)',
                  (account_id, email, 'x', role, disabled, AT))
+    workspaces.join_default(conn, account_id, role, AT)          # a person belongs to a workspace (record 0016)
     conn.commit()
     return conn.query_one('SELECT * FROM account WHERE id = ?', (account_id,))
 

@@ -54,8 +54,9 @@ def get(db, account_id):
     return db.query_one("SELECT * FROM account WHERE id = ?", (account_id,))
 
 
-def create(db, email, password, role="user", now=None):
-    """Create and commit an account; return its row. The password is checked against the policy and hashed."""
+def create(db, email, password, role="user", now=None, join_default=True):
+    """Create and commit an account; return its row. The password is checked against the policy and hashed. The account
+    joins the default workspace (an admin as its owner) unless `join_default` is False (workspaces.py)."""
     if role not in ROLES:
         raise AccountError("role must be one of %s" % ", ".join(ROLES))
     email = normalize_email(email)
@@ -63,8 +64,12 @@ def create(db, email, password, role="user", now=None):
     if find_by_email(db, email) is not None:
         raise AccountError("an account with that email already exists")
     account_id = secrets.token_hex(16)
+    at = now or now_iso()
     db.execute("INSERT INTO account (id, email, password_hash, role, disabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-               (account_id, email, password_hash, role, 0, now or now_iso()))
+               (account_id, email, password_hash, role, 0, at))
+    if join_default:
+        from . import workspaces                       # it imports this module
+        workspaces.join_default(db, account_id, role, at)
     db.commit()
     return get(db, account_id)
 
@@ -158,9 +163,12 @@ def create_agent(db, handle, name, owner, now=None):
     if find_by_email(db, email) is not None:
         raise AccountError("an agent with that handle already exists")
     account_id = secrets.token_hex(16)
+    at = now or now_iso()
     db.execute("INSERT INTO account (id, email, password_hash, role, disabled, created_at, name, owner_id)"
                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-               (account_id, email, NO_PASSWORD, AGENT, 0, now or now_iso(), name, owner["id"]))
+               (account_id, email, NO_PASSWORD, AGENT, 0, at, name, owner["id"]))
+    from . import workspaces                           # it imports this module
+    workspaces.join_owner_workspaces(db, account_id, owner["id"], at)     # its owner's workspaces, else the default one
     db.commit()
     return get(db, account_id)
 

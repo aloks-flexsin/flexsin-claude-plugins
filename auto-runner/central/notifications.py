@@ -166,19 +166,34 @@ def resolve(db, dedupe, now):
     return cur.rowcount
 
 
+def _reachable(db, account_id):
+    """The ids of the projects the person can still reach. A notification about a project they have left, or whose
+    workspace they were taken out of (decision record 0016), is not shown or counted: it would name a project they may
+    no longer see."""
+    return {p["id"] for p in projects.visible_to(db, accounts.get(db, account_id))}
+
+
 def unread_count(db, account_id):
-    """Notifications still waiting on the person that they have not opened."""
-    row = db.query_one("SELECT COUNT(*) AS n FROM notification WHERE account_id = ? AND read_at IS NULL"
-                       " AND resolved_at IS NULL", (account_id,))
-    return row["n"] or 0
+    """Notifications still waiting on the person that they have not opened, about projects they can still reach."""
+    rows = db.query("SELECT project_id, COUNT(*) AS n FROM notification WHERE account_id = ? AND read_at IS NULL"
+                    " AND resolved_at IS NULL GROUP BY project_id", (account_id,))
+    if not rows:
+        return 0
+    reachable = _reachable(db, account_id)
+    return sum(r["n"] for r in rows if r["project_id"] in reachable)
 
 
 def for_account(db, account_id, limit=200):
-    """The person's notifications with their project: waiting ones first, newest first within each."""
-    return db.query("SELECT n.*, p.slug AS project_slug, p.name AS project_name FROM notification n"
+    """The person's notifications with their project: waiting ones first, newest first within each. Only those about
+    projects they can still reach."""
+    rows = db.query("SELECT n.*, p.slug AS project_slug, p.name AS project_name FROM notification n"
                     " JOIN project p ON p.id = n.project_id WHERE n.account_id = ?"
-                    " ORDER BY CASE WHEN n.resolved_at IS NULL THEN 0 ELSE 1 END, n.created_at DESC, n.id DESC"
-                    " LIMIT %d" % int(limit), (account_id,))
+                    " ORDER BY CASE WHEN n.resolved_at IS NULL THEN 0 ELSE 1 END, n.created_at DESC, n.id DESC",
+                    (account_id,))
+    if not rows:
+        return rows
+    reachable = _reachable(db, account_id)
+    return [r for r in rows if r["project_id"] in reachable][:int(limit)]
 
 
 def delivery(row):

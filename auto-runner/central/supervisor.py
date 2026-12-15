@@ -3,6 +3,10 @@ to asked-for work (6a), plan decisions, merge records, and releasing or reassign
 
 Every route takes a personal token. All but `whoami` need an account with the `supervisor` role. `state` (any project,
 no membership needed) never shows a claim id and writes nothing.
+
+The `supervisor` account is the platform's own service account (made on the command line, never through a workspace), so
+it acts in every project of every workspace by design (decision record 0016); every other caller goes through
+`projects.effective_role`, which refuses a project of a workspace the account does not belong to.
 """
 import datetime
 import json

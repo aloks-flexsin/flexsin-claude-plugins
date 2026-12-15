@@ -54,6 +54,10 @@ def init_db(url, out=sys.stdout, err=sys.stderr):
     print("schema applied (%d tables)" % len(db.TABLES), file=out)
     for column in added:
         print("added column %s" % column, file=out)
+    filled = getattr(db, "last_workspace_backfill", None) or {}
+    if any(filled.values()):
+        print("default workspace: %(projects)d projects, %(accounts)d accounts and %(agents)d agents joined it, "
+              "%(repaired)d project members given their workspace membership" % filled, file=out)
     if report.get("locked"):
         print("row-level security turned on (no access through the REST Data API): %s" % ", ".join(report["locked"]),
               file=out)
