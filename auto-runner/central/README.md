@@ -54,7 +54,9 @@ and an owner, manager or admin answers it there.
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
-| `brand.py`, `static/brand/` | The Cairnwright logo (a small cairn, `icon.svg`; the top bar shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `brand.py`, `static/brand/` | The Cairnwright logo (a small cairn, `icon.svg`; the public page's header shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `site.py`, `templates/site_base.html`, `templates/landing.html` | The public website (decision record 0016, section 5): `/` (`auth.home`) shows the Cairnwright page to someone who is not signed in and redirects a signed-in person to Now; the anonymous page reads no database. `site_asset(name)` is a file of `static/site/` with `?v=<hash of its bytes>`; `/static/site/*` is cached for a year when asked for with `v` and revalidated without it; `GET /robots.txt`; canonical and Open Graph links only when `PUBLIC_URL` is set |
+| `static/site/`, `site-src/` | The page's own stylesheet (`site.css`, its own colour tokens, WCAG AA checked by `tests/central/test_site.py`), the built scene `cairnwright.js` (three.js 0.170.0, procedural geometry only, no textures, models, workers or WASM), the licence note `THIRD-PARTY.txt` and the social card `og.png`; the scene's source and build are in `site-src/` (see "The website scene" below) |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `knowledge-backfill [--project slug]`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -101,6 +103,30 @@ flask --app "central:create_app()" run
 
 The session cookie is `__Host-` and Secure; browsers that do not treat `http://localhost` as secure will drop it, so sign-in
 may not stick over plain http. The API endpoints do not use the cookie.
+
+## The website scene (decision record 0016, section 5; `site-src/`)
+
+The landing page tells one story over five stations (queue, worktree, tests, blocker, cairn) and ends on a calm wide shot.
+All of it is real HTML; the three.js scene behind it is decoration (`aria-hidden`) and only follows the scroll position.
+It needs no CSP change: one same-origin script, no inline code, no `data:` or `blob:` images.
+
+- **Build.** The committed bundle `static/site/cairnwright.js` is built from `site-src/` (Node 20 or newer):
+  `cd auto-runner/central/site-src && npm ci && npm run build`. The versions are pinned (`three` 0.170.0, `esbuild` 0.28.2,
+  `package-lock.json` committed, `node_modules/` never committed). The build is deterministic: one `iife`, `es2020`,
+  minified, no `eval`, no dynamic import. It prints the size (about 375 KB, 108 KB gzipped). The Python tests do not need
+  Node; they check the committed bundle.
+- **Trimmed shader library.** The scene uses only its own shaders (`src/shaders.js`, no `#include`), so the build drops three's
+  built-in `ShaderChunk`, `UniformsLib` and `ShaderLib` except the colour-space chunk every program needs. Adding a three
+  material that uses `#include` needs that list extended in `build.mjs`.
+- **Cache.** The page links `site.css` and the bundle through `site_asset`, so a changed file has a new `?v=` and the
+  one-year `immutable` cache can never serve an old one. Rebuild, commit the bundle, done.
+- **Fallbacks.** `<html>` gets the class `webgl` or `no-webgl`. With no WebGL, with the `Save-Data` hint, or with JavaScript
+  off, the inline-SVG figures of each station show instead (`.fb-art`). `prefers-reduced-motion` draws one still frame per
+  station and runs no animation loop. The loop is one `requestAnimationFrame`, paused while the tab is hidden or the scene is
+  off screen; the pixel ratio is capped at 2 (1.5 on narrow screens) and phones get fewer instances.
+- **Look at it.** Run the service locally (above) and open `/` signed out. `tests/central/test_site.py` covers the markup,
+  headers, cache rule, licence file, bundle contents and contrast; a real-browser check (frame times, screenshots per
+  station, reduced motion, no WebGL, no JavaScript, keyboard) is not part of the suite and needs a browser with WebGL.
 
 ## Sign-in and access
 
