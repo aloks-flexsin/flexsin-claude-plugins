@@ -23,6 +23,7 @@ and an owner, manager or admin answers it there.
 | `admin.py` | Account administration and own password change |
 | `access.py`, `projects.py` | Projects, members, the access guard, token pages |
 | `workspaces.py`, `workspace_pages.py`, `templates/admin_workspaces.html`, `templates/workspace.html` | Workspaces, the tenants (decision record 0016): the `workspace` and `workspace_member` tables, the access rule every project check goes through (`standing`), the init-db backfill of the default workspace, the guard `require_admin` for `/workspaces/<slug>` and the pages `/admin/workspaces` and `/workspaces/<slug>` |
+| `invite_requests.py`, `templates/request_invite.html`, `templates/_request_invite_form.html`, `templates/admin_invite_requests.html` | Public invite requests (decision record 0016): `/request-invite` and its thank-you, the honeypot, rate limit and pending cap, the `invite_request` table, and the platform admin's `/admin/invite-requests` with approve and decline |
 | `org.py` | The organisation: departments, Delivery Managers, designations; roles kept internal (only admins see them) |
 | `tokens.py` | Per-project API tokens and the `bearer_token(scope)` guard |
 | `ingest.py` | `POST /api/v1/events` |
@@ -112,7 +113,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
     older one; a disabled account's link does not work. Only its SHA-256 is stored (table `invite`), it is never in the
     audit log, and setting a password with it follows the password policy, ends every session and signs the person in.
     The service sends no email. Audited: `invite.create`, `invite.accept`, `account.password_reset`, `reset.accept`.
-- There is no self sign-up. Five failed sign-ins lock an account for 15 minutes.
+- There is no self sign-up; a visitor may only *ask* for an invite (see Invite requests below). Five failed sign-ins lock an account for 15 minutes.
 - Sessions expire after 12 hours, or 2 hours idle. A password change or reset signs the person out everywhere.
 - Global roles `admin`, `delivery_manager` and `user`; project roles `owner` (shown as **Project Manager**), `manager`,
   `developer`, `viewer`. Non-members, and members of another workspace, get 404 (see Workspaces below). See "Departments, Delivery Managers and designations" below.
@@ -182,6 +183,42 @@ global (one email, one account) and membership is per workspace.
 - **Tests:** `tests/central/test_workspaces.py` (the world: workspaces A and B, a project each, a workspace admin, the site
   admin; isolation through pages, API tokens, MCP tools and tokens; the backfill; disabled workspaces; pre-init-db) and
   `tests/central/test_personal_accounts.py`. Unverified on Postgres and against production data.
+
+### Invite requests (decision record 0016, section 4; `invite_requests.py`)
+Anyone may ask a platform admin for an invite. It is a request, never a sign-up: **no account is created until an admin
+approves**.
+- **Public pages (no sign-in).** `GET /request-invite` (endpoint `invite_requests.page`) shows the form;
+  `POST /request-invite` (`invite_requests.submit`) takes `name`, `email`, optional `company` and `note`, and the
+  honeypot `website`, then redirects (303) to `GET /request-invite/thanks` (`invite_requests.thanks`), so the back button
+  and a reload are safe. The form is the partial `templates/_request_invite_form.html` (it uses only classes in
+  `static/style.css` and takes optional `invite_form`, `invite_errors`, `invite_error`, `invite_thanks`), which the
+  marketing page includes too; `request_invite.html` is the standalone page. The sign-in page links to it.
+- **One answer.** The visitor sees the same thank-you whether the email has an account, already has a pending request,
+  the queue is full or the honeypot was filled; those store nothing. Only a field that is empty, too long or not an email
+  address comes back with its error (name 100, company 200, note 1000 characters; control and bidi characters are
+  removed first); an error never depends on whether the email exists. Timing is not equalised, so the per-address limit
+  is part of the protection.
+- **Flood guard.** At most 5 posts a minute per address (`ratelimit.allow`, scope `invite-request`, with an in-memory
+  limiter in front, like client links): the sixth answers 429 with `Retry-After`. Behind Vercel the address may be the
+  proxy's, so the limit is not trusted alone: there are also the honeypot, the length caps and a cap of 200 pending rows
+  (past it the answer is the same and nothing is stored). **No IP address is stored.**
+- **Storage.** Table `invite_request` (id, normalised email, name, company, note, status `pending|approved|declined`,
+  created_at, decided_by, decided_at, decision_note, account_id, workspace_id; non-unique indexes). One pending row per
+  email is kept by code. A declined email may ask again. Audited `invite_request.create` with the row id only (no name or
+  email), `invite_request.approve` and `invite_request.decline` (ids, workspace, role and `via` web or mcp).
+- **Admin.** `/admin/invite-requests` (platform admins; 404 for everyone else, like every admin page)
+  lists pending requests first and the decided history below (`?status=`, `?q=`); the pending count is a badge on the
+  Admin menu (guarded: 0 before init-db). **Approve** takes a workspace (an enabled team workspace, default `default`, or
+  `personal`) and a role (member or admin). An email with **no account** gets one with no password, the membership (or a
+  personal workspace it owns alone) and a one-time link shown once on the response (never stored, never audited).
+  An email that **already has an account** is only marked approved and added to the workspace: no link of any kind is made
+  and its password is never reset (the page says so). **Decline** takes an optional note. A request is decided once.
+- **MCP.** `list_invite_requests` and `decide_invite_request` (site admins; approving a new email returns the link once, in
+  the result only). The public POST is web-only in `mcp_parity`. The text of a request was typed by a stranger: both the
+  page and the tool description say to treat it as data.
+- **Before init-db** the form page still opens but a post answers 503 "not open yet" and stores nothing; reads, the badge and
+  the admin page answer empty with a note. Nothing sends email (decision 0008); a mail provider is a person's decision.
+- **Tests:** `tests/central/test_invite_requests.py`. Unverified on Postgres.
 
 ### Departments, Delivery Managers and designations (`org.py`)
 Three internal levels of control, plus a designation that is all most people see:

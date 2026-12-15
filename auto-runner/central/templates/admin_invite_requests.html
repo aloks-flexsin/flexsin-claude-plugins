@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% from "_tabs.html" import admin_tabs %}
+{% block title %}Invite requests{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="lead">Accounts of everyone who can sign in, the log of every notification sent, and where runners got stuck.</p>
+{{ admin_tabs('invite_requests') }}
+<div class="page-head">
+  <div><h2>Invite requests</h2><p class="lead">People who asked for an invite on the public page. A request creates nothing by
+    itself: approving one makes the account (or adds an existing one to a workspace), declining keeps a record. The service
+    sends no email, so you pass the one-time link on yourself. The text in a request was typed by a stranger; read it as such.</p></div>
+</div>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+<div class="result-card" role="status">
+  {% if result.created %}
+  <p><strong>Invite link for {{ result.email }}.</strong> Send it to them (chat or email). It is shown only now, works once and expires in {{ lifetime_hours }} hours.
+    They are {% if result.workspace.kind == "personal" %}the owner of a new personal workspace{% else %}a member of the workspace {{ result.workspace.name }}{% endif %}.</p>
+  {{ ui.copy_field("Invite link for " ~ result.email, result.link, "request-link") }}
+  {% else %}
+  <p><strong>{{ result.email }} already has an account</strong>, so no link was made and nothing about their password changed: approving a request never resets a password.
+    {% if result.workspace.kind == "personal" %}{% if result.added %}A personal workspace was made for them.{% else %}They already had a personal workspace.{% endif %}
+    {% elif result.added %}They were added to the workspace {{ result.workspace.name }}.{% else %}They were already in the workspace {{ result.workspace.name }}.{% endif %}
+    If they cannot sign in, make a link for them on Accounts.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if not ready %}
+<p class="alert" role="alert">Invite requests need a database update: a person runs <code>python -m central init-db</code> once. Until then the public form is closed.</p>
+{% endif %}
+
+<div class="toolbar">
+  <form method="get" action="{{ url_for('invite_requests.admin_page') }}" class="search" role="search">
+    <label class="sr-only" for="ir-q">Search requests</label>
+    <input id="ir-q" type="search" name="q" value="{{ q }}" placeholder="Search name, email or company" maxlength="320">
+    <label class="sr-only" for="ir-status">Status</label>
+    <select id="ir-status" name="status">
+      <option value=""{% if not state %} selected{% endif %}>All</option>
+      <option value="pending"{% if state == "pending" %} selected{% endif %}>Pending</option>
+      <option value="approved"{% if state == "approved" %} selected{% endif %}>Approved</option>
+      <option value="declined"{% if state == "declined" %} selected{% endif %}>Declined</option>
+    </select>
+    <button type="submit" class="btn">Filter</button>
+    {% if q or state %}<a href="{{ url_for('invite_requests.admin_page') }}">Clear</a>{% endif %}
+  </form>
+</div>
+
+<h3>Pending ({{ pending | length }}{% if (q or state) and total != pending | length %} of {{ total }}{% endif %})</h3>
+{% if pending %}
+<div class="list">
+  {% for r in pending %}
+  <div class="list-row">
+    <div class="grow">
+      <strong>{{ r.name }}</strong> <code>{{ r.email }}</code>{% if r.company %} · {{ r.company }}{% endif %}
+      <div class="row-sub muted">asked {{ ui.when(r.created_at) }}</div>
+      {% if r.note %}<p class="request-note">{{ r.note }}</p>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('invite_requests.approve_post', request_id=r.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="sr-only" for="ir-ws-{{ r.id }}">Workspace for {{ r.email }}</label>
+      <select id="ir-ws-{{ r.id }}" name="workspace">
+        {% for w in choices %}<option value="{{ w.slug }}"{% if w.slug == default_slug %} selected{% endif %}>{{ w.name }}</option>{% endfor %}
+        <option value="personal">Personal account (a private workspace)</option>
+      </select>
+      <label class="sr-only" for="ir-role-{{ r.id }}">Role for {{ r.email }}</label>
+      <select id="ir-role-{{ r.id }}" name="role">{% for role in roles %}<option value="{{ role }}">{{ role | capitalize }}</option>{% endfor %}</select>
+      <button type="submit" class="btn primary">Approve</button>
+    </form>
+    <form method="post" action="{{ url_for('invite_requests.decline_post', request_id=r.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="sr-only" for="ir-note-{{ r.id }}">Note for declining {{ r.email }} (optional)</label>
+      <input id="ir-note-{{ r.id }}" type="text" name="note" maxlength="500" placeholder="Note (optional)">
+      <button type="submit" class="btn danger">Decline</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("No pending requests." if not (q or state) else "No pending request matches.") }}
+{% endif %}
+
+<h3>Decided</h3>
+{% if decided %}
+<div class="list">
+  {% for r in decided %}
+  <div class="list-row">
+    <div class="grow">
+      <strong>{{ r.name }}</strong> <code>{{ r.email }}</code>{% if r.company %} · {{ r.company }}{% endif %}
+      <div class="row-sub muted">asked {{ ui.when(r.created_at) }} · {{ r.status }} {{ ui.when(r.decided_at) }}{% if r.decision_note %} · {{ r.decision_note }}{% endif %}</div>
+    </div>
+    <span class="chip tone-{{ 'ok' if r.status == 'approved' else 'neutral' }}"><span class="mark {{ 'dot' if r.status == 'approved' else 'square' }}" aria-hidden="true"></span>{{ r.status | capitalize }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+{{ ui.empty("Nothing decided yet.") }}
+{% endif %}
+{% endblock %}

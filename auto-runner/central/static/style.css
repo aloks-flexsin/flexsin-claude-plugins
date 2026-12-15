@@ -1022,3 +1022,12 @@ main:focus{outline:none}
   .now-chip-form select,.now-chip-form input[type=text]{min-width:0;flex:1}
   .now-chip:last-child .now-chip-form{left:auto;right:0}
 }
+
+/* Invite request form (decision record 0016): .hp-field is the honeypot, moved out of sight but still in the page */
+.hp-field{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+.invite-form input[type=text],.invite-form input[type=email],.invite-form textarea{min-width:0;width:100%}
+.field-error{color:var(--bad);font-size:13px;margin:2px 0 0}
+.invite-status:empty,.invite-errors:empty{display:none}
+.request-note{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
+.list-row form.inline select,.list-row form.inline input[type=text]{min-width:0}
+.invite-request{display:block;width:100%}

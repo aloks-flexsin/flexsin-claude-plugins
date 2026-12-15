@@ -21,7 +21,7 @@ def _tables(url):
 def test_schema_applies_twice_and_creates_all_tables(db_url):
     db.init_db(db_url)
     db.init_db(db_url)
-    assert len(db.TABLES) == 49          # 0016 adds workspace and workspace_member
+    assert len(db.TABLES) == 50          # 0016 adds workspace, workspace_member and invite_request
     assert set(db.TABLES) <= _tables(db_url)
 
 
@@ -103,7 +103,7 @@ def test_schema_is_portable_sql():
     for sqlite_only in ('AUTOINCREMENT', 'PRAGMA', 'WITHOUT ROWID', 'INSERT OR ', 'STRICT'):
         assert sqlite_only not in upper
     statements = db.split_script(text)
-    assert len(statements) == 49          # 0016 adds workspace and workspace_member
+    assert len(statements) == 50          # 0016 adds workspace, workspace_member and invite_request
     for statement in statements:
         assert statement.upper().startswith('CREATE TABLE IF NOT EXISTS ')
     created = [re.match(r'CREATE TABLE IF NOT EXISTS (\w+)', s, re.I).group(1) for s in statements]

@@ -1,0 +1,42 @@
+{#- The invite request form (decision record 0016, section 4). Included by request_invite.html and by the marketing page.
+    It posts to invite_requests.submit and needs nothing from the page around it: every class it uses is in
+    static/style.css. Optional context (all safe to leave out): invite_form {name, email, company, note} to refill the
+    fields, invite_errors {field: message}, invite_error (a message for the whole form) and invite_thanks (true: show the
+    thank-you instead of the form). The field called "website" is a honeypot: it is moved out of sight by .hp-field and
+    only a program fills it. -#}
+{%- set f = invite_form or {} %}
+{%- set errs = invite_errors or {} %}
+<div class="invite-request" id="request-invite">
+  <div class="invite-status" role="status" aria-live="polite">
+    {%- if invite_thanks %}
+    <div class="result-card">
+      <p><strong>Thank you.</strong></p>
+      <p>If an invite is possible, a person will be in touch at the email address you gave. Nothing is created until an administrator decides.</p>
+    </div>
+    {%- endif %}
+  </div>
+  {%- if not invite_thanks %}
+  <div class="invite-errors" role="alert">{% if invite_error %}<p class="alert">{{ invite_error }}</p>{% endif %}</div>
+  <form method="post" action="{{ url_for('invite_requests.submit') }}" class="stack-form invite-form" aria-label="Request an invite">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="ri-name">Your name</label>
+    <input id="ri-name" type="text" name="name" value="{{ f.get('name', '') }}" maxlength="100" autocomplete="name" required{% if errs.get('name') %} aria-invalid="true" aria-describedby="ri-name-error"{% endif %}>
+    {%- if errs.get('name') %}<p class="field-error" id="ri-name-error">{{ errs.get('name') }}</p>{% endif %}
+    <label for="ri-email">Email</label>
+    <input id="ri-email" type="email" name="email" value="{{ f.get('email', '') }}" maxlength="320" autocomplete="email" required{% if errs.get('email') %} aria-invalid="true" aria-describedby="ri-email-error"{% endif %}>
+    {%- if errs.get('email') %}<p class="field-error" id="ri-email-error">{{ errs.get('email') }}</p>{% endif %}
+    <label for="ri-company">Company <span class="optional">(optional)</span></label>
+    <input id="ri-company" type="text" name="company" value="{{ f.get('company', '') }}" maxlength="200" autocomplete="organization"{% if errs.get('company') %} aria-invalid="true" aria-describedby="ri-company-error"{% endif %}>
+    {%- if errs.get('company') %}<p class="field-error" id="ri-company-error">{{ errs.get('company') }}</p>{% endif %}
+    <label for="ri-note">What would you use it for? <span class="optional">(optional)</span></label>
+    <textarea id="ri-note" name="note" rows="4" maxlength="1000"{% if errs.get('note') %} aria-invalid="true" aria-describedby="ri-note-error"{% endif %}>{{ f.get('note', '') }}</textarea>
+    {%- if errs.get('note') %}<p class="field-error" id="ri-note-error">{{ errs.get('note') }}</p>{% endif %}
+    <div class="hp-field" aria-hidden="true">
+      <label for="ri-website">Leave this field empty</label>
+      <input id="ri-website" type="text" name="website" value="" tabindex="-1" autocomplete="off">
+    </div>
+    <div class="form-actions"><button type="submit" class="btn primary">Request an invite</button></div>
+    <p class="muted small">Requesting does not create an account. A person reads each request and replies by email if an invite is possible. We keep your name, email, company and note for that, We do not store your IP address.</p>
+  </form>
+  {%- endif %}
+</div>

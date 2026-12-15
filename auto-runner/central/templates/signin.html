@@ -15,6 +15,6 @@
   <button type="submit" class="btn primary wide-btn">Sign in</button>
 </form>
 </div>
-<p class="muted center small">No account? Ask a project owner to invite you. Forgot your password? Ask an admin for a reset link.</p>
+<p class="muted center small">No account? Ask a project owner to invite you, or <a href="{{ url_for('invite_requests.page') }}">request an invite</a>. Forgot your password? Ask an admin for a reset link.</p>
 </div>
 {% endblock %}

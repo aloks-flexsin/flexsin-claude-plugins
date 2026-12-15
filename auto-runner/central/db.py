@@ -17,7 +17,7 @@ TABLES = (
     "oauth_refresh",
     "person_time", "department", "designation", "department_manager", "rate_hit", "time_entry",
     "knowledge_node", "knowledge_edge", "knowledge_revision", "knowledge_handover",
-    "workspace", "workspace_member",
+    "workspace", "workspace_member", "invite_request",
 )
 
 # Columns added to a table after it first shipped: (table, column, type). init_db adds each one that is missing
@@ -67,6 +67,10 @@ COLUMNS_ADDED = (
 )
 REPO_KEY_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS project_repo_key ON project (repo_key)"
 last_workspace_backfill = {}                         # what the latest init_db gave the default workspace (the CLI prints it)
+INVITE_REQUEST_INDEXES = (                           # not unique: one pending row per email is kept by code (not portable)
+    "CREATE INDEX IF NOT EXISTS invite_request_email ON invite_request (email, status)",
+    "CREATE INDEX IF NOT EXISTS invite_request_status ON invite_request (status, created_at)",
+)
 WORKSPACE_MEMBER_INDEX = "CREATE INDEX IF NOT EXISTS workspace_member_account ON workspace_member (account_id)"
 
 
@@ -314,6 +318,8 @@ def init_db(url, lock_report=None):
         fill_repo_keys(db)
         db.execute(REPO_KEY_INDEX)
         db.execute(WORKSPACE_MEMBER_INDEX)           # a person's workspaces are read on every request
+        for statement in INVITE_REQUEST_INDEXES:     # the pending count and the email lookup of the invite requests
+            db.execute(statement)
         from . import accounts, workspaces
         backfilled = workspaces.backfill(db, accounts.now_iso())   # the default workspace, its projects and members
         locked, skipped = lock_tables(db)            # Postgres: no access through the REST Data API

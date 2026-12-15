@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Request an invite{% endblock %}
+{% block content %}
+<div class="auth wide">
+<h1>Request an invite</h1>
+<p class="muted center">There is no sign-up here: a person reads each request and decides. Already invited? <a href="{{ url_for('auth.signin') }}">Sign in</a>.</p>
+<div class="form-card">
+{% include "_request_invite_form.html" %}
+</div>
+</div>
+{% endblock %}

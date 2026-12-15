@@ -679,3 +679,22 @@ CREATE TABLE IF NOT EXISTS workspace_member (
     created_at VARCHAR(32) NOT NULL,
     PRIMARY KEY (workspace_id, account_id)
 );
+
+-- Invite requests (decision record 0016, section 4; invite_requests.py): a visitor asks a platform admin for an invite.
+-- A request never creates an account by itself. status is pending, approved or declined. The email is normalised
+-- (accounts.normalize_email). One pending row per email is kept by the code (a partial unique index is not portable), so
+-- its indexes (db.INVITE_REQUEST_INDEXES) are not unique. No IP address is stored. account_id and workspace_id are set when an admin approves.
+CREATE TABLE IF NOT EXISTS invite_request (
+    id VARCHAR(64) PRIMARY KEY,
+    email VARCHAR(320) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    company VARCHAR(200),
+    note VARCHAR(1000),
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    created_at VARCHAR(32) NOT NULL,
+    decided_by VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    decided_at VARCHAR(32),
+    decision_note VARCHAR(500),
+    account_id VARCHAR(64) REFERENCES account (id) ON DELETE SET NULL,
+    workspace_id VARCHAR(64) REFERENCES workspace (id) ON DELETE SET NULL
+);

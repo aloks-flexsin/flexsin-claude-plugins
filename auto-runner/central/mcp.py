@@ -769,7 +769,7 @@ TOOLSETS = {
                       "set_project_repo", "set_project_autonomy", "set_share_frictions", "set_client_options",
                       "create_project", "set_project_department"),
     "site_admin": ("set_member_role", "list_accounts", "list_agents", "create_agent", "watcher_retirement",
-                   "create_account", "create_personal_account", "set_account_role", "set_account_disabled", "set_account_name", "account_link",
+                   "create_account", "create_personal_account", "list_invite_requests", "decide_invite_request", "set_account_role", "set_account_disabled", "set_account_name", "account_link",
                    "revoke_account_tokens", "list_frictions", "mute_friction", "unmute_friction",
                    "list_org", "save_department", "set_department_managers", "save_designation", "set_account_designation",
                    "team_timesheet"),
