@@ -12,7 +12,7 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
 
 ## Decisions
 
-1. **Opt in, off by default.** A `workflows` object in `.claude/auto.json`: `enabled` (false), `allow` (the shipped names
+1. **On by default, switchable off** (amended: the owner asked for it on; it was opt-in at first). A `workflows` object in `.claude/auto.json`: `enabled` (true), `allow` (the shipped names
    `understand`, `implement`, `verify`), `max_agents` (40), `max_usd` (15), `max_concurrent` (4), `timeout_minutes` (120).
    Validated like every other section; a name in `allow` that the plugin does not ship is ignored.
 2. **Per item, from the approved plan.** The runner uses workflows for an item only when the config is on AND the item's
@@ -80,6 +80,6 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
 
 ## Needs a person
 
-- Whether to turn `workflows.enabled` on for any real project, and with which caps.
+- Whether the default caps (40 agents, 15 USD) suit each project; `"enabled": false` turns workflows off.
 - A first live run to confirm the rule syntax, the plugin loading and the cost accounting against a real Claude Code.
 - Whether an unmerged slice worktree should be deleted after some age.

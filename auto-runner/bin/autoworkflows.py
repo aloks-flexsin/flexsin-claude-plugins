@@ -3,7 +3,7 @@ The unattended runner and workflows (decision record 0018). Pure decisions and p
 does the launching.
 
 A workflow is used for an item only when ALL of these hold:
-  * the project's config turns `workflows.enabled` on (off by default);
+  * the project's config has `workflows.enabled` on (the default; `false` turns it off);
   * workflows are available to the child (`CLAUDE_CODE_DISABLE_WORKFLOWS` and the `disableWorkflows` setting are not set);
   * the item's approved plan has a real `## Workflow plan` (not absent, not `No workflow.`), read with the plan gate's
     own parser (`autogates.workflow_numbers`);

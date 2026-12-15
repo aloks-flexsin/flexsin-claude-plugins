@@ -140,7 +140,7 @@
     },
     "workflows": {
       "type": "object", "additionalProperties": false,
-      "description": "Let the unattended runner use the plugin's shipped workflows (understand, implement, verify; decision record 0018). enabled (default false): only then, and only for an item whose approved plan has a real '## Workflow plan'. allow (default all three): the shipped workflow names the item's agent may run; a name that is not shipped is ignored. max_agents (default 40) and max_usd (default 15) cap the plan's Agents and Budget lines: a plan above a cap runs the old way, without workflows; the lower of the plan's budget and max_usd is the item's --max-budget-usd. max_concurrent (default 4) sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS. timeout_minutes (default 120) stops an item's agent that runs longer.",
+      "description": "Let the unattended runner use the plugin's shipped workflows (understand, implement, verify; decision record 0018). enabled (default true; false turns workflows off): only then, and only for an item whose approved plan has a real '## Workflow plan'. allow (default all three): the shipped workflow names the item's agent may run; a name that is not shipped is ignored. max_agents (default 40) and max_usd (default 15) cap the plan's Agents and Budget lines: a plan above a cap runs the old way, without workflows; the lower of the plan's budget and max_usd is the item's --max-budget-usd. max_concurrent (default 4) sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS. timeout_minutes (default 120) stops an item's agent that runs longer.",
       "properties": {
         "enabled": {"$ref": "#/$defs/flag"},
         "allow": {"$ref": "#/$defs/texts"},
