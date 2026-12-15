@@ -145,3 +145,78 @@ def test_traces_reasons():
 
 def test_traces_are_not_part_of_the_plugins_gate():
     assert not hasattr(g, 'traces_reasons')
+
+
+# ---------- workflows (decision record 0017) ----------
+
+WORKFLOW = ('## Workflow plan\n'
+            'Stages: understand, change, verify (each its own workflow)\n'
+            'Pattern per stage: understand fan-out audit; change parallel migration; verify adversarial review\n'
+            'Agents: 24 agent() calls at most\n'
+            'Models per role: readers haiku, implementers sonnet, reviewers opus\n'
+            'Writes: change (worktree isolation)\n'
+            'Budget: 8 USD\n\n')
+WF_CASES = {
+    'absent': GOOD_PLAN,
+    'none': GOOD_PLAN.replace('## Needs a person', '## Workflow plan\nNo workflow.\n\n## Needs a person'),
+    'good': GOOD_PLAN.replace('## Needs a person', WORKFLOW + '## Needs a person'),
+    'bold labels': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('Stages:', '- **Stages:**') + '## Needs a person'),
+    'empty': GOOD_PLAN.replace('## Needs a person', '## Workflow plan\n\n## Needs a person'),
+    'missing lines': GOOD_PLAN.replace('## Needs a person', '## Workflow plan\nStages: one\n\n## Needs a person'),
+    'no agent number': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24 agent() calls at most', 'many')
+                                         + '## Needs a person'),
+    'no budget number': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('8 USD', 'cheap') + '## Needs a person'),
+    'too many agents': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24', '41') + '## Needs a person'),
+    'at the agent cap': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24', '40') + '## Needs a person'),
+    'too expensive': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('8 USD', '$15.50') + '## Needs a person'),
+    'write without worktree': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace(' (worktree isolation)', '')
+                                                + '## Needs a person'),
+    'read only': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('change (worktree isolation)', 'None.')
+                                   + '## Needs a person'),
+}
+
+
+def _wf_gate(name, autonomy='auto'):
+    return plangate.plan_gate(dict(status='plan_review', plan=WF_CASES[name], items=SLICED), POLICY, autonomy)
+
+
+@pytest.mark.parametrize('name', sorted(WF_CASES))
+@pytest.mark.parametrize('autonomy', ['auto', 'manual'])
+def test_central_and_the_plugin_agree_on_workflow_plans(name, autonomy):
+    task = dict(status='plan_review', plan=WF_CASES[name], items=SLICED)
+    assert plangate.plan_gate(task, POLICY, autonomy) == g.plan_gate(task, POLICY, autonomy)
+    assert plangate.plan_gate(task, POLICY, autonomy, principles=True) == g.plan_gate(task, POLICY, autonomy, principles=True)
+
+
+def test_the_workflow_caps_are_the_same_in_both_copies():
+    assert (plangate.WORKFLOW_MAX_AGENTS, plangate.WORKFLOW_MAX_USD) == (g.WORKFLOW_MAX_AGENTS, g.WORKFLOW_MAX_USD) == (40, 15)
+
+
+def test_a_plan_without_a_workflow_section_or_with_no_workflow_is_unchanged():
+    for name in ('absent', 'none', 'good', 'bold labels', 'read only', 'at the agent cap'):
+        assert _wf_gate(name) == {'verdict': 'approve', 'reasons': []}, name
+
+
+def test_an_incomplete_workflow_plan_goes_back():
+    got = _wf_gate('empty')
+    assert got['verdict'] == 'changes' and 'is empty' in got['reasons'][0]
+    got = _wf_gate('missing lines')
+    assert got['verdict'] == 'changes' and 'Pattern, Agents, Models, Writes, Budget' in got['reasons'][0]
+    assert 'Agents line needs a number' in _wf_gate('no agent number')['reasons'][0]
+    assert 'Budget line needs a USD figure' in _wf_gate('no budget number')['reasons'][0]
+    assert _wf_gate('no agent number')['verdict'] == 'changes' == _wf_gate('no budget number')['verdict']
+
+
+def test_a_writing_stage_needs_worktree_isolation():
+    for autonomy in ('auto', 'manual'):
+        got = _wf_gate('write without worktree', autonomy)
+        assert got['verdict'] == 'changes' and 'without worktree isolation' in got['reasons'][0]
+
+
+def test_auto_mode_leaves_a_plan_above_the_caps_for_a_person():
+    got = _wf_gate('too many agents')
+    assert got['verdict'] == 'person' and '41 agents, over the auto-mode cap of 40' in got['reasons'][0]
+    got = _wf_gate('too expensive')
+    assert got['verdict'] == 'person' and '15.50 USD, over the auto-mode cap of 15 USD' in got['reasons'][0]
+    # manual mode: a person reads every plan anyway, so the caps add nothing
+    assert _wf_gate('too many agents', 'manual') == {'verdict': 'approve', 'reasons': []}

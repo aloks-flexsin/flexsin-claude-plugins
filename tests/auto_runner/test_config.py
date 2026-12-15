@@ -268,7 +268,7 @@ def test_planner_prompt_names_every_required_section():
     text = (BIN.parent / 'docs' / 'planner-prompt.md').read_text(encoding='utf-8')
     headings = [line[3:].strip() for line in text.splitlines() if line.startswith('## ')]
     assert headings == ['Intent', 'Key decisions', 'Slices', 'Journeys', 'Invariants and failure',
-                        'Design and states', 'Reuse check', 'Queue items', 'Needs a person']
+                        'Design and states', 'Reuse check', 'Queue items', 'Workflow plan', 'Needs a person']
     for needle in ['*Acceptance:*', '*Slice:*', '*Kind:*', '*Expect:*']:
         assert needle in text
 

@@ -76,6 +76,20 @@ The items exactly as they will go into the queue file:
 - Only work an unattended run can finish: no secrets, no live services, no real customer data, no open product decision.
 - New behaviour gets tests. End the last item with docs updates.
 
+## Workflow plan
+Optional (leave it out when no workflow is warranted). Write exactly `No workflow.` when a workflow is not warranted (a small or narrow task); leaving the section out
+counts the same. Otherwise short labelled lines, one line each:
+- **Stages:** which of understand, change, verify run as a workflow. Each stage is its own workflow (a workflow cannot
+  ask questions mid-run).
+- **Pattern:** per stage, for example fan-out audit, parallel migration, fix until passing, adversarial review.
+- **Agents:** the most `agent()` calls a run may make, as a number (the default concurrency is 16).
+- **Models:** per role (readers, implementers, reviewers).
+- **Writes:** which stages write files; each uses worktree isolation (`isolation: 'worktree'`) and the session merges
+  their branches. `None.` when no stage writes.
+- **Budget:** the estimate in USD, as a number.
+In auto mode the plan gate sends back a plan that misses a line, a number or worktree isolation, and leaves a plan
+above 40 agents or 15 USD for a person. Subagents never push, merge or call central's tools.
+
 ## Needs a person
 A short list of what needs a person (deploying, live checks, accounts, a decision), each with your recommendation. Say
 what you assumed for any open question. Write "None." when nothing does.

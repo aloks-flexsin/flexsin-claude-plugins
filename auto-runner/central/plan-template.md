@@ -8,7 +8,7 @@ Before you write: read the repository's rules (`CLAUDE.md`), the task and its sc
 touches, including what it already has to build on (components, UI library, helpers, packages in its manifest and lock
 file), so the plan reuses them instead of writing new code.
 
-Write the plan in Markdown with these sections, in this order and with these exact headings.
+Write the plan in Markdown with these sections, in this order and with these exact headings (`## Workflow plan` is optional).
 
 ## Intent
 The outcome the person wants, for whom, how success will be seen, and what is out of scope. If the request's wording
@@ -52,6 +52,20 @@ requirement, existing options (with their real links), cost (free, open-source, 
 licence, recommendation (reuse, integrate, extend or build) and why. Write "unverified" where you could not check an
 option. Never invent a package, link, price or licence. A task that adds no new capability says what it reuses in one
 line.
+
+## Workflow plan
+Optional. Write exactly `No workflow.` when a workflow is not warranted (a small or narrow task); leaving the section out
+counts the same. Otherwise short labelled lines, one line each:
+- **Stages:** which of understand, change, verify run as a workflow. Each stage is its own workflow (a workflow cannot
+  ask questions mid-run).
+- **Pattern:** per stage, for example fan-out audit, parallel migration, fix until passing, adversarial review.
+- **Agents:** the most `agent()` calls a run may make, as a number (the default concurrency is 16).
+- **Models:** per role (readers, implementers, reviewers).
+- **Writes:** which stages write files; each uses worktree isolation (`isolation: 'worktree'`) and the session merges
+  their branches. `None.` when no stage writes.
+- **Budget:** the estimate in USD, as a number.
+In auto mode the plan gate sends back a plan that misses a line, a number or worktree isolation, and leaves a plan
+above 40 agents or 15 USD for a person. Subagents never push, merge or call central's tools.
 
 ## Spec check
 What the plan review found (see "Models" in the work rules) and how the plan answers it, or "No findings.".
