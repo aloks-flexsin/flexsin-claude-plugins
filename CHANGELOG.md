@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- Auto-runner: `workflows.enabled` now defaults to on; an item still uses workflows only when its approved plan has a real `## Workflow plan` within the caps, and `"enabled": false` turns them off (decision record 0018).
 ### Added
 - The unattended runner can run the shipped workflows (decision record 0018), off by default: a `workflows` config section, used per item only when its approved plan has a real `## Workflow plan` within the caps; allow rules `Workflow(auto-runner:<name>)`, a wall-clock timeout handled like a budget stop, the central claim renewed while the agent runs, and a `workflow_stage` event.
 - Workflows for central tasks (decision record 0017): a plan may carry an optional `## Workflow plan` section (`No workflow.` or Stages, Pattern, Agents, Models, Writes, Budget); the plan gate checks it (a writing stage needs worktree isolation; in auto mode more than 40 agents or 15 USD waits for a person), the work rules gain a "Workflows" block and the CLAUDE.md setup block (now version 3) a bullet; the unattended runner is unchanged.

@@ -121,9 +121,9 @@ SANDBOX_DEFAULTS = {'enabled': True, 'required': False,
                                         'registry.npmjs.org']}
 RELEASE_DEFAULTS = {'version_files': [], 'tag_format': 'v{version}', 'auto': True, 'every_hours': 24}
 DEPLOY_DEFAULTS = {'command': '', 'smoke_url': '', 'rollback_command': '', 'smoke_tries': 3, 'timeout_s': 600}
-# The shipped workflows (auto-runner/workflows/*.js) a project may allow. Off by default (decision record 0018).
+# The shipped workflows (auto-runner/workflows/*.js) a project may allow. On by default since 0018's amendment: an item still gets one only when its approved plan has a real Workflow plan.
 SHIPPED_WORKFLOWS = ('understand', 'implement', 'verify')
-WORKFLOWS_DEFAULTS = {'enabled': False, 'allow': list(SHIPPED_WORKFLOWS), 'max_agents': 40, 'max_usd': 15,
+WORKFLOWS_DEFAULTS = {'enabled': True, 'allow': list(SHIPPED_WORKFLOWS), 'max_agents': 40, 'max_usd': 15,
                       'max_concurrent': 4, 'timeout_minutes': 120}
 DOCS_MAP_DEFAULT = 'docs/doc-map.json'
 KIND_TEXT = {'text': 'text', 'flag': 'true/false', 'count': 'a whole number >= 0',
@@ -241,7 +241,7 @@ def deploy(cfg):
 
 
 def workflows(cfg):
-    """The `workflows` section with WORKFLOWS_DEFAULTS filled in: off, the three shipped workflows, at most 40 agent()
+    """The `workflows` section with WORKFLOWS_DEFAULTS filled in: on, the three shipped workflows, at most 40 agent()
     calls and 15 USD per item, 4 agents at a time, 120 minutes. `allow` keeps only the shipped names (a name that is not
     shipped is dropped, so the config can never allow an arbitrary workflow); the caps are at least 1."""
     out = {**WORKFLOWS_DEFAULTS, **section(cfg, 'workflows')}
