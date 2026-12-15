@@ -158,7 +158,7 @@ def hide_worktrees(wt):
 
 def prune_worktrees(wt):
     """After an item's agent ran with workflows: remove the agent worktrees under `.claude/worktrees/` whose branch is
-    merged into the item's HEAD (or that have no branch commits of their own), delete those branches (`git branch -d`
+    merged into the item's HEAD and have no uncommitted changes (a dirty or locked one is kept), delete those branches (`git branch -d`
     refuses unmerged ones) and run `git worktree prune`. Worktrees holding unmerged work stay. -> (removed, kept) lists
     of paths relative to the item worktree."""
     import subprocess
@@ -180,11 +180,12 @@ def prune_worktrees(wt):
             continue                                            # the item worktree itself, or another one
         shown = f'{WORKTREES_REL}/{rel.as_posix()}'
         branch = (fields.get('branch') or '').replace('refs/heads/', '', 1)
-        merged = not branch or git('merge-base', '--is-ancestor', branch, 'HEAD').returncode == 0
+        tip = branch or fields.get('HEAD') or ''                # a detached worktree is judged by its commit
+        merged = bool(tip) and git('merge-base', '--is-ancestor', tip, 'HEAD').returncode == 0
         if not merged:
             kept.append(shown)
             continue
-        if git('worktree', 'remove', '--force', path).returncode != 0:
+        if git('worktree', 'remove', path).returncode != 0:
             kept.append(shown)
             continue
         if branch:

@@ -16,7 +16,7 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
    `understand`, `implement`, `verify`), `max_agents` (40), `max_usd` (15), `max_concurrent` (4), `timeout_minutes` (120).
    Validated like every other section; a name in `allow` that the plugin does not ship is ignored.
 2. **Per item, from the approved plan.** The runner uses workflows for an item only when the config is on AND the item's
-   approved plan (`.auto/applied/*/plan.md` of the request holding the item) has a real `## Workflow plan`. It re-reads the
+   approved plan (`.auto/applied/*/plan.md` or `.auto/pending/*/plan.md` of the newest request holding the item) has a real `## Workflow plan`. It re-reads the
    plan with the plan gate's own parser (`autogates.workflow_parse` and `workflow_numbers`, the same code the gate runs). A plan above
    `max_agents` or `max_usd` is not run with workflows: the item runs the old way and a `gate_stop` friction
    (`workflow_over_cap`) says why. The item's `--max-budget-usd` is the lower of the plan's Budget and `max_usd`. The plan
@@ -33,8 +33,8 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
    item only when the config sets it, so nothing changes today) that stops the agent and its process group. A timeout is
    handled like a budget stop: the unfinished work is set aside as a `wip` commit and the item continues from it (at most
    `MAX_BUDGET_HANDOVERS` times), friction `usage_stop:timeout`. While the agent runs, the runner beats the item's central
-   claim every 10 minutes (a claim lasts 2 hours) when the run has a central task; a lost claim stops the agent, sets the work
-   aside and ends the run as `claim_lost`. A run without a central task has no claim and no timer.
+   claim every 10 minutes (a claim lasts 2 hours) when the run has a central task (for every item, so the agent then runs in its own process group); a lost claim stops the agent, sets the work
+   aside and ends the run as `claim_lost`. A run without a central task has no claim to beat. Ctrl-C on the runner stops the agent's process group too.
 6. **Observability.** `step_label` shows `running the <name> workflow`. A new event kind `workflow_stage` (name, denied,
    agents seen, the three caps) is written per Workflow tool call, and central's `ingest.TYPES` knows it. `permission_denials`
    now reads the LAST result event: a workflow makes the CLI emit two (one when it launches, one at the end).
@@ -71,7 +71,7 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
 - 600 seconds between claim beats; 20 seconds between stopping the agent and killing its group.
 - `--plugin-dir` is passed for an item with workflows so the shipped workflows are there; if an installed copy also loads,
   the duplicate is a known risk.
-- Unmerged slice worktrees are kept, not deleted, so no work is lost; a person cleans them.
+- Unmerged or dirty slice worktrees are kept (never `--force` removed), so no work is lost; a person cleans them.
 
 ## Consequences
 
