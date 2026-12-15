@@ -698,6 +698,7 @@ DESTRUCTIVE = {
     "remove_member": lambda a: True,
     "set_account_disabled": lambda a: a.get("disabled") is True,
     "revoke_account_tokens": lambda a: True,
+    "decide_invite_request": lambda a: a.get("decision") == "decline",
 }
 
 

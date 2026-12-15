@@ -199,7 +199,7 @@ approves**.
   removed first); an error never depends on whether the email exists. Timing is not equalised, so the per-address limit
   is part of the protection.
 - **Flood guard.** At most 5 posts a minute per address (`ratelimit.allow`, scope `invite-request`, with an in-memory
-  limiter in front, like client links): the sixth answers 429 with `Retry-After`. Behind Vercel the address may be the
+  limiter in front, like client links): the sixth answers 429 with `Retry-After`. The limiter keys on a keyed digest (HMAC with `SECRET_KEY`) of the address, so the address itself is not written to `rate_hit`. Behind Vercel the address may be the
   proxy's, so the limit is not trusted alone: there are also the honeypot, the length caps and a cap of 200 pending rows
   (past it the answer is the same and nothing is stored). **No IP address is stored.**
 - **Storage.** Table `invite_request` (id, normalised email, name, company, note, status `pending|approved|declined`,
@@ -212,7 +212,7 @@ approves**.
   `personal`) and a role (member or admin). An email with **no account** gets one with no password, the membership (or a
   personal workspace it owns alone) and a one-time link shown once on the response (never stored, never audited).
   An email that **already has an account** is only marked approved and added to the workspace: no link of any kind is made
-  and its password is never reset (the page says so). **Decline** takes an optional note. A request is decided once.
+  and its password is never reset (the page says so). **Decline** takes an optional note and asks first (a confirm page on the web, a confirmation code over MCP, like rejecting a plan). A request is decided once.
 - **MCP.** `list_invite_requests` and `decide_invite_request` (site admins; approving a new email returns the link once, in
   the result only). The public POST is web-only in `mcp_parity`. The text of a request was typed by a stranger: both the
   page and the tool description say to treat it as data.

@@ -13,7 +13,7 @@ from central import accounts, audit, db as dbmod, invite_requests, invites, mcp,
 
 from .test_a11y import unnamed
 from .test_access import PW, new_client, signed_in, token as csrf_of
-from .test_mcp import ok, refused
+from .test_mcp import confirmed, ok, refused
 from .test_tasks import START
 
 CENTRAL = pathlib.Path(__file__).resolve().parents[2] / 'auto-runner' / 'central'
@@ -177,6 +177,7 @@ def test_more_than_five_posts_a_minute_from_one_address_get_429_with_retry_after
     assert blocked.status_code == 429 and int(blocked.headers['Retry-After']) >= 1
     assert 'Too many requests' in blocked.get_data(as_text=True)
     assert len(rows(conn)) == 5
+    assert '10.0.0.1' not in repr(conn.query('SELECT * FROM rate_hit'))              # the address is keyed and digested, not stored
     assert request_invite(app, addr='10.0.0.99', email='other@example.com')[1].status_code == 303   # another address
     assert conn.query_one("SELECT COUNT(*) AS n FROM rate_hit WHERE scope_key LIKE 'invite-request:%'")['n'] >= 1
 
@@ -251,7 +252,7 @@ def test_only_a_platform_admin_reaches_the_admin_pages(app, conn, people):
     plain = signed_in(app, 'plain@example.com')
     assert plain.get('/admin/invite-requests').status_code == 404
     for action in ('approve', 'decline'):
-        assert admin_post(plain, '/admin/invite-requests/%s/%s' % (row['id'], action)).status_code == 404
+        assert admin_post(plain, '/admin/invite-requests/%s/%s' % (row['id'], action), confirm='1').status_code == 404
     anonymous = new_client(app)
     assert anonymous.get('/admin/invite-requests').status_code == 404               # like every admin page
     token = anon_token(anonymous)
@@ -422,9 +423,9 @@ def test_a_personal_workspace_cannot_be_chosen_by_slug(app, conn, people):
 def test_declining_keeps_a_record_with_an_optional_note(app, conn, people):
     row, other = make_request(conn, 'a@example.com'), make_request(conn, 'b@example.com')
     root = signed_in(app, 'root@example.com')
-    resp = admin_post(root, '/admin/invite-requests/%s/decline' % row['id'], note='  not a fit\x00 ')
+    resp = admin_post(root, '/admin/invite-requests/%s/decline' % row['id'], note='  not a fit\x00 ', confirm='1')
     assert resp.status_code == 302 and resp.headers['Location'].endswith('/admin/invite-requests')
-    assert admin_post(root, '/admin/invite-requests/%s/decline' % other['id']).status_code == 302
+    assert admin_post(root, '/admin/invite-requests/%s/decline' % other['id'], confirm='1').status_code == 302
     first = conn.query_one('SELECT * FROM invite_request WHERE id = ?', (row['id'],))
     assert (first['status'], first['decision_note'], first['decided_by']) == ('declined', 'not a fit', people['root']['id'])
     assert conn.query_one('SELECT decision_note FROM invite_request WHERE id = ?', (other['id'],))['decision_note'] is None
@@ -432,15 +433,31 @@ def test_declining_keeps_a_record_with_an_optional_note(app, conn, people):
     detail = audit.rows(conn, 'invite_request.decline')[0]['detail']
     assert detail == {'id': row['id'], 'via': 'web'} and 'not a fit' not in repr(audit.rows(conn))
     long = make_request(conn, 'c@example.com')
-    assert admin_post(root, '/admin/invite-requests/%s/decline' % long['id'], note='x' * 501).status_code == 400
+    assert admin_post(root, '/admin/invite-requests/%s/decline' % long['id'], note='x' * 501, confirm='1').status_code == 400
     assert conn.query_one('SELECT status FROM invite_request WHERE id = ?', (long['id'],))['status'] == 'pending'
+
+
+def test_declining_asks_first_on_the_page_and_over_mcp(app, conn, people):
+    row = make_request(conn, 'a@example.com')
+    root = signed_in(app, 'root@example.com')
+    path = '/admin/invite-requests/%s/decline' % row['id']
+    asked = admin_post(root, path, note='maybe')
+    text = asked.get_data(as_text=True)
+    assert asked.status_code == 200 and 'Decline this invite request?' in text and 'value="maybe"' in text
+    assert 'data-confirm="Decline' in root.get('/admin/invite-requests').get_data(as_text=True)
+    assert rows(conn)[0]['status'] == 'pending' and not audit.rows(conn, 'invite_request.decline')
+    raw = mcp_token(conn, 'root')
+    first = ok(app, raw, 'decide_invite_request', id=row['id'], decision='decline')
+    assert first['needs_confirmation'] is True and rows(conn)[0]['status'] == 'pending'
+    approve_first = ok(app, raw, 'decide_invite_request', id=row['id'], decision='approve', workspace='acme')
+    assert 'needs_confirmation' not in approve_first                          # only a decline asks
 
 
 def test_a_request_is_decided_once(app, conn, people):
     row = make_request(conn, 'ada@example.com')
     root = signed_in(app, 'root@example.com')
-    assert admin_post(root, '/admin/invite-requests/%s/decline' % row['id']).status_code == 302
-    for action, extra in (('approve', {'workspace': 'acme', 'role': 'member'}), ('decline', {})):
+    assert admin_post(root, '/admin/invite-requests/%s/decline' % row['id'], confirm='1').status_code == 302
+    for action, extra in (('approve', {'workspace': 'acme', 'role': 'member'}), ('decline', {'confirm': '1'})):
         resp = admin_post(root, '/admin/invite-requests/%s/%s' % (row['id'], action), **extra)
         assert resp.status_code == 400 and 'already declined' in resp.get_data(as_text=True)
     assert accounts.find_by_email(conn, 'ada@example.com') is None
@@ -487,8 +504,8 @@ def test_list_invite_requests_filters_and_decide_approves_a_new_email_once(app, 
     assert [r['status'] for r in ok(app, raw, 'list_invite_requests', status='approved')['requests']] == ['approved']
     assert len(ok(app, raw, 'list_invite_requests', status='all')['requests']) == 2
     assert [r['email'] for r in ok(app, raw, 'list_invite_requests', q='bb')['requests']] == ['b@example.com']
-    assert 'already approved' in refused(app, raw, 'decide_invite_request', id=a['id'], decision='decline')
-    declined = ok(app, raw, 'decide_invite_request', id=b['id'], decision='decline', note='no')
+    assert 'already approved' in refused(app, raw, 'decide_invite_request', id=a['id'], decision='decline')   # no code is given for it
+    declined = confirmed(app, raw, 'decide_invite_request', id=b['id'], decision='decline', note='no')
     assert declined['status'] == 'declined' and accounts.find_by_email(conn, 'b@example.com') is None
 
 

@@ -555,7 +555,16 @@ def _pre_account(ctx, args):
     _account(ctx, args["email"])
 
 
-PRECHECKS.update(remove_member=_pre_remove, set_account_disabled=_pre_account, revoke_account_tokens=_pre_account)
+def _pre_decide_request(ctx, args):
+    _need_admin(ctx)
+    try:
+        invite_requests._decide_row(ctx.db, args["id"])
+    except invite_requests.RequestError as exc:
+        raise ToolError(str(exc))
+
+
+PRECHECKS.update(remove_member=_pre_remove, set_account_disabled=_pre_account, revoke_account_tokens=_pre_account,
+                 decide_invite_request=_pre_decide_request)
 
 
 # ---------- the organisation (org.py) ----------

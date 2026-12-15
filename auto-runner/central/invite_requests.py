@@ -31,12 +31,14 @@ Platform admins only (`admin._require_admin`: 404 to anyone else, an anonymous v
   `personal`, a personal workspace if they have none). It never makes a link and never resets a password.
 """
 import datetime
+import hashlib
+import hmac
 import secrets
 import unicodedata
 
 from flask import (Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for)
 
-from . import accounts, admin, audit, auth, ingest, invites, org, ratelimit, sessions, workspaces
+from . import accounts, admin, audit, auth, ingest, invites, org, ratelimit, sessions, ui, workspaces
 from .db import get_db
 
 bp = Blueprint("invite_requests", __name__)
@@ -165,14 +167,20 @@ def store(db, fields, moment):
     email = fields["email"]
     if accounts.find_by_email(db, email) is not None:
         return False
-    if db.query_one("SELECT id FROM invite_request WHERE email = ? AND status = 'pending'", (email,)) is not None:
-        return False
-    if db.query_one("SELECT COUNT(*) AS n FROM invite_request WHERE status = 'pending'")["n"] >= PENDING_CAP:
-        return False
     at, request_id = sessions.iso(moment), secrets.token_hex(16)
-    db.execute("INSERT INTO invite_request (id, email, name, company, note, status, created_at)"
-               " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-               (request_id, email, fields["name"], fields["company"] or None, fields["note"] or None, at))
+    # One statement does both checks and the insert (one pending row per email, and the cap), so a concurrent post cannot
+    # slip between them on SQLite; on Postgres' default isolation a narrow race remains (there is no portable unique index
+    # to back it, see schema.sql), which at worst leaves two pending rows for one email: deciding one decides them both.
+    made = db.execute(
+        "INSERT INTO invite_request (id, email, name, company, note, status, created_at)"
+        " SELECT CAST(? AS VARCHAR(64)), CAST(? AS VARCHAR(320)), CAST(? AS VARCHAR(100)), CAST(? AS VARCHAR(200)),"
+        " CAST(? AS VARCHAR(1000)), 'pending', CAST(? AS VARCHAR(32))"
+        " WHERE NOT EXISTS (SELECT 1 FROM invite_request WHERE email = ? AND status = 'pending')"
+        " AND (SELECT COUNT(*) FROM invite_request WHERE status = 'pending') < ?",
+        (request_id, email, fields["name"], fields["company"] or None, fields["note"] or None, at, email, PENDING_CAP))
+    if made.rowcount != 1:
+        db.rollback()
+        return False
     audit.record(db, "invite_request.create", at, detail={"id": request_id})
     db.commit()
     return True
@@ -291,6 +299,13 @@ def decline(db, request_id, by, note, moment, via="web"):
 
 # ---------- the public pages ----------
 
+def _address_key():
+    """The limiter's key for the caller: a keyed digest of the address, so no IP address is written to `rate_hit` (or kept in
+    memory). It still counts per address across instances, since every instance has the same SECRET_KEY."""
+    address = (request.remote_addr or "unknown").encode("utf-8")
+    return hmac.new(current_app.config["SECRET_KEY"].encode("utf-8"), b"invite-request:" + address, hashlib.sha256).hexdigest()[:32]
+
+
 def _limiter():
     return current_app.extensions.setdefault("invite_request_rate_limiter", ingest.RateLimiter(RATE_LIMIT, RATE_WINDOW))
 
@@ -318,7 +333,7 @@ def thanks():
 @bp.post("/request-invite")
 def submit():
     db, moment = get_db(), auth.now()
-    allowed, wait = ratelimit.allow(db, RATE_SCOPE, request.remote_addr or "unknown", RATE_LIMIT, moment, _limiter())
+    allowed, wait = ratelimit.allow(db, RATE_SCOPE, _address_key(), RATE_LIMIT, moment, _limiter())
     if not allowed:
         response = _form_page(429, form=validate(request.form)[0], error="Too many requests from this address. Please wait a minute "
                                                            "and try again.")
@@ -373,6 +388,10 @@ def approve_post(request_id):
 def decline_post(request_id):
     admin._require_admin()
     db = get_db()
+    if not ui.confirmed() and get(db, request_id) is not None:
+        return ui.confirm_page("Decline this invite request?",
+                               "The request is kept as declined and the person is not told: no email is sent. They may ask again.",
+                               "Decline", url_for("invite_requests.admin_page"))
     try:
         decline(db, request_id, g.account, request.form.get("note"), auth.now())
     except RequestError as exc:
