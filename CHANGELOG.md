@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Central: the MCP setup block recommends project subagents for model routing (`developer` on Sonnet, `docs-researcher` and a read-only `Explore` on Haiku), so an Opus session delegates the bulk work to cheaper models; optional, never blocks work, and a person's no is remembered.
 
 ## [0.49.0] - 2026-12-14
 ### Added

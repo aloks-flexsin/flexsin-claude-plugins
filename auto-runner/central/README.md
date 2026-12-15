@@ -1158,6 +1158,12 @@ remote.origin.url` where a deny rule blocks `git remote`).
   address and no confirmation at the current version, with the same `setup` block, so the check holds even when Claude
   skips the instruction. A `stopped` report always goes through (work can be handed back), and a project without a
   repository address, or a chat outside a repository, is never checked.
+- **Model-routing subagents (recommended piece `agents`):** the block's `recommended` list offers
+  `.claude/agents/developer.md` (Sonnet), `docs-researcher.md` (Haiku) and `Explore.md` (Haiku, read-only), so the Opus
+  main session delegates to cheaper models. It never blocks `claim_next` (SETUP_VERSION stays 4); `confirm_setup`
+  takes `recommended: ["agents"]` to record it, or `declined: ["agents"]` when the person says no (then it is not
+  offered again). Each confirmation carries the earlier answers forward, so a later confirm never loses them. A
+  project subagent named `Explore` overrides the built-in one and keeps its own `model` (Claude Code's subagent docs).
 - **Tests:** `tests/central/test_mcp_setup.py`, through `POST /mcp`. Unverified against a real Claude session.
 
 ### Safety and scale (MCP pivot, phase 2; `mcp.py`, `mcp_parity.py`)
