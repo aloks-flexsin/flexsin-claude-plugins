@@ -279,6 +279,12 @@ WORKFLOW_MAX_USD = 15           # auto mode: a plan estimating more than this ma
 _NUMBER = re.compile(r'\d+(?:\.\d+)?')
 
 
+def _biggest(text):
+    """The largest number on a line (so `16 at once, max 60` counts as 60), or None when it has none."""
+    found = [float(n) for n in _NUMBER.findall(text or '')]
+    return max(found) if found else None
+
+
 def workflow_reasons(plan, autonomy='manual'):
     """-> (changes reasons, person reasons) for the optional "Workflow plan" section (decision record 0017). No
     section, or exactly `No workflow.`, has none. Otherwise the plan needs the labelled lines Stages, Pattern, Agents,
@@ -302,20 +308,20 @@ def workflow_reasons(plan, autonomy='manual'):
     if missing:
         changes.append('the "Workflow plan" lacks: ' + ', '.join(m.capitalize() for m in missing)
                        + ' (or write exactly `No workflow.`)')
-    agents = _NUMBER.search(found.get('agents', ''))
+    agents = _biggest(found.get('agents', ''))
     if 'agents' not in missing:
-        if not agents:
+        if agents is None:
             changes.append('the "Workflow plan" Agents line needs a number: the most agent() calls a run may make')
-        elif auto_over(autonomy, float(agents.group(0)), WORKFLOW_MAX_AGENTS):
+        elif auto_over(autonomy, agents, WORKFLOW_MAX_AGENTS):
             person.append('the workflow plan asks for %s agents, over the auto-mode cap of %d: a person decides'
-                          % (agents.group(0), WORKFLOW_MAX_AGENTS))
-    budget = _NUMBER.search(found.get('budget', ''))
+                          % (('%g' % agents), WORKFLOW_MAX_AGENTS))
+    budget = _biggest(found.get('budget', ''))
     if 'budget' not in missing:
-        if not budget:
+        if budget is None:
             changes.append('the "Workflow plan" Budget line needs a USD figure')
-        elif auto_over(autonomy, float(budget.group(0)), WORKFLOW_MAX_USD):
+        elif auto_over(autonomy, budget, WORKFLOW_MAX_USD):
             person.append('the workflow plan estimates %s USD, over the auto-mode cap of %d USD: a person decides'
-                          % (budget.group(0), WORKFLOW_MAX_USD))
+                          % (('%g' % budget), WORKFLOW_MAX_USD))
     writes = found.get('writes', '')
     if writes and not re.match(r'^\W*(none|no)\b', writes, re.I) and 'worktree' not in writes.lower():
         changes.append('the "Workflow plan" has a writing stage without worktree isolation: say `worktree` on the '

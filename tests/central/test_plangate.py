@@ -167,6 +167,8 @@ WF_CASES = {
                                          + '## Needs a person'),
     'no budget number': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('8 USD', 'cheap') + '## Needs a person'),
     'too many agents': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24', '41') + '## Needs a person'),
+    'hidden big number': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24 agent() calls at most', '16 at once, max 60')
+                                           + '## Needs a person'),
     'at the agent cap': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('24', '40') + '## Needs a person'),
     'too expensive': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace('8 USD', '$15.50') + '## Needs a person'),
     'write without worktree': GOOD_PLAN.replace('## Needs a person', WORKFLOW.replace(' (worktree isolation)', '')
@@ -220,3 +222,9 @@ def test_auto_mode_leaves_a_plan_above_the_caps_for_a_person():
     assert got['verdict'] == 'person' and '15.50 USD, over the auto-mode cap of 15 USD' in got['reasons'][0]
     # manual mode: a person reads every plan anyway, so the caps add nothing
     assert _wf_gate('too many agents', 'manual') == {'verdict': 'approve', 'reasons': []}
+
+
+def test_the_largest_number_on_a_line_counts_so_a_cap_cannot_hide_behind_a_small_one():
+    got = _wf_gate('hidden big number')
+    assert got['verdict'] == 'person' and '60 agents' in got['reasons'][0]
+    assert _wf_gate('hidden big number', 'manual') == {'verdict': 'approve', 'reasons': []}
