@@ -138,6 +138,18 @@
         "allowed_domains": {"$ref": "#/$defs/texts"}
       }
     },
+    "workflows": {
+      "type": "object", "additionalProperties": false,
+      "description": "Let the unattended runner use the plugin's shipped workflows (understand, implement, verify; decision record 0018). enabled (default false): only then, and only for an item whose approved plan has a real '## Workflow plan'. allow (default all three): the shipped workflow names the item's agent may run; a name that is not shipped is ignored. max_agents (default 40) and max_usd (default 15) cap the plan's Agents and Budget lines: a plan above a cap runs the old way, without workflows; the lower of the plan's budget and max_usd is the item's --max-budget-usd. max_concurrent (default 4) sets CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS. timeout_minutes (default 120) stops an item's agent that runs longer.",
+      "properties": {
+        "enabled": {"$ref": "#/$defs/flag"},
+        "allow": {"$ref": "#/$defs/texts"},
+        "max_agents": {"$ref": "#/$defs/count"},
+        "max_usd": {"$ref": "#/$defs/amount"},
+        "max_concurrent": {"$ref": "#/$defs/count"},
+        "timeout_minutes": {"$ref": "#/$defs/count"}
+      }
+    },
     "usage_limit": {
       "type": "object", "additionalProperties": false,
       "description": "When Claude's usage limit stops an item: wait for the reset (up to max_wait_minutes, default 360) and continue, instead of stopping. Off by default. stop_at_percent (1-100, default 90; 100 = never) stops the run between items when a plan-usage window reaches it. headroom_percent (1-100, unset = off) keeps room for your own Claude use: while a usage window is at or above it and its reset is ahead, the watcher takes no new build (it still plans, and finishes the build it holds).",

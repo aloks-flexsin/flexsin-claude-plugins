@@ -35,7 +35,7 @@ bp = Blueprint("ingest", __name__)
 # The service's own copy of event.v1 (see auto-runner/bin/autoevents.py; test_ingest.py checks they agree).
 SCHEMA = "event.v1"
 TYPES = ("run_start", "run_end", "item_state", "tests", "blocker", "browser", "findings", "changelog", "docs", "publish",
-         "friction")
+         "friction", "workflow_stage")
 RUN_TYPES = ("run_start", "run_end", "publish")
 OPTIONAL_ITEM_TYPES = ("friction",)
 FRICTION_KINDS = ("permission_denied", "gate_stop", "fix_round", "retry", "usage_stop", "refused_start",

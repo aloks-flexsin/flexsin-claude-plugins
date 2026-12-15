@@ -7,7 +7,7 @@ Schema `event.v1` (every field present, nothing else):
     time            UTC, ISO 8601 to the second
     run             the run's stamp (same as the log names)
     project         the project folder name
-    type            run_start | run_end | item_state | tests | blocker | browser | findings | changelog | docs | publish | friction
+    type            run_start | run_end | item_state | tests | blocker | browser | findings | changelog | docs | publish | friction | workflow_stage
     item            queue item ID, or null for run_start / run_end / publish and the final suite run (tests with scope
                     "final"); a friction event may have either
     detail          a small JSON object (item_state: {"from", "to"}; tests: {"result": "pass"|"fail", "exit", "scope":
@@ -16,7 +16,10 @@ Schema `event.v1` (every field present, nothing else):
                     {"action": "delivered", "id", "delivery"} or {"action": "resumed", "id"};
                     browser: {"result": "pass"|"fail"|"invalid", "evidence": "E1"|"E3"|null, "failed", "counts", "errors"};
                     docs: {"result": "pass"|"fail", "map", "failures", "stale"};
-                    friction: {"kind": one of FRICTION_KINDS, "subject": ^[A-Za-z0-9_.+:/-]{0,80}$}, no other keys)
+                    friction: {"kind": one of FRICTION_KINDS, "subject": ^[A-Za-z0-9_.+:/-]{0,80}$}, no other keys;
+                    workflow_stage (decision record 0018, one per Workflow tool call of an attempt): {"name": the
+                    workflow's name, "denied": bool, "agents_seen": int or null, "max_agents", "max_usd",
+                    "max_concurrent"}, no other keys)
     evidence_class  runner_observed (the runner saw it: git, queue, files) | independent_test (the runner's own test run) | agent_reported (only the agent says so)
 
 A Ledger given `redact=` passes every detail through it first (the runner removes generated test credentials this way).
@@ -33,7 +36,7 @@ from pathlib import Path
 SCHEMA = 'event.v1'
 FILE = 'events.jsonl'
 TYPES = ('run_start', 'run_end', 'item_state', 'tests', 'blocker', 'browser', 'findings', 'changelog', 'docs', 'publish',
-         'friction')
+         'friction', 'workflow_stage')
 RUN_TYPES = ('run_start', 'run_end', 'publish')    # about the whole run: no item
 OPTIONAL_ITEM_TYPES = ('friction',)                # item may be null (run-level friction) or an item ID
 FRICTION_KINDS = ('permission_denied', 'gate_stop', 'fix_round', 'retry', 'usage_stop', 'refused_start',
@@ -85,11 +88,40 @@ def validate(event):
         errors.append('item: required for item events')
     if event['type'] == 'friction' and isinstance(event['detail'], dict):
         errors += validate_friction(event['detail'])
+    if event['type'] == 'workflow_stage' and isinstance(event['detail'], dict):
+        errors += validate_workflow_stage(event['detail'])
     if isinstance(event['time'], str):
         try:
             datetime.fromisoformat(event['time'])
         except ValueError:
             errors.append('time: not ISO 8601')
+    return errors
+
+
+WORKFLOW_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,39}$')
+WORKFLOW_KEYS = ('name', 'denied', 'agents_seen', 'max_agents', 'max_usd', 'max_concurrent')
+
+
+def _count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def validate_workflow_stage(detail):
+    """-> problems with a workflow_stage detail: a plain workflow name, `denied` a flag, counts that are whole numbers
+    (`agents_seen` may be null), `max_usd` a number, and no other keys."""
+    errors = [f'detail.{k}: unknown key in a workflow_stage detail' for k in detail if k not in WORKFLOW_KEYS]
+    if not isinstance(detail.get('name'), str) or not WORKFLOW_NAME.match(detail['name']):
+        errors.append('detail.name: must be a plain workflow name')
+    if not isinstance(detail.get('denied'), bool):
+        errors.append('detail.denied: must be true or false')
+    if detail.get('agents_seen') is not None and not _count(detail.get('agents_seen')):
+        errors.append('detail.agents_seen: must be a whole number or null')
+    for k in ('max_agents', 'max_concurrent'):
+        if not _count(detail.get(k)):
+            errors.append(f'detail.{k}: must be a whole number')
+    v = detail.get('max_usd')
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+        errors.append('detail.max_usd: must be a number >= 0')
     return errors
 
 
