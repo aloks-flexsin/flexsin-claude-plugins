@@ -22,6 +22,7 @@ and an owner, manager or admin answers it there.
 | `auth.py`, `sessions.py` | Sign-in and sign-out, lockout, server-side sessions, CSRF |
 | `admin.py` | Account administration and own password change |
 | `access.py`, `projects.py` | Projects, members, the access guard, token pages |
+| `workspaces.py`, `workspace_pages.py`, `templates/admin_workspaces.html`, `templates/workspace.html` | Workspaces, the tenants (decision record 0016): the `workspace` and `workspace_member` tables, the access rule every project check goes through (`standing`), the init-db backfill of the default workspace, the guard `require_admin` for `/workspaces/<slug>` and the pages `/admin/workspaces` and `/workspaces/<slug>` |
 | `org.py` | The organisation: departments, Delivery Managers, designations; roles kept internal (only admins see them) |
 | `tokens.py` | Per-project API tokens and the `bearer_token(scope)` guard |
 | `ingest.py` | `POST /api/v1/events` |
@@ -114,7 +115,7 @@ may not stick over plain http. The API endpoints do not use the cookie.
 - There is no self sign-up. Five failed sign-ins lock an account for 15 minutes.
 - Sessions expire after 12 hours, or 2 hours idle. A password change or reset signs the person out everywhere.
 - Global roles `admin`, `delivery_manager` and `user`; project roles `owner` (shown as **Project Manager**), `manager`,
-  `developer`, `viewer`. Non-members get 404. See "Departments, Delivery Managers and designations" below.
+  `developer`, `viewer`. Non-members, and members of another workspace, get 404 (see Workspaces below). See "Departments, Delivery Managers and designations" below.
 - A third global role, `supervisor`, is for the supervisor account (it reviews and merges; see decision 0010). Create it with
   `python -m central supervisor-create <email>` (asks for the password twice, like `create-admin`). Add it to a project as a
   **manager** member. It is never an assignee and never creates tasks (`tasks._can_run` and `tasks.create` refuse it).
@@ -133,6 +134,54 @@ may not stick over plain http. The API endpoints do not use the cookie.
   The path may have more than two parts and percent-encoded bytes, as Azure DevOps uses
   (`ssh://git@vs-ssh.visualstudio.com/v3/Org/My%20Project/repo`); a part that decodes to `..`, `.`, a slash, a
   backslash or a control character is refused.
+
+### Workspaces (decision record 0016; `workspaces.py`, `workspace_pages.py`)
+A workspace is the tenant: a person sees and reaches only the projects of the workspaces they belong to. Accounts stay
+global (one email, one account) and membership is per workspace.
+- **Access rule.** Every project check (`projects.effective_role`, `visible_to`, `project_access`, the `arp_`, `arm_` and
+  `art_` token guards, notifications, share links) also asks `workspaces.standing`. A project member keeps their project
+  role only while they belong to the project's workspace; a person outside it gets **404, never 403**, on every page,
+  `/api/` route and MCP tool, with the same words as for a project that does not exist. The site admin passes everywhere.
+  An owner or admin of a workspace is the **Project Manager** of every project in that workspace and in no other. A
+  Delivery Manager keeps the shortcut to their departments' projects only in workspaces they belong to.
+- **Default workspace.** `wks_default` (slug `default`) holds every project that had none. A project whose
+  `workspace_id` is NULL is the default workspace's, so code deployed before init-db keeps working: with the workspace
+  tables missing every enabled account counts as a member of the default workspace and nothing is disabled. Emails,
+  project slugs and repository keys stay unique across all workspaces.
+- **Making and managing.** The site admin makes a team workspace and disables or enables one on `/admin/workspaces`
+  (disabling asks first: its members get 404, its `art_` tokens stop, `arp_` and `arm_` tokens can no longer reach its projects, and its client links 404; nothing is
+  deleted). The workspace page `/workspaces/<slug>` (owner, admin of that workspace, or the site admin; 404 for anyone
+  else) adds a member by email (an existing account at once; a new email gets an account without a password and a link
+  shown once), changes member and admin roles (the owner role only by an owner or the site admin), takes a person out
+  (asks first; they also leave the workspace's projects and their open handover items are opened; the last owner or admin
+  cannot go) and re-issues a link. Adding a person to a project adds them to the project's workspace when they are not in
+  it (audited `workspace.member.add`). Everything is audited: `workspace.create`, `workspace.disable`,
+  `workspace.enable`, `workspace.member.add`, `workspace.member.role`, `workspace.member.remove`, each refusal with
+  `.refused`.
+- **Projects.** The create form and the `create_project` tool take a workspace: the site admin any, an owner or admin of
+  a workspace their own (without a department), a Delivery Manager the workspaces they belong to (in the departments they
+  manage). A person in two or more workspaces sees a small workspace label on project lists and pages.
+- **Personal accounts.** A site admin makes one on Admin > Accounts ("Add personal account") or with the
+  `create_personal_account` tool: a person with no password (a one-time link comes back once, never stored or audited)
+  and a **personal workspace** they own alone. No one else can join it and its owner cannot add anyone or leave it.
+  Self-service sign-up does not exist. Audited as `account.create` (`kind: personal`), `workspace.create` and
+  `invite.create`.
+- **MCP.** `list_workspaces` (every person's workspaces; the site admin sees all with counts), `whoami.workspaces`,
+  `list_projects.workspace` (only for a person in more than one workspace) and `create_personal_account` (site admins).
+- **init-db** (a person runs `python -m central init-db`; this change was not run on production): creates the tables and
+  the column, the default workspace, gives it every project without a workspace, gives every non-agent account that belongs
+  to no workspace a membership (an admin as owner, others as members), gives each agent its owner's workspaces (default
+  when it has none), and adds the workspace membership a project member lacks. Idempotent; a second run changes nothing
+  and does not pull a person of another workspace or a personal account into the default workspace. The counts are printed.
+- **Limits.** An agent cannot join a personal workspace (it would be a second member). The supervisor and agent accounts
+  join a workspace only by the site admin. Admin pages (accounts, org, frictions, retirement, live sessions), `todos.people`
+  and the team timesheet are the site admin's and stay platform-wide, as does the supervisor's `acts_as_supervisor` (a
+  platform service account). Event ids sent to `/api/v1/events` are unique across projects and a clash answers the same
+  whatever the other project is. Accounts created by library code (`accounts.create`, `invites.create_account`) join the
+  default workspace unless the caller passes `join_default=False`.
+- **Tests:** `tests/central/test_workspaces.py` (the world: workspaces A and B, a project each, a workspace admin, the site
+  admin; isolation through pages, API tokens, MCP tools and tokens; the backfill; disabled workspaces; pre-init-db) and
+  `tests/central/test_personal_accounts.py`. Unverified on Postgres and against production data.
 
 ### Departments, Delivery Managers and designations (`org.py`)
 Three internal levels of control, plus a designation that is all most people see:
