@@ -19,6 +19,7 @@ allowed-tools:
   - mcp__flexsin-central__get_blocker
   - mcp__flexsin-central__answer_blocker
   - mcp__flexsin-central__get_task
+  - mcp__flexsin-central__get_attachment
   - mcp__flexsin-central__list_tasks
   - mcp__flexsin-central__add_task
   - mcp__flexsin-central__project_brief
@@ -48,6 +49,7 @@ allowed-tools:
   - mcp__plugin_auto-runner_flexsin-central__get_blocker
   - mcp__plugin_auto-runner_flexsin-central__answer_blocker
   - mcp__plugin_auto-runner_flexsin-central__get_task
+  - mcp__plugin_auto-runner_flexsin-central__get_attachment
   - mcp__plugin_auto-runner_flexsin-central__list_tasks
   - mcp__plugin_auto-runner_flexsin-central__add_task
   - mcp__plugin_auto-runner_flexsin-central__project_brief
@@ -61,6 +63,7 @@ allowed-tools:
   - mcp__plugin_auto-runner_flexsin-central__propose_baseline
   - mcp__plugin_auto-runner_flexsin-central__requirement_coverage
   - mcp__plugin_auto-runner_flexsin-central__propose_backlog
+  - Bash(python "${CLAUDE_PLUGIN_ROOT}/bin/autoupdate.py":*)
   - Bash(git status:*)
   - Bash(git fetch:*)
   - Bash(git switch:*)
@@ -88,7 +91,7 @@ except what "Still needs a person" lists.
 2. **Setup.** If its `setup` block is not ready, apply the missing pieces as the block's `steps` say, without asking
    (repository pieces go through a pull request, which is the review), then call `confirm_setup`. Ask only for a fact
    nobody can infer, such as the project slug when no project matches the repository. If the project is not on central
-   at all (no `flexsin-central` tools), say so once and use `commands/auto.md` and `commands/setup.md` instead.
+   at all (no `flexsin-central` tools), say so once and use the hidden `auto-runner:auto` and `auto-runner:setup` skills instead (Skill tool), or read `${CLAUDE_PLUGIN_ROOT}/commands/auto.md` and `${CLAUDE_PLUGIN_ROOT}/commands/setup.md`.
 3. Route the request with the table. Classify first, then act.
 
 ## 1. Route
@@ -102,9 +105,10 @@ except what "Still needs a person" lists.
 | "status", "my tasks", "what's waiting" | `my_work`, `list_blockers`, `pending_merges`; read only. |
 | "answer blocker ...", "blockers" | `list_blockers`, `get_blocker`, `answer_blocker`. |
 | "stop", "pause" | `release_claim` with the reason (the work stays pushed on its branch); write `.auto/STOP` if a local runner exists. |
+| "allow edits" | The plugin's hook has already handled it: it wrote `.auto/run/allow-<session id>`, which lets this session edit this checkout for 12 hours. Change no file. Say so in one sentence (deleting that file ends it sooner). If no such file was written, say the escape could not be turned on and that `"enforce_runner"` can be set to false in `.claude/auto.json`. |
 | "manual ..." / "auto ..." | `set_task_manual` / `set_project_autonomy`. The person asked, so ask nothing more. |
-| "setup" | Apply the setup block as in step 0; for a project not on central, follow `commands/setup.md`. |
-| "update" | Run `autoupdate.py check`, then `autoupdate.py apply` without a second question, then say `/reload-plugins`. |
+| "setup" | Apply the setup block as in step 0; for a project not on central, follow `${CLAUDE_PLUGIN_ROOT}/commands/setup.md`. |
+| "update" | Run `python "${CLAUDE_PLUGIN_ROOT}/bin/autoupdate.py" check`, then `python "${CLAUDE_PLUGIN_ROOT}/bin/autoupdate.py" apply` without a second question, then tell the person to run `/reload-plugins`. |
 | anything else | Ask one clarifying question, then route. |
 
 ## 2. Isolation

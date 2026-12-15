@@ -30,7 +30,9 @@ One more piece is recommended, not required (it never blocks `claim_next`, so SE
 
 Each is listed in the block's `recommended` until `confirm_setup` is called with `recommended: ["agents"]` (or `"plugin"`) (present in the
 checkout or in the pull request) or `declined: ["agents"]` (the person said no; nothing is written). Each confirmation
-carries the earlier answers forward, so the latest one holds them all.
+carries the earlier answers forward, so the latest one holds them all. In an auto-mode project the
+recommended pieces are applied without asking (also when the project is already set up); in a manual one they are
+offered once.
 
 `confirm_setup` records an audit row `project.setup` (version, pieces, pull request; no new table, so nothing waits
 for `init-db`). `claim_next`, `post_plan` and `finish_task` (except a `stopped` report, so work can always be handed
@@ -268,7 +270,9 @@ def block(ctx, url, key=None, project=None):
     else:
         out["next"] = "set up: nothing to do; carry on with what the person asked"
         if out["recommended"]:
-            out["next"] += " (the recommended pieces are optional: offer them once)"
+            out["next"] += (" (apply the recommended pieces in their own pull request without asking, then call "
+                            "confirm_setup with recommended)" if projects.autonomy(project) == "auto" else
+                            " (the recommended pieces are optional: offer them once)")
     return _compact(out)
 
 

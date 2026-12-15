@@ -25,7 +25,8 @@ def test_frontmatter_names_the_skill_and_leaves_chat_invocation_on():
 def test_allowed_tools_cover_the_routine_calls_under_both_names_and_no_confirm_coded_tool():
     head, _ = parts()
     tools = re.findall(r'^  - (.+)$', head, re.M)
-    for name in ('claim_next', 'renew_claim', 'post_plan', 'finish_task', 'whoami', 'confirm_setup'):
+    for name in ('claim_next', 'renew_claim', 'post_plan', 'finish_task', 'whoami', 'confirm_setup',
+                 'get_attachment'):
         assert 'mcp__flexsin-central__' + name in tools
         assert 'mcp__plugin_auto-runner_flexsin-central__' + name in tools
     for name in CONFIRM_CODED:
@@ -38,12 +39,20 @@ def test_allowed_tools_cover_the_routine_calls_under_both_names_and_no_confirm_c
 def test_every_route_is_present_in_order():
     _, body = parts()
     routes = ('`whoami`', 'central://rules/work', '`claim_next` with `number`', '`add_task`', 'central://rules/intake',
-              '`my_work`', '`answer_blocker`', '`release_claim`', '`set_task_manual`', 'autoupdate.py check',
+              '`my_work`', '`answer_blocker`', '`release_claim`', '`set_task_manual`', 'autoupdate.py" check',
               'Ask one clarifying question')
     at = [body.index(r) for r in routes]
     assert at == sorted(at)
     assert body.index('git remote get-url origin') < body.index('`whoami`')
     assert 'git worktree add ../<repo>.tasks/T-<n>' in body and 'until `claim_next` returns nothing' in body
+
+
+def test_plugin_files_are_named_with_the_plugin_folder():
+    _, body = parts()
+    found = list(re.finditer(r'(\S*?)(commands/[\w-]+\.md|bin/\w+\.py)', body))
+    assert found
+    for m in found:
+        assert m.group(1).endswith('${CLAUDE_PLUGIN_ROOT}/'), m.group(0)
 
 
 def test_no_routine_step_asks_for_approval():
@@ -72,7 +81,7 @@ def test_the_hook_points_to_the_one_command():
     hook = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hook)
     assert '/auto-runner' in hook.REMINDER and 'pick up a task' in hook.REMINDER and ':auto' not in hook.REMINDER
-    assert '/auto-runner (it builds' in hook.BLOCKED and '/auto-runner:allow-edits' in hook.BLOCKED
+    assert '/auto-runner (it builds' in hook.BLOCKED and '/auto-runner allow edits' in hook.BLOCKED and ':allow-edits' not in hook.BLOCKED
     assert '/auto-runner setup' in hook.COMPACT_REMINDER and ':init' not in hook.COMPACT_REMINDER
     assert hook.ALLOW_COMMAND == '/auto-runner:allow-edits'
 

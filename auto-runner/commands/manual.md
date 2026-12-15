@@ -16,4 +16,4 @@ Manual mode brings back every person-in-the-loop step (decision record 0012). Ar
   2. The central service: an owner or admin switches it on the project's Settings › Repository page. Give the user
      the link from `python "${CLAUDE_PLUGIN_ROOT}/bin/autocentral.py" status --project "${CLAUDE_PROJECT_DIR}"`.
 - **`edits`**: the hook has already let this session edit the main checkout for 12 hours when `enforce_runner` is on
-  (this was `/auto-runner:allow-edits`). Say so in one line.
+  (typed as `/auto-runner allow edits`; it was `/auto-runner:allow-edits`). Say so in one line.

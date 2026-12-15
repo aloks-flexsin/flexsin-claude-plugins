@@ -48,6 +48,7 @@ the state; the conversation is only the interface.
 | "status", "my tasks" | `my_work`, `list_blockers`, `pending_merges` (read only). |
 | "blockers", "answer blocker ..." | `list_blockers`, `get_blocker`, `answer_blocker`. |
 | "stop", "pause" | `release_claim` (work stays on its branch) and `.auto/STOP` for a local runner. |
+| "allow edits" | Lets this session edit the guarded checkout for 12 hours (the hook writes `.auto/run/allow-<session id>`). |
 | "manual ..." / "auto ..." | `set_task_manual` / `set_project_autonomy`. |
 | "setup", "update" | The setup block, or `autoupdate.py check` and apply. |
 
@@ -137,7 +138,7 @@ steps the others use. The capability steps that were `/auto-runner:setup` live i
    its optional last step offers watch mode (`/auto-runner:auto watch`), started only after a clear yes; the guide's
    "Hands-free work" section explains it for people. Unverified on the live service.
    With `"enforce_runner": true`, edits in the main checkout are blocked (see the config table);
-   `/auto-runner:allow-edits` lets the current session edit there for 12 hours.
+   `/auto-runner allow edits` lets the current session edit there for 12 hours.
 3. `/auto-runner:status` and `/auto-runner:log` are read-only reports (counts by state, the running item, blocked questions, recorded spend; the last iterations and log tails; `--full N` prints one whole log).
 
 The runner can also be started by hand: `python bin/auto_run.py [--project DIR] [--max-iterations 8] [--max-budget-usd 5] [--enqueue SLUG] [--dry-run] [--allow-dirty]`.

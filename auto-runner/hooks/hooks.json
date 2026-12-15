@@ -1,5 +1,5 @@
 {
-  "description": "auto-runner: remind sessions in projects connected to the central service to use /auto-runner for new work; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner:allow-edits lets one session edit for 12 hours). Before the central service's post_plan and finish_task tools, it adds the tokens and time the session spent on the task (the timesheet).",
+  "description": "auto-runner: remind sessions in projects connected to the central service to use /auto-runner for new work; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner allow edits lets one session edit for 12 hours). Before the central service's post_plan and finish_task tools, it adds the tokens and time the session spent on the task (the timesheet).",
   "hooks": {
     "UserPromptSubmit": [
       {

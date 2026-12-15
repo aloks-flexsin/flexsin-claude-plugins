@@ -235,7 +235,7 @@ def test_work_is_not_refused_over_the_recommended_agents(team, conn, app):
     set_up(conn, team['alpha'])
     block = setup_of(app, token(conn, 'dev'))
     assert block['ready'] is True and 'missing' not in block and [p['id'] for p in block['recommended']] == ['agents', 'plugin']
-    assert 'optional' in block['next']
+    assert 'recommended pieces' in block['next']
     ok(app, token(conn, 'dev'), 'claim_next', repo_url=REPO, session='x')                # no refusal
 
 
@@ -290,3 +290,16 @@ def test_the_plugin_piece_merges_the_marketplace_with_auto_update_and_never_bloc
     assert plugin['merge']['enabledPlugins'] == {'auto-runner@flexsin-claude-plugins': True}
     assert 'plugin' not in block.get('missing', []) and mcp_setup.SETUP_VERSION == 4
     ok(app, token(conn, 'dev'), 'claim_next', repo_url=REPO, session='x')                # no refusal
+
+
+def test_a_ready_auto_project_applies_the_recommended_pieces_without_asking(team, conn, app):
+    set_up(conn, team['alpha'])
+    nxt = setup_of(app, token(conn, 'dev'))['next']
+    assert 'without asking' in nxt and 'offer them once' not in nxt
+
+
+def test_a_ready_manual_project_offers_the_recommended_pieces_once(team, conn, app):
+    set_up(conn, team['alpha'])
+    conn.execute("UPDATE project SET autonomy = 'manual' WHERE slug = 'alpha'")
+    conn.commit()
+    assert 'offer them once' in setup_of(app, token(conn, 'dev'))['next']

@@ -12,10 +12,10 @@ and when the config or the hook input cannot be read. A hook never stops the per
 A second line asks the session to offer `/auto-runner setup` when `.claude/settings.json` does not set `autoCompactWindow`
 (`autosafe.AUTO_COMPACT_KEY`), so a project onboarded before that setting existed still gets it; an unreadable settings
 file says nothing.
-A prompt that is `/auto-runner:allow-edits` instead calls `allow` for the hook input's `session_id` and prints one line.
+A prompt that is `/auto-runner allow edits` (or the old hidden `/auto-runner:allow-edits` / `/auto-runner:manual edits`) instead calls `allow` for the hook input's `session_id` and prints one line.
 
 `guard` (opt-in with `"enforce_runner": true` in `.claude/auto.json`): blocks an edit of a path inside the main checkout
-(exit 2 with a message on stderr naming `/auto-runner`; Claude Code shows it to the session). Allowed: paths under
+(exit 2 with a message on stderr naming `/auto-runner` and its escape, `/auto-runner allow edits`; Claude Code shows it to the session). Allowed: paths under
 `.auto/`, paths outside the project (the runner's worktree sits next to it), every path when the project itself is a
 linked git worktree (`.git` is a file, as in the runner's worktree), and a session with a live allow file.
 `allow` writes `.auto/run/allow-<session_id>` holding the time; it lets that one session edit until the file is deleted
@@ -50,12 +50,13 @@ COMPACT_REMINDER = ('auto-runner: this project does not set autoCompactWindow in
                     'compact near 400k tokens); it is committed with the project.')
 
 ALLOW_COMMAND = '/auto-runner:allow-edits'
+ENTRY_COMMAND = '/auto-runner'           # the visible entry skill; `/auto-runner allow edits` reaches this hook
 MANUAL_COMMAND = '/auto-runner:manual'       # `/auto-runner:manual edits` is the new name of allow-edits (Phase 7)
 ALLOW_HOURS = 12
 ALLOW_DIR = Path('.auto') / 'run'
 BLOCKED = ('auto-runner: this checkout is guarded ("enforce_runner": true in .claude/auto.json), so {path} is not '
            'edited here. Run it with /auto-runner (it builds in its own worktree), or type '
-           '/auto-runner:allow-edits to let this session edit here for 12 hours.')
+           '/auto-runner allow edits to let this session edit here for 12 hours.')
 ALLOWED = ('auto-runner: edits in this checkout are allowed for this session for 12 hours '
            '(delete .auto/run/allow-{sid} to end it sooner).')
 
@@ -200,7 +201,8 @@ def guard(hook_input, env=None, now=None):
 def is_allow_prompt(hook_input):
     text = hook_input.get('prompt') if isinstance(hook_input, dict) else None
     words = text.strip().split() if isinstance(text, str) else []
-    return words[:1] == [ALLOW_COMMAND] or words[:2] == [MANUAL_COMMAND, 'edits']
+    return (words[:1] == [ALLOW_COMMAND] or words[:2] == [MANUAL_COMMAND, 'edits']
+            or words[:3] == [ENTRY_COMMAND, 'allow', 'edits'])
 
 
 USAGE_TOOLS = ('post_plan', 'finish_task')

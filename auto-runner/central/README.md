@@ -1129,7 +1129,7 @@ remote.origin.url` where a deny rule blocks `git remote`).
 
 - **No question before setup in auto mode.** The block's `steps` tell a client to apply the missing pieces at once when the
   project's autonomy is `auto` (repository pieces go through a pull request, which is the review); a `manual` project keeps
-  the one yes (`mcp_setup.steps_for`). The server `instructions` say the same, so Claude and ChatGPT behave alike.
+  the one yes (`mcp_setup.steps_for`). In auto mode the recommended pieces (`agents`, `plugin`) are applied without asking too, also in an already set-up project. The server `instructions` say the same, so Claude and ChatGPT behave alike.
 - **The `setup` block** (`whoami` with `repo`; any token, read ones too): `repo` (the key from `projects.repo_key`),
   `version` (SETUP_VERSION, 4), `project` (the matched project the person is a member of), `ready`, `missing`, the
   `confirmed` record, and when something is missing the `steps` and each missing piece: `project` on the server (an

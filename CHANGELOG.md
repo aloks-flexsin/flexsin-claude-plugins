@@ -4,7 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Added
-- One entry point: `/auto-runner <anything>` (or just "pick up a task") routes a task, a status question, a blocker or a stop through central, builds each task in its own git worktree and asks for no approval on routine steps; the other 18 commands are hidden from the `/` menu, the hook points to `/auto-runner`, plugin updates are automatic (`autoUpdate` on the marketplace here, and a recommended `plugin` setup piece for every project set up through central), and in an auto-mode project central's setup block tells clients to apply the missing pieces instead of asking first.
+- One entry point: `/auto-runner <anything>` (or just "pick up a task") routes a task, a status question, a blocker or a stop through central, builds each task in its own git worktree and asks for no approval on routine steps; the other 18 commands are hidden from the `/` menu, the hook points to `/auto-runner` (and `/auto-runner allow edits` is the edit-guard escape), plugin updates are automatic (`autoUpdate` on the marketplace here, and a recommended `plugin` setup piece for every project set up through central), and in an auto-mode project central's setup block tells clients to apply the missing pieces instead of asking first.
 - Central: the MCP setup block recommends project subagents for model routing (`developer` on Sonnet, `docs-researcher` and a read-only `Explore` on Haiku), so an Opus session delegates the bulk work to cheaper models; optional, never blocks work, and a person's no is remembered.
 
 ## [0.49.0] - 2026-12-14

@@ -147,9 +147,9 @@ def guard(p, path, sid='s1', tool='Edit', now=T0, env=None):
     return code, err.getvalue()
 
 
-def type_allow_edits(p, sid='s1', now=T0):
+def type_allow_edits(p, sid='s1', now=T0, prompt='/auto-runner:allow-edits'):
     out = io.StringIO()
-    body = json.dumps({'session_id': sid, 'cwd': str(p), 'prompt': '/auto-runner:allow-edits'})
+    body = json.dumps({'session_id': sid, 'cwd': str(p), 'prompt': prompt})
     code = ah.main(['prompt'], stdin=io.StringIO(body), stdout=out, env={'CLAUDE_PROJECT_DIR': str(p)}, now=now)
     return code, out.getvalue()
 
@@ -159,7 +159,8 @@ def test_guard_blocks_main_checkout_paths(tmp_path):
     for tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
         code, err = guard(p, p / 'src' / 'app.py', tool=tool)
         assert code == 2
-        assert '/auto-runner' in err and '/auto-runner:auto' not in err and 'src/app.py' in err and '/auto-runner:allow-edits' in err
+        assert '/auto-runner' in err and '/auto-runner:auto' not in err and 'src/app.py' in err
+        assert '/auto-runner allow edits' in err and '/auto-runner:allow-edits' not in err
     assert guard(p, 'README.md')[0] == 2                  # a relative path is taken from the session's cwd
 
 
@@ -209,6 +210,16 @@ def test_allow_edits_opens_the_escape_for_that_session_only(tmp_path):
     assert guard(p, p / 'src' / 'app.py', sid='s1')[0] == 2
 
 
+def test_the_entry_skill_form_lets_the_session_edit(tmp_path):
+    p = guarded(tmp_path)
+    assert guard(p, p / 'src' / 'app.py', sid='s1')[0] == 2
+    code, out = type_allow_edits(p, sid='s1', prompt='/auto-runner allow edits')
+    assert code == 0 and '12 hours' in out
+    assert (p / '.auto' / 'run' / 'allow-s1').is_file()
+    assert guard(p, p / 'src' / 'app.py', sid='s1') == (0, '')
+    assert guard(p, p / 'src' / 'app.py', sid='s2')[0] == 2
+
+
 def test_allow_expires_after_12_hours(tmp_path):
     p = guarded(tmp_path)
     type_allow_edits(p, sid='s1', now=T0)
@@ -251,3 +262,6 @@ def test_manual_edits_is_the_new_name_of_allow_edits():
     assert ah.is_allow_prompt({'prompt': '/auto-runner:allow-edits'})
     assert not ah.is_allow_prompt({'prompt': '/auto-runner:manual on'})
     assert not ah.is_allow_prompt({'prompt': '/auto-runner:manual'})
+    assert ah.is_allow_prompt({'prompt': '/auto-runner allow edits'})
+    assert not ah.is_allow_prompt({'prompt': '/auto-runner allow'})
+    assert not ah.is_allow_prompt({'prompt': '/auto-runner status'})
