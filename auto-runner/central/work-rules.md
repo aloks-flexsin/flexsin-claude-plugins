@@ -95,6 +95,25 @@ session's model.
   `finish_task` note. Either way, name the models that planned and built the task in that note (for example
   `planner opus, implementer sonnet`).
 
+## Workflows (decision record 0017)
+
+Claude Code's Workflow tool runs a JavaScript script of subagents (`agent()`, `pipeline()`, `parallel()`, `phase()`).
+Use one only when the plan says so (`## Workflow plan`).
+- **Warranted:** a wide, read-only understanding of a large codebase; many independent slices to build or migrate;
+  adversarial verification, where independent agents review each other's findings. **Not warranted:** a small or narrow
+  task, one slice, anything one subagent finishes in a sitting. Then write `No workflow.` (or leave the section out).
+- **One workflow per stage** (understand, change, verify): a workflow cannot ask a question mid-run, and the plan gate,
+  your review of its result and a person (manual mode) sit between stages. A run holds at most 1,000 `agent()` calls and
+  16 agents at a time by default; the plan states its own cap, and in auto mode a plan above 40 agents or 15 USD waits
+  for a person.
+- **Only you commit.** Subagents never push, merge or call central's tools. You merge the branches of agents that write
+  (a stage that writes uses `isolation: 'worktree'` for each), make one commit with the usual trailers, run the tests
+  yourself and call `finish_task`.
+- **Renew the claim** (`renew_claim`) between stages and while a workflow runs: a claim lasts 2 hours.
+- **Never approve or merge.** A workflow does not approve a plan or merge a pull request; in manual mode a person does
+  both. The safety rules below hold inside it: no secrets, no deploys, no production data.
+- When your client cannot run workflows, build as before and say so in the `finish_task` note.
+
 ## Project memory
 
 The project's memory (decision record 0013) keeps what a newcomer needs: decisions and why, systems, client

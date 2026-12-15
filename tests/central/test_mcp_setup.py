@@ -2,6 +2,7 @@
 T-58, design 2; MCP only). `whoami` with `repo` gives a `setup` block, `confirm_setup` records it, and `claim_next`,
 `post_plan` and `finish_task` refuse until then, with the same block. All through `POST /mcp`."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -124,7 +125,7 @@ def test_confirm_needs_every_piece_and_a_developer(team, conn, app):
 
 
 def test_version_2_signs_in_with_oauth_so_a_version_1_confirmation_asks_again(team, conn, app):
-    assert mcp_setup.MARKER == '<!-- flexsin-central setup v2 -->'      # the CLAUDE.md section is still version 2's
+    assert mcp_setup.MARKER == '<!-- flexsin-central setup v3 -->'      # the CLAUDE.md section is version 3's (workflow bullet)
     audit.record(conn, mcp_setup.ACTION, '2026-01-01T00:00:00Z', account_id=acct(conn, 'owner')['id'],
                  project_id=team['alpha']['id'], detail={'version': 1, 'pieces': ALL})
     conn.commit()
@@ -303,3 +304,17 @@ def test_a_ready_manual_project_offers_the_recommended_pieces_once(team, conn, a
     conn.execute("UPDATE project SET autonomy = 'manual' WHERE slug = 'alpha'")
     conn.commit()
     assert 'offer them once' in setup_of(app, token(conn, 'dev'))['next']
+
+
+def test_this_repositorys_claude_md_carries_the_setup_block_as_the_code_writes_it():
+    text = (Path(__file__).resolve().parents[2] / 'CLAUDE.md').read_text(encoding='utf-8')
+    assert mcp_setup.CLAUDE_MD.format(slug='flexsin-claude-plugins').strip() in text
+    assert 'Workflow plan' in mcp_setup.CLAUDE_MD
+
+
+def test_the_work_rules_have_the_workflow_block_and_the_template_the_section():
+    root = Path(__file__).resolve().parents[2] / 'auto-runner'
+    rules = (root / 'central' / 'work-rules.md').read_text(encoding='utf-8')
+    assert '## Workflows' in rules and 'Never approve or merge' in rules and 'isolation: \'worktree\'' in rules
+    for name in ('central/plan-template.md', 'docs/planner-prompt.md'):
+        assert '## Workflow plan' in (root / name).read_text(encoding='utf-8'), name

@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Added
+- Workflows for central tasks (decision record 0017): a plan may carry an optional `## Workflow plan` section (`No workflow.` or Stages, Pattern, Agents, Models, Writes, Budget); the plan gate checks it (a writing stage needs worktree isolation; in auto mode more than 40 agents or 15 USD waits for a person), the work rules gain a "Workflows" block and the CLAUDE.md setup block (now version 3) a bullet; the unattended runner is unchanged.
 ### Fixed
 - Central: a project owner or workspace admin can no longer take over a pending invitee of another workspace by adding the same email (only the platform admin, or a workspace holding the person alone, gets a link); a repository clash no longer names another workspace's project; the timesheet, live sessions and push notifications now respect a left or disabled workspace.
 
