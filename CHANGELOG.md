@@ -4,6 +4,7 @@ All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
 ### Fixed
+- Central: a note (such as a pasted requirements document) was invisible on the project's Knowledge page, in "Brief as markdown" and in `project_brief`; they now show a Notes section with each note's title and a one-line snippet, newest first, and `get_knowledge` or the entry page still gives the whole text.
 - Central: `whoami` (and `list_workspaces`, the workspace admin pages) failed with "internal error" for site admins on Postgres, because the workspace project count put a placeholder inside `GROUP BY`; the count now groups by the column.
 ### Added
 - The unattended runner can run the shipped workflows (decision record 0018), off by default: a `workflows` config section, used per item only when its approved plan has a real `## Workflow plan` within the caps; allow rules `Workflow(auto-runner:<name>)`, a wall-clock timeout handled like a budget stop, the central claim renewed while the agent runs, and a `workflow_stage` event.
