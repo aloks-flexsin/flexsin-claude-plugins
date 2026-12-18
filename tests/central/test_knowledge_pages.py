@@ -158,3 +158,16 @@ def test_an_auto_approved_baseline_and_coverage_on_the_tab(team, conn):
     assert 'approved by auto' in html and '2 of 3 requirements built' in html
     assert html.index('data-coverage="FR-003"') < html.index('data-coverage="FR-001"')     # uncovered first
     assert 'No task yet' in html
+
+
+def test_notes_show_on_the_page_and_in_the_markdown_as_snippets(team, conn):
+    status, html = page(team, 'viewer', '/projects/alpha/knowledge')
+    assert status == 200 and 'Notes <span class="pill off">0</span>' in html and 'No notes recorded.' in html
+    rec(conn, team, kind='note', title='The requirements', body='start ' + 'filler ' * 500 + 'TAILMARK')
+    status, html = page(team, 'viewer', '/projects/alpha/knowledge')
+    assert 'Notes <span class="pill off">1</span>' in html and 'No notes recorded.' not in html
+    assert 'K-1 The requirements' in html and 'href="/projects/alpha/knowledge/1"' in html
+    assert 'start filler filler' in html and 'TAILMARK' not in html                        # a snippet, not the whole text
+    resp = team['clients']['viewer'].get('/projects/alpha/knowledge/brief.md')
+    md = resp.get_data(as_text=True)
+    assert '## Notes\n- K-1 The requirements: start filler filler' in md and 'TAILMARK' not in md

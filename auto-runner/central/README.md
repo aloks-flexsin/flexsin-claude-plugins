@@ -43,7 +43,7 @@ and an owner, manager or admin answers it there.
 | `mcp.py`, `mcp_work.py`, `mcp_admin.py` | Each person's Claude through MCP (central tasks T-53, T-54): the `arm_` token, `POST /mcp`, and the tools for to-dos, projects, tasks, blockers, runners, notifications, members and administration |
 | `knowledge.py`, `mcp_knowledge.py` | Project memory (decision record 0013): decisions and why, systems, client commitments, incidents and the access inventory (who holds what, where it is kept, never the secret), with relations, history and supersede; the MCP tools `search_knowledge`, `get_knowledge`, `record_knowledge`, `edit_knowledge`, `link_knowledge`, `supersede_knowledge` |
 | `knowledge_derive.py` | Project memory that fills itself (record 0013, phase 2): plan decisions, blocker answers, failed deploys and stopped runs become entries inside the action's transaction; `python -m central knowledge-backfill`; decisions an agent sends with `post_plan` and `finish_task` |
-| `knowledge_brief.py` | The project brief (record 0013, phase 3): state, commitments (overdue first), recent decisions, systems, access holders, incidents, gaps and the open handover; markdown; the MCP tool `project_brief` |
+| `knowledge_brief.py` | The project brief (record 0013, phase 3): state, commitments (overdue first), recent decisions, systems, access holders, incidents, notes (title and one-line snippet), gaps and the open handover; markdown; the MCP tool `project_brief` |
 | `knowledge_handover.py` | Departures and obligations (record 0013, phase 4): what a disabled or removed person held, the handover a manager resolves, and `due` reminders for commitments and access rotations |
 | `knowledge_pages.py`, `templates/knowledge*.html` | The Knowledge pages: brief and search, one entry, the record, edit, relate and supersede forms, the handover section and `brief.md` |
 | `requirements.py`, `intake-rules.md`, `templates/requirements.html` | The intake stage (decision record 0015): requirements with IDs and audit findings, baselines and change requests, traces from plans, coverage and the backlog; the `intake` prompt and the Requirements tab |
@@ -1607,7 +1607,8 @@ rows, the project brief, the handover when someone leaves, due reminders and a r
   otherwise): the project, its state (unfinished tasks by status, blockers waiting, the last deploy), open commitments
   (overdue first, then by due date), decisions of the last 90 days with their reasons, systems and access with their
   holders (the owner and members related by `holds` or `owns`), open incidents and those resolved in the last 90
-  days, the open handover and the **gaps**: an access item or system nobody or only one person holds, an owner whose
+  days, active notes (last changed first, each a title and a one-line snippet of at most 200 characters, never the
+  whole text: `get_knowledge` or the entry page gives that), the open handover and the **gaps**: an access item or system nobody or only one person holds, an owner whose
   account is disabled or who is no longer a member, an open commitment with no owner, a recent decision with no
   reason, people whose handover is open. `claim_next` (`guidance.read_first`, `next`) and the work rules tell a
   session to read it first.
