@@ -107,7 +107,7 @@ def test_notes_are_listed_newest_first_as_one_line_snippets(team, conn):
 
 def test_a_note_with_no_text_or_one_huge_word_still_reads_well(team, conn):
     bare = rec(conn, team, kind='note', title='Bare note')
-    huge = rec(conn, team, kind='note', title='Huge word', body='y' * 500)
+    rec(conn, team, kind='note', title='Huge word', body='y' * 500)
     spaced = rec(conn, team, kind='note', title='Spaced', body='  a\n\n# not a heading\n- not a list  ')
     b = knowledge_brief.brief(conn, team['alpha'], START)
     snippets = {n['title']: n['snippet'] for n in b['notes']}
@@ -119,7 +119,6 @@ def test_a_note_with_no_text_or_one_huge_word_still_reads_well(team, conn):
     assert '- K-%d Bare note' % bare['number'] in md                                        # no colon without a snippet
     assert '- K-%d Spaced: a # not a heading - not a list' % spaced['number'] in md
     assert not [line for line in md if line.startswith('# not')]
-    assert huge['number'] > 0
 
 
 def test_an_empty_project_has_an_empty_notes_section(team, conn):

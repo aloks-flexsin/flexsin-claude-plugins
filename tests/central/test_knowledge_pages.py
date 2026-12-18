@@ -171,3 +171,10 @@ def test_notes_show_on_the_page_and_in_the_markdown_as_snippets(team, conn):
     resp = team['clients']['viewer'].get('/projects/alpha/knowledge/brief.md')
     md = resp.get_data(as_text=True)
     assert '## Notes\n- K-1 The requirements: start filler filler' in md and 'TAILMARK' not in md
+
+
+def test_a_note_cannot_put_markup_on_the_page(team, conn):
+    rec(conn, team, kind='note', title='<b>bold</b> title', body='<script>alert(1)</script> text')
+    status, html = page(team, 'viewer', '/projects/alpha/knowledge')
+    assert status == 200 and '<script>alert(1)</script>' not in html and '&lt;script&gt;alert(1)&lt;/script&gt;' in html
+    assert '<b>bold</b>' not in html and '&lt;b&gt;bold&lt;/b&gt; title' in html
