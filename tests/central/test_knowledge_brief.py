@@ -79,3 +79,58 @@ def test_the_mcp_tool_and_the_claim_guidance(team, conn, app):
     from central import mcp, mcp_runner
     assert 'project_brief' in mcp.TOOLSETS['work'] and 'project_brief' in mcp.TOOLSETS['knowledge']
     assert 'project_brief' in mcp_runner.guidance('plan')['read_first']
+
+
+def test_notes_are_listed_newest_first_as_one_line_snippets(team, conn):
+    dev = acct(conn, 'dev')
+    later = START + datetime.timedelta(hours=1)
+    first = rec(conn, team, kind='note', title='First note', body='Short text.')
+    second = knowledge.record(conn, team['alpha'], dev, 'note', 'Second note', later, body='word ' * 2500, role='developer')
+    gone = rec(conn, team, kind='note', title='Replaced note', body='old')
+    knowledge.supersede(conn, team['alpha'], dev, 'developer', gone['number'], first['number'], later, 'replaced')
+    rec(conn, team, title='Use Postgres', attrs={'reason': 'JSONB'})              # a decision is not a note
+
+    b = knowledge_brief.brief(conn, team['alpha'], later)
+    assert refs(b['notes']) == ['K-%d' % second['number'], 'K-%d' % first['number']]      # changed last first; no superseded
+    assert all('body' not in n for n in b['notes'])
+    long, short = b['notes']
+    assert len(long['snippet']) <= knowledge_brief.SNIPPET_CHARS and long['snippet'].endswith(knowledge_brief.ELLIPSIS)
+    assert long['snippet'].startswith('word word word') and '\n' not in long['snippet']
+    assert short['snippet'] == 'Short text.'
+    assert b['gaps'] == []                                                                  # a note never makes a gap
+
+    md = knowledge_brief.markdown(b)
+    assert '## Notes\n- K-%d Second note: word word' % second['number'] in md
+    assert '- K-%d First note: Short text.' % first['number'] in md
+    assert md.index('## Incidents') < md.index('## Notes') < md.index('## Gaps')
+
+
+def test_a_note_with_no_text_or_one_huge_word_still_reads_well(team, conn):
+    bare = rec(conn, team, kind='note', title='Bare note')
+    huge = rec(conn, team, kind='note', title='Huge word', body='y' * 500)
+    spaced = rec(conn, team, kind='note', title='Spaced', body='  a\n\n# not a heading\n- not a list  ')
+    b = knowledge_brief.brief(conn, team['alpha'], START)
+    snippets = {n['title']: n['snippet'] for n in b['notes']}
+    assert snippets['Bare note'] == ''
+    assert len(snippets['Huge word']) == knowledge_brief.SNIPPET_CHARS
+    assert snippets['Huge word'].endswith(knowledge_brief.ELLIPSIS)
+    assert snippets['Spaced'] == 'a # not a heading - not a list'
+    md = knowledge_brief.markdown(b).splitlines()
+    assert '- K-%d Bare note' % bare['number'] in md                                        # no colon without a snippet
+    assert '- K-%d Spaced: a # not a heading - not a list' % spaced['number'] in md
+    assert not [line for line in md if line.startswith('# not')]
+    assert huge['number'] > 0
+
+
+def test_an_empty_project_has_an_empty_notes_section(team, conn):
+    b = knowledge_brief.brief(conn, team['alpha'], START)
+    assert b['notes'] == [] and '## Notes\nNone recorded.' in knowledge_brief.markdown(b)
+
+
+def test_the_mcp_brief_carries_notes(team, conn, app):
+    rec(conn, team, kind='note', title='The requirements', body='Goal: build a POC.')
+    got = ok(app, token(conn, 'viewer'), 'project_brief', project='alpha')
+    assert got['notes'][0]['title'] == 'The requirements' and got['notes'][0]['snippet'] == 'Goal: build a POC.'
+    assert 'body' not in got['notes'][0]
+    md = ok(app, token(conn, 'viewer'), 'project_brief', project='alpha', format='markdown')['markdown']
+    assert 'The requirements: Goal: build a POC.' in md
