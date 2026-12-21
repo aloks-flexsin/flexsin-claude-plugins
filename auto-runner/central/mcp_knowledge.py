@@ -71,7 +71,8 @@ def t_get_knowledge(ctx, args):
 
 @tool("project_brief", "Read this first when you take over or start work on a project: what it is, its current state "
       "(open tasks, blockers waiting, last deploy), open client commitments (overdue first), decisions of the last 90 "
-      "days and why, systems and access (who holds what, where it is kept), incidents, and gaps (things only one "
+      "days and why, systems and access (who holds what, where it is kept), incidents, notes (title and a short "
+      "snippet; read one in full with get_knowledge), and gaps (things only one "
       "person holds, owners who left, decisions without a reason, an open handover). Only recorded facts.",
       {"project": PROJECT, "format": {"type": "string", "enum": ["json", "markdown"],
                                       "description": "markdown for one text to read (default json)"}},

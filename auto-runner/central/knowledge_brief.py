@@ -3,26 +3,41 @@ Computed when asked for, never stored, and built only from what central recorded
 NOT_RECORDED.
 
 `brief(db, project, moment)` -> {"project", "state", "commitments", "decisions", "systems", "access", "incidents",
-"gaps", "handover", "generated_at"}; `markdown(b)` -> the same as plain markdown (the page's copy and brief.md).
+"notes", "gaps", "handover", "generated_at"}; `markdown(b)` -> the same as plain markdown (the page's copy and brief.md).
 
 - commitments: open ones, overdue first, then by due date (none last).
 - decisions: the last DECISION_DAYS days, newest first, each with its reason.
 - incidents: open ones, and those resolved in the last DECISION_DAYS days.
+- notes: active ones, last changed first (then the higher number), each with a one-line `snippet` of its text and no
+  `body`, so a long document cannot swamp the page or the `project_brief` answer; a note never makes a gap.
 - gaps: an access item or system nobody holds or only one person holds, an owner whose account is disabled or who is
   no longer a member, an open commitment without an owner, a recent decision without a reason, and the open handover.
 """
 import datetime
+import textwrap
 
 from . import knowledge, knowledge_handover, projects, supervisor, tasks
 
 NOT_RECORDED = "NOT_RECORDED"
 DECISION_DAYS = 90
 LIST_LIMIT = 100
+SNIPPET_CHARS = 200
+ELLIPSIS = "\u2026"
 HELD_RELS = ("holds", "owns")
 
 
 def _today(moment):
     return knowledge._at(moment)[:10]
+
+
+def _snippet(body):
+    """The first SNIPPET_CHARS characters of `body` on one line, cut at a word with an ellipsis; "" for no text. One
+    line, so a note cannot put a heading or a list into brief.md."""
+    text = " ".join((body or "").split())
+    if len(text) <= SNIPPET_CHARS:
+        return text
+    cut = textwrap.shorten(text, SNIPPET_CHARS, placeholder=ELLIPSIS)
+    return cut if cut != ELLIPSIS else text[:SNIPPET_CHARS - 1] + ELLIPSIS     # the first word alone is too long
 
 
 def _rows(db, project, kind, states):
@@ -128,6 +143,12 @@ def brief(db, project, moment):
         incidents.append(knowledge.view(row))
     incidents.sort(key=lambda i: (i["state"] != "open",))
 
+    notes = []
+    for row in _rows(db, project, "note", ("active",)):
+        v = knowledge.view(row)
+        v["snippet"] = _snippet(v.pop("body"))
+        notes.append(v)
+
     handover = [{"id": h["id"], "person": h["email"], "cause": h["cause"], "ref": h["item_ref"], "label": h["label"],
                  "since": h["created_at"]} for h in open_handover(db, project)]
     if handover:
@@ -139,8 +160,8 @@ def brief(db, project, moment):
                         "repo_url": project.get("repo_url") or NOT_RECORDED,
                         "autonomy": projects.autonomy(project), "members": len(members)},
             "state": _state(db, project), "commitments": commitments, "decisions": decisions,
-            "systems": held["system"], "access": held["access"], "incidents": incidents, "gaps": gaps,
-            "handover": handover, "generated_at": knowledge._at(moment)}
+            "systems": held["system"], "access": held["access"], "incidents": incidents, "notes": notes,
+            "gaps": gaps, "handover": handover, "generated_at": knowledge._at(moment)}
 
 
 def _line(v, extra=""):
@@ -180,6 +201,7 @@ def markdown(b):
                                              v["fields"].get("location") or NOT_RECORDED,
                                              ", ".join(v["holders"]) or "nobody")))
     section("Incidents", b["incidents"], lambda i: _line(i, " (%s)" % i["state"]))
+    section("Notes", b["notes"], lambda n: _line(n, ": %s" % n["snippet"] if n["snippet"] else ""))
     section("Gaps", b["gaps"], lambda g: "- %s%s" % (g["text"], " (%s)" % g["ref"] if g["ref"] else ""),
             empty="None found.")
     if b["handover"]:

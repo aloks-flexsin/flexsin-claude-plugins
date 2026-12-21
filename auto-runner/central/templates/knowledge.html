@@ -4,7 +4,7 @@
 {% block title %}Knowledge · {{ project.name }}{% endblock %}
 {% block content %}
 {{ header(project, "knowledge", title="Knowledge") }}
-<p class="lead">What this project knows that would otherwise leave with a person: decisions and why, systems, client commitments, incidents and who holds which access. Cairnwright never keeps a secret, only where it is kept.</p>
+<p class="lead">What this project knows that would otherwise leave with a person: decisions and why, systems, client commitments, incidents, notes and who holds which access. Cairnwright never keeps a secret, only where it is kept.</p>
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 <div class="toolbar">
   <div class="form-actions">
@@ -85,7 +85,7 @@
 </section>
 </div>
 
-{% for key, title, empty in (("commitments", "Open commitments", "No open commitments recorded."), ("decisions", "Decisions of the last 90 days", "No recent decisions."), ("systems", "Systems", "No systems recorded."), ("access", "Access (where it is kept)", "No access recorded."), ("incidents", "Incidents", "No open or recent incidents.")) %}
+{% for key, title, empty in (("commitments", "Open commitments", "No open commitments recorded."), ("decisions", "Decisions of the last 90 days", "No recent decisions."), ("systems", "Systems", "No systems recorded."), ("access", "Access (where it is kept)", "No access recorded."), ("incidents", "Incidents", "No open or recent incidents."), ("notes", "Notes", "No notes recorded.")) %}
 <section class="block">
   <div class="block-head"><h2>{{ title }} <span class="pill off">{{ brief[key] | length }}</span></h2></div>
   {% if brief[key] %}
@@ -94,6 +94,7 @@
     {% if key == "commitments" %}{{ entry_row(e, ("overdue, " if e.overdue else "") ~ ("due " ~ e.fields.due_on if e.fields.due_on else "no due date")) }}
     {% elif key == "decisions" %}{{ entry_row(e, e.fields.reason or "no reason recorded") }}
     {% elif key in ("systems", "access") %}{{ entry_row(e, "held by " ~ (e.holders | join(", ") or "nobody")) }}
+    {% elif key == "notes" %}{{ entry_row(e, e.snippet) }}
     {% else %}{{ entry_row(e) }}{% endif %}
   {% endfor %}
   </div>
