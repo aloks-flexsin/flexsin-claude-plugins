@@ -267,10 +267,28 @@ def test_an_item_with_a_valid_plan_runs_with_workflows(project):
     cmd = c['cmd']
     allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--disallowedTools')]
     assert 'Workflow(auto-runner:implement)' in allowed and 'Bash(git push:*)' in cmd
-    assert cmd[cmd.index('--max-budget-usd') + 1] == '6.0' and '--plugin-dir' in cmd
+    assert cmd[cmd.index('--max-budget-usd') + 1] == '5.0' and '--plugin-dir' in cmd
     assert c['env'] == {aw.CONCURRENT_ENV: '2'} and c['timeout_s'] == 7 * 60
-    assert 'Workflows are enabled for this item' in cmd[2] and 'budget of $6.0' in cmd[2]
+    assert 'Workflows are enabled for this item' in cmd[2] and 'budget of $5.0' in cmd[2] and '`max_agents: 12`' in cmd[2]
     assert not frictions(project)
+
+
+@pytest.mark.parametrize('plan_budget,run_budget,max_usd,want', [
+    (0.5, 5.0, 15, 5.0),        # a tiny estimate does not starve the item
+    (14, 5.0, 15, 5.0),         # a big one does not raise the run's own ceiling
+    (6, 20.0, 15, 15.0),        # `max_usd` still caps an item with workflows
+])
+def test_the_plans_budget_never_sets_the_items_spend(project, plan_budget, run_budget, max_usd, want):
+    set_cfg(project, workflows={**ON, 'max_usd': max_usd})
+    put_plan(project, plan(budget=plan_budget))
+    calls = []
+    assert ar.run(project, max_iterations=1, max_budget_usd=run_budget, claude=recording(calls)) == 0
+    cmd = calls[0]['cmd']
+    assert float(cmd[cmd.index('--max-budget-usd') + 1]) == want and f'${want:g} spent' in cmd[2]
+
+
+def test_a_fraction_of_an_agent_is_one_agent():
+    assert aw.decide(wcfg(), plan(agents='0.5'), ag)['agents'] == 1
 
 
 @pytest.mark.parametrize('plan_text,cfg_on,why', [

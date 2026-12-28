@@ -298,6 +298,11 @@ Claude Code's docs say a plugin's `workflows/` folder is namespaced by the plugi
 `/auto-runner:understand`; **not confirmed here**: no session has loaded this plugin and run them, so check that the three
 commands appear after installing. The unattended runner runs them only when a project opts in (next section).
 
+They cost many tokens, so nothing Claude reads (the work rules, the plan template, the planner prompt, `/auto-runner:auto`)
+suggests one: a session uses a workflow or ultracode mode only when the person asked for it in their own words. Each script
+starts at most 40 agents per run (`max_agents` in `args` lowers that, never raises it) and refuses before the first agent
+when it would need more. The cap is per run, not per task: three stages may use it three times.
+
 | File | Command | What it does |
 |---|---|---|
 | `workflows/understand.js` | `/auto-runner:understand` | Read-only. `args` = `{goal, areas: [{name, paths?, question?}]}`; one reader per area, then one agent joins the notes into a map (constraints, files, risks, suggested slices). |
@@ -309,6 +314,10 @@ Every prompt starts with the same guard rails: no push, no merge, no approving a
 session. `tests/auto_runner/test_workflows.py` checks each file (`node --check` when node exists, a pure-literal `meta`
 whose phases match the `phase()` calls, no `Date.now`, `Math.random` or `import`, the guard rails in every prompt) and that
 this table lists them.
+
+Hidden code: `tests/auto_runner/test_hidden_code.py` fails the `tests` check when a tracked file has code behind a long run
+of spaces, a known marker of the December 2026 malware, or a code line over 1,000 characters (the built site bundle is
+exempt from the length only).
 
 ## Workflows in the unattended runner (decision record 0018; tested with fakes, never run by a real Claude Code)
 
@@ -322,7 +331,8 @@ only those two numbers. A plan above a cap runs the old way and a `gate_stop` fr
 
 For such an item the agent gets `--allowedTools` entries `Workflow(auto-runner:<name>)` for each allowed shipped workflow (the
 rule form verified by trial; no bare `Workflow`, no wildcard), `--plugin-dir` for this plugin, `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS`
-set to `max_concurrent`, `--max-budget-usd` of the lower of the plan's Budget and `max_usd`, and a prompt block (stages by
+set to `max_concurrent`, the run's own `--max-budget-usd` (never above `max_usd`; the plan's Budget is an estimate for the
+gate and neither raises nor lowers it), and a prompt block (stages by
 name, one at a time; the session merges slices, tests and makes the one commit; never push). `--disallowedTools Bash(git push:*)`
 stays. `run_claude` stops an agent that runs longer than `timeout_minutes` (a workflow item always; another item only when the
 config sets it): the work is set aside as a `wip` commit and the item continues, like a budget stop (`usage_stop:timeout`).

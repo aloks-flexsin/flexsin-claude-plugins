@@ -1,6 +1,6 @@
 export const meta = {
   name: 'understand',
-  description: 'Read-only fan-out over the areas of a central task; returns one structured map (constraints, files, risks)',
+  description: 'Read-only fan-out over the areas of a central task; returns one structured map (constraints, files, risks). Only when the person asked for a workflow',
   phases: [
     { title: 'Read', detail: 'one read-only agent per area' },
     { title: 'Merge', detail: 'one agent joins the area notes into one map' },
@@ -8,7 +8,7 @@ export const meta = {
 }
 
 // Stage 1 of 3 (understand, implement, verify) for a central task, run from the claimed session (decision record 0017).
-// args: { goal: string, areas: [{ name: string, paths?: string[], question?: string }] }
+// args: { goal: string, areas: [{ name: string, paths?: string[], question?: string }], max_agents?: number }
 // Nothing here edits a file. The session renews its claim and reviews the map before the next stage.
 
 const GUARD = [
@@ -26,6 +26,15 @@ const ask = (text, opts) => agent(GUARD + text, opts)
 if (!args || typeof args.goal !== 'string' || !Array.isArray(args.areas) || args.areas.length === 0) {
   throw new Error('understand needs args {goal: string, areas: [{name, paths?, question?}]}')
 }
+
+// The most agents one run may start. args.max_agents can lower it, never raise it. Checked before the first agent starts.
+const MAX_AGENTS = 40
+if (args.max_agents !== undefined && !(Number.isInteger(args.max_agents) && args.max_agents >= 1)) {
+  throw new Error('understand: max_agents must be a whole number of at least 1')
+}
+const cap = Math.min(MAX_AGENTS, args.max_agents || MAX_AGENTS)
+const planned = args.areas.length + 1
+if (planned > cap) throw new Error('understand: this run needs ' + planned + ' agents, over its cap of ' + cap + '; pass fewer areas')
 
 const NOTES = {
   type: 'object',
@@ -76,4 +85,6 @@ const map = await ask(
   { label: 'merge map', phase: 'Merge', schema: MAP },
 )
 
-return { goal: args.goal, areas_requested: args.areas.length, areas_read: good.length, map }
+if (!map) log('understand: the merge agent returned nothing; the unmerged area notes are returned instead')
+
+return { goal: args.goal, areas_requested: args.areas.length, areas_read: good.length, map, notes: map ? [] : good }

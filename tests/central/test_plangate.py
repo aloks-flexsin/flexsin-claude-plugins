@@ -178,6 +178,22 @@ WF_CASES = {
 }
 
 
+@pytest.mark.parametrize('text,want', [
+    ('24 agent() calls', 24), ('16 at once, max 60', 60), ('$15.50', 15.5), ('1,000', 1000), ('$1,500', 1500),
+    ('1,00,000', 100000), ('1 000 calls', 1000), ('1_000', 1000), ('1.000', 1000), ('1k', 1000), ('1.5k', 1500),
+    ('$1,500.50', 1500.5), ('1000000', 1000000), ('10, 20', 20), ('16 KB', 16), ('$.5', 5), ('0', 0), ('many', None), ('', None)])
+def test_a_figure_reads_the_way_people_write_it(text, want):
+    assert plangate._biggest(text) == g._biggest(text) == want
+
+
+@pytest.mark.parametrize('agents', ['1,000', '1 000', '1k', '1.000'])
+def test_a_thousands_separator_does_not_slip_under_the_cap(agents):
+    plan = WF_CASES['good'].replace('24 agent() calls at most', agents)
+    for gate in (plangate, g):
+        got = gate.plan_gate(dict(status='plan_review', plan=plan, items=SLICED), POLICY, 'auto')
+        assert got['verdict'] == 'person' and '1000 agents' in got['reasons'][0]
+
+
 def _wf_gate(name, autonomy='auto'):
     return plangate.plan_gate(dict(status='plan_review', plan=WF_CASES[name], items=SLICED), POLICY, autonomy)
 

@@ -1179,9 +1179,8 @@ can:
   labelled lines Stages, Pattern, Agents, Models, Writes, Budget; absent counts as `No workflow.`). The plan gate
   (`plangate.workflow_reasons`, equal in the plugin's `autogates.py`) sends back a section that misses a line, a number or
   worktree isolation for a writing stage, and in auto mode leaves a plan above `WORKFLOW_MAX_AGENTS` (40) agents or
-  `WORKFLOW_MAX_USD` (15) for a person. `work-rules.md` has a "Workflows" block (when one is warranted; one workflow
-  per stage; subagents never push, merge or call central; only the session commits; `renew_claim` between stages;
-  never approve or merge). The unattended runner runs them only when its project opts in (decision record 0018).
+  `WORKFLOW_MAX_USD` (15) for a person. A figure with a thousands separator or a `k` (`1,000`, `1k`) counts in full. `work-rules.md` tells a session
+  never to start or suggest a workflow or ultracode mode unless the person asked for it in their own words. The unattended runner runs them only when its project opts in (decision record 0018).
 - **CI is the hard gate**: the test results a session sends are its own report; the pull request merges (auto-merge)
   only when the repository's required checks are green.
 
