@@ -18,6 +18,7 @@
   <p><strong>Invite link for {{ result.email }}.</strong> Send it to them (chat or email). It is shown only now, works once and expires in {{ lifetime_hours }} hours.
     They are {% if result.workspace.kind == "personal" %}the owner of a new personal workspace{% else %}a member of the workspace {{ result.workspace.name }}{% endif %}.</p>
   {{ ui.copy_field("Invite link for " ~ result.email, result.link, "request-link") }}
+  {% if result.mailed == "sent" %}<p role="status">The link was also emailed to {{ result.email }}.</p>{% elif result.mailed == "failed" %}<p role="alert">The email could not be sent. Copy the link and send it yourself.</p>{% endif %}
   {% else %}
   <p><strong>{{ result.email }} already has an account</strong>, so no link was made and nothing about their password changed: approving a request never resets a password.
     {% if result.workspace.kind == "personal" %}{% if result.added %}A personal workspace was made for them.{% else %}They already had a personal workspace.{% endif %}

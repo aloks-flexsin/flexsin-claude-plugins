@@ -14,6 +14,7 @@
   <p><strong>{{ "Invited" if invite.new else "New link for" }} {{ invite.email }}.</strong>
     Send them this link (chat or email). It is shown only now, works once and expires in {{ lifetime_hours }} hours; they set their own password with it.</p>
   {{ ui.copy_field("Invite link for " ~ invite.email, invite.link, "invite-link") }}
+  {% if invite.mailed == "sent" %}<p role="status">The link was also emailed to {{ invite.email }}.</p>{% elif invite.mailed == "failed" %}<p role="alert">The email could not be sent. Copy the link and send it yourself.</p>{% endif %}
 </div>
 {% endif %}
 <div class="stack">

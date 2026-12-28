@@ -17,6 +17,7 @@ from flask import Blueprint, abort, current_app, g, redirect, render_template, r
 
 from . import (accounts, audit, auth, identities, invites, notifications, org, passwords, personal, push, retirement,
                sessions, ui, workspaces)
+from . import mailer
 from .db import get_db
 
 bp = Blueprint("admin", __name__)
@@ -97,7 +98,8 @@ def account_add():
     audit.record(db, "invite.create", _at(), account_id=g.account["id"],
                  detail={"target_id": created["id"], "email": created["email"]})
     db.commit()
-    return _list_page(link={"email": created["email"], "link": invites.link(raw), "kind": "invite"})
+    return _list_page(link={"email": created["email"], "link": invites.link(raw), "kind": "invite",
+                            "mailed": mailer.send_invite(created["email"], raw)})
 
 
 @bp.post("/admin/accounts/personal")
@@ -126,7 +128,8 @@ def account_personal():
     audit.record(db, "invite.create", _at(), account_id=g.account["id"],
                  detail={"target_id": created["id"], "email": created["email"]})
     db.commit()
-    return _list_page(link={"email": created["email"], "link": invites.link(raw), "kind": "invite"})
+    return _list_page(link={"email": created["email"], "link": invites.link(raw), "kind": "invite",
+                            "mailed": mailer.send_invite(created["email"], raw)})
 
 
 @bp.post("/admin/accounts/<account_id>/disabled")
@@ -270,7 +273,8 @@ def account_reset_password(account_id):
     audit.record(db, "account.password_reset" if kind == "reset" else "invite.create", _at(), account_id=g.account["id"],
                  detail={"target_id": target["id"], "email": target["email"]})
     db.commit()
-    return _list_page(link={"email": target["email"], "link": invites.link(raw), "kind": kind})
+    return _list_page(link={"email": target["email"], "link": invites.link(raw), "kind": kind,
+                            "mailed": mailer.send_invite(target["email"], raw) if kind == "invite" else mailer.OFF})
 
 
 @bp.post("/admin/accounts/<account_id>/tokens/revoke")

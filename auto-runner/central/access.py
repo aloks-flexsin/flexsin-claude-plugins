@@ -25,6 +25,7 @@ import functools
 from flask import Blueprint, abort, g, jsonify, make_response, redirect, render_template, request, url_for
 
 from . import accounts, audit, auth, frictions, identities, invites, org, projects, sessions, tokens, ui, workspaces
+from . import mailer
 from .db import get_db
 
 bp = Blueprint("projects", __name__)
@@ -310,7 +311,7 @@ def member_add(slug):
     raw = invites.issue(db, added["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": added["id"], "email": added["email"]})
     return _members_page(invite={"email": added["email"], "link": invites.link(raw), "new": created is not None,
-                                 "role": role if sees_roles else None})
+                                 "mailed": mailer.send_invite(added["email"], raw), "role": role if sees_roles else None})
 
 
 @bp.post("/projects/<slug>/members/<account_id>/invite")
@@ -327,7 +328,8 @@ def member_reinvite(slug, account_id):
                              status=400)
     raw = invites.issue(db, account_id, "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": account_id, "email": target["email"]})
-    return _members_page(invite={"email": target["email"], "link": invites.link(raw), "new": False})
+    return _members_page(invite={"email": target["email"], "link": invites.link(raw), "new": False,
+                                 "mailed": mailer.send_invite(target["email"], raw)})
 
 
 @bp.post("/projects/<slug>/members/<account_id>/cancel")
