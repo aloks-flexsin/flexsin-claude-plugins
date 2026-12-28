@@ -21,6 +21,7 @@ project machine tokens, client links and uploads stay on the web.
 """
 from . import (accounts, audit, frictions, invite_requests, invites, mcp, org, personal, projects, retirement, sessions,
                workspaces)
+from . import mailer
 from .mcp import PRECHECKS, ToolError, _audit, _compact, _visible_project, tool
 from .mcp_work import _need_role
 
@@ -61,8 +62,13 @@ def _wrap(fn, *args, **kwargs):
         raise ToolError(str(exc))
 
 
-def _link(raw, kind):
-    return {"link": invites.link(raw), "kind": kind, "note": "shown once; give it to the person"}
+def _link(raw, kind, email):
+    """The one-time link for the result; an invite is also mailed to `email` when a mail server is set up (0019)."""
+    mailed = mailer.send_invite(email, raw) if kind == "invite" else mailer.OFF
+    note = {mailer.SENT: "shown once; it was also emailed to the person",
+            mailer.FAILED: "shown once; the email could not be sent, so give it to the person"}.get(
+                mailed, "shown once; give it to the person")
+    return {"link": invites.link(raw), "kind": kind, "note": note}
 
 
 # ---------- project members and settings ----------
@@ -122,7 +128,7 @@ def t_add_member(ctx, args):
                                                                           workspaces.workspace_id_of(project)):
         raw = invites.issue(ctx.db, added["id"], "invite", ctx.account["id"], ctx.moment)
         _rec(ctx, project, "invite.create", target_id=added["id"], email=added["email"])
-        out["invite"] = _link(raw, "invite")
+        out["invite"] = _link(raw, "invite", added["email"])
     _audit(ctx, "add_member", project=project, email=added["email"])
     return out
 
@@ -142,7 +148,7 @@ def t_reinvite_member(ctx, args):
     raw = invites.issue(ctx.db, target["account_id"], "invite", ctx.account["id"], ctx.moment)
     _rec(ctx, project, "invite.create", target_id=target["account_id"], email=target["email"])
     _audit(ctx, "reinvite_member", project=project, email=target["email"])
-    return {"project": project["slug"], "email": target["email"], "invite": _link(raw, "invite")}
+    return {"project": project["slug"], "email": target["email"], "invite": _link(raw, "invite", target["email"])}
 
 
 @tool("cancel_invite", "Take back an invite nobody used yet: its link stops working and the person leaves the project. "
@@ -357,7 +363,7 @@ def t_create_account(ctx, args):
     raw = invites.issue(ctx.db, created["id"], "invite", ctx.account["id"], ctx.moment)
     _rec(ctx, None, "invite.create", target_id=created["id"], email=created["email"])
     _audit(ctx, "create_account", email=created["email"])
-    return {"email": created["email"], "role": created["role"], "invite": _link(raw, "invite")}
+    return {"email": created["email"], "role": created["role"], "invite": _link(raw, "invite", created["email"])}
 
 
 @tool("create_personal_account", "Create a personal account (site admins): a person with no password (a one-time link comes "
@@ -381,7 +387,7 @@ def t_create_personal_account(ctx, args):
     _rec(ctx, None, "invite.create", target_id=created["id"], email=created["email"])
     _audit(ctx, "create_personal_account", email=created["email"])
     return {"email": created["email"], "workspace": {"slug": workspace["slug"], "name": workspace["name"], "kind": "personal"},
-            "invite": _link(raw, "invite")}
+            "invite": _link(raw, "invite", created["email"])}
 
 
 def _request_view(r):
@@ -429,7 +435,7 @@ def t_decide_invite_request(ctx, args):
            "workspace": {"slug": done["workspace"]["slug"], "name": done["workspace"]["name"],
                          "kind": done["workspace"]["kind"]}, "membership_added": done["added"]}
     if done["link"]:
-        out["invite"] = _link(done["link"], "invite")
+        out["invite"] = _link(done["link"], "invite", done["account"]["email"])
     else:
         out["note"] = "this email already had an account: no link was made and its password was not touched"
     return out
@@ -487,7 +493,7 @@ def t_account_link(ctx, args):
     raw = invites.issue(ctx.db, target["id"], kind, ctx.account["id"], ctx.moment)
     _rec(ctx, None, "account.password_reset" if kind == "reset" else "invite.create", target_id=target["id"], email=target["email"])
     _audit(ctx, "account_link", email=target["email"])
-    return {"email": target["email"], "link": _link(raw, kind)}
+    return {"email": target["email"], "link": _link(raw, kind, target["email"])}
 
 
 @tool("revoke_account_tokens", "Revoke every token of an account (site admins): its computers' sign-ins and its MCP "

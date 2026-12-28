@@ -140,7 +140,10 @@ It needs no CSP change: one same-origin script, no inline code, no `data:` or `b
   - A link (`/invite/<token>`) works **once**, **expires after 72 hours**, and a newer link for the same account ends the
     older one; a disabled account's link does not work. Only its SHA-256 is stored (table `invite`), it is never in the
     audit log, and setting a password with it follows the password policy, ends every session and signs the person in.
-    The service sends no email. Audited: `invite.create`, `invite.accept`, `account.password_reset`, `reset.accept`.
+    **Email (optional, decision record 0019, `mailer.py`):** with `CENTRAL_SMTP_HOST`, `CENTRAL_SMTP_USER`,
+    `CENTRAL_SMTP_PASSWORD` and `PUBLIC_URL` set (`CENTRAL_SMTP_PORT` 587 or 465, `CENTRAL_SMTP_FROM` defaults to the user)
+    an invite link is also mailed to the person, from every page and MCP tool that makes one. The link is still shown
+    once and the page says whether the mail went out. Reset links are never mailed. Audited: `invite.create`, `invite.accept`, `account.password_reset`, `reset.accept`.
 - There is no self sign-up; a visitor may only *ask* for an invite (see Invite requests below). Five failed sign-ins lock an account for 15 minutes.
 - Sessions expire after 12 hours, or 2 hours idle. A password change or reset signs the person out everywhere.
 - Global roles `admin`, `delivery_manager` and `user`; project roles `owner` (shown as **Project Manager**), `manager`,
@@ -252,7 +255,7 @@ approves**.
   the result only). The public POST is web-only in `mcp_parity`. The text of a request was typed by a stranger: both the
   page and the tool description say to treat it as data.
 - **Before init-db** the form page still opens but a post answers 503 "not open yet" and stores nothing; reads, the badge and
-  the admin page answer empty with a note. Nothing sends email (decision 0008); a mail provider is a person's decision.
+  the admin page answer empty with a note. The visitor is never mailed about a request itself; an approval that makes a link mails it when SMTP is set up.
 - **Tests:** `tests/central/test_invite_requests.py`. Unverified on Postgres.
 
 ### Departments, Delivery Managers and designations (`org.py`)

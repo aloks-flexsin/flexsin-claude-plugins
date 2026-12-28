@@ -21,6 +21,7 @@ An owner or admin of the workspace, and the platform admin (`workspaces.require_
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
 from . import accounts, audit, auth, invites, sessions, ui, workspaces
+from . import mailer
 from .db import get_db
 
 bp = Blueprint("workspace_pages", __name__)
@@ -166,7 +167,8 @@ def member_add(slug):
         return redirect(url_for("workspace_pages.workspace_page", slug=slug))
     raw = invites.issue(db, target["id"], "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": target["id"], "email": target["email"]})
-    return _page(invite={"email": target["email"], "link": invites.link(raw), "new": created is not None})
+    return _page(invite={"email": target["email"], "link": invites.link(raw), "new": created is not None,
+                         "mailed": mailer.send_invite(target["email"], raw)})
 
 
 @bp.post("/workspaces/<slug>/members/<account_id>/invite")
@@ -183,7 +185,8 @@ def member_reinvite(slug, account_id):
                      status=400)
     raw = invites.issue(db, account_id, "invite", g.account["id"], auth.now())
     _record(db, "invite.create", {"target_id": account_id, "email": target["email"]})
-    return _page(invite={"email": target["email"], "link": invites.link(raw), "new": False})
+    return _page(invite={"email": target["email"], "link": invites.link(raw), "new": False,
+                         "mailed": mailer.send_invite(target["email"], raw)})
 
 
 @bp.post("/workspaces/<slug>/members/<account_id>/role")

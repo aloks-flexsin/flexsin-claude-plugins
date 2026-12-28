@@ -19,6 +19,7 @@
     Send it to them (chat or email). It is shown only now, works once and expires in {{ lifetime_hours }} hours.
     {% if link.kind == "reset" %}Their old password no longer works and they were signed out everywhere.{% endif %}</p>
   {{ ui.copy_field(("Invite" if link.kind == "invite" else "Reset") ~ " link for " ~ link.email, link.link, "account-link") }}
+  {% if link.mailed == "sent" %}<p role="status">The link was also emailed to {{ link.email }}.</p>{% elif link.mailed == "failed" %}<p role="alert">The email could not be sent. Copy the link and send it yourself.</p>{% endif %}
 </div>
 {% endif %}
 
