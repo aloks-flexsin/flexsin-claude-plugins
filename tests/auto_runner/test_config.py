@@ -97,7 +97,7 @@ V2_FULL = {
     'docs': {'adr_dir': 'docs/decisions', 'required': ['README.md']},
     'central': {'enabled': False, 'url': 'https://central.example', 'project': 'siva'},
     'locks': {'path': '.auto/run.lock', 'stale_after_minutes': 120},
-    'safety': {'allow_env_read': True},
+    'safety': {'allow_env_read': True, 'git_guard': False},
 }
 # One wrong value per nested kind and per section shape.
 V2_BAD = [({'models': 'opus'}, '"models" must be an object'), ({'models': {'implementer': 5}}, 'models.implementer'),
