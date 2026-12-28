@@ -11,7 +11,13 @@
     "*/.env",
     "*/.env.*",
     "*.pem",
-    "*.key"
+    "*.key",
+    "auto-runner/central/site-src/",
+    "auto-runner/central/static/site/*.js",
+    "package.json",
+    "*/package.json",
+    "package-lock.json",
+    "*/package-lock.json"
   ],
   "merge": {
     "review": "none",
