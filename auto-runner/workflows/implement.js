@@ -1,13 +1,13 @@
 export const meta = {
   name: 'implement',
-  description: 'Build approved slices, each in its own isolated git worktree; returns per slice the branch and a summary for the session to merge',
+  description: 'Build approved slices, each in its own isolated git worktree; returns per slice the branch and a summary for the session to merge. Only when the person asked for a workflow',
   phases: [
     { title: 'Build', detail: 'one writing agent per slice, each in its own worktree' },
   ],
 }
 
 // Stage 2 of 3 (understand, implement, verify) for a central task, run from the claimed session (decision record 0017).
-// args: { goal: string, slices: [{ name: string, files: string[], acceptance: string, notes?: string }] }
+// args: { goal: string, slices: [{ name: string, files: string[], acceptance: string, notes?: string }], max_agents?: number }
 // The slices must be independent (no file in two slices). The session merges the returned branches, runs the tests and
 // makes the one commit. A plan the person approved comes first; this script never approves anything.
 
@@ -39,6 +39,15 @@ for (const s of args.slices) {
     owner[f] = s.name
   }
 }
+
+// The most agents one run may start. args.max_agents can lower it, never raise it. Checked before the first agent starts.
+const MAX_AGENTS = 40
+if (args.max_agents !== undefined && !(Number.isInteger(args.max_agents) && args.max_agents >= 1)) {
+  throw new Error('implement: max_agents must be a whole number of at least 1')
+}
+const cap = Math.min(MAX_AGENTS, args.max_agents || MAX_AGENTS)
+const planned = args.slices.length
+if (planned > cap) throw new Error('implement: this run needs ' + planned + ' agents, over its cap of ' + cap + '; pass fewer slices')
 
 const RESULT = {
   type: 'object',

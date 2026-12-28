@@ -54,18 +54,10 @@ option. Never invent a package, link, price or licence. A task that adds no new 
 line.
 
 ## Workflow plan
-Optional. Write exactly `No workflow.` when a workflow is not warranted (a small or narrow task); leaving the section out
-counts the same. Otherwise short labelled lines, one line each:
-- **Stages:** which of understand, change, verify run as a workflow. Each stage is its own workflow (a workflow cannot
-  ask questions mid-run).
-- **Pattern:** per stage, for example fan-out audit, parallel migration, fix until passing, adversarial review.
-- **Agents:** the most `agent()` calls a run may make, as a number (the default concurrency is 16).
-- **Models:** per role (readers, implementers, reviewers).
-- **Writes:** which stages write files; each uses worktree isolation (`isolation: 'worktree'`) and the session merges
-  their branches. `None.` when no stage writes.
-- **Budget:** the estimate in USD, as a number.
-In auto mode the plan gate sends back a plan that misses a line, a number or worktree isolation, and leaves a plan
-above 40 agents or 15 USD for a person. Subagents never push, merge or call central's tools.
+Leave this section out. Add it only when the person asked, in their own words, for a workflow on this task; never propose
+one. Then one line each: **Stages:** (understand, change, verify), **Pattern:**, **Agents:** (one total for the whole
+task, a number), **Models:**, **Writes:** (say `worktree`, or `None.`) and **Budget:** (one total in USD, a number). In
+auto mode a plan above 40 agents or 15 USD waits for a person.
 
 ## Spec check
 What the plan review found (see "Models" in the work rules) and how the plan answers it, or "No findings.".

@@ -276,12 +276,21 @@ WORKFLOW_LINE = re.compile(r'^\s*(?:[-*]\s*)?\**(stages|pattern|agents|models|wr
                            re.I)
 WORKFLOW_MAX_AGENTS = 40        # auto mode: a plan asking for more agent() calls than this waits for a person
 WORKFLOW_MAX_USD = 15           # auto mode: a plan estimating more than this many USD waits for a person
-_NUMBER = re.compile(r'\d+(?:\.\d+)?')
+# A figure as people write it: 24, 15.50, 1,000, 1,00,000, 1 000, 1_000, 1.000, 1.5k. An ambiguous one reads high.
+_NUMBER = re.compile(r"([1-9]\d{0,2}(?:[,._' \u00a0\u202f]\d{2,3})*[,._' \u00a0\u202f]\d{3}(?!\d)(?:\.\d+)?|\d+(?:\.\d+)?)"
+                     r'(\s?k\b)?', re.I)
+
+
+def _figure(whole, kilo):
+    grouped = re.match(r"\d{1,3}(?:[,._' \u00a0\u202f]\d{2,3})*[,._' \u00a0\u202f]\d{3}(?!\d)", whole)
+    if grouped:
+        whole = re.sub(r'\D', '', grouped.group(0)) + whole[grouped.end():]
+    return float(whole) * (1000 if kilo else 1)
 
 
 def _biggest(text):
-    """The largest number on a line (so `16 at once, max 60` counts as 60), or None when it has none."""
-    found = [float(n) for n in _NUMBER.findall(text or '')]
+    """The largest number on a line (so `16 at once, max 60` counts as 60, and `1,000` as 1000), or None when it has none."""
+    found = [_figure(*m.groups()) for m in _NUMBER.finditer(text or '')]
     return max(found) if found else None
 
 
