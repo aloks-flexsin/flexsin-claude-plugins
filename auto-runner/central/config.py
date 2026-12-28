@@ -12,8 +12,11 @@ AUTOFILL_VARS = ("CENTRAL_AUTOFILL", "GROQ_API_KEY", "CENTRAL_GROQ_MODEL")
 AUTOFILL_MODES = ("rules", "groq", "compare")
 GROQ_DEFAULT_MODEL = "openai/gpt-oss-20b"
 
+SMTP_VARS = ("CENTRAL_SMTP_HOST", "CENTRAL_SMTP_PORT", "CENTRAL_SMTP_USER", "CENTRAL_SMTP_PASSWORD", "CENTRAL_SMTP_FROM")
+SMTP_DEFAULT_PORT = 587
+
 ENV_VARS = (("SECRET_KEY", "DATABASE_URL", "CENTRAL_ENV", "PUBLIC_URL", "VERCEL_ENV") + VAPID_VARS + REFLECTION_VARS
-            + AUTOFILL_VARS)
+            + AUTOFILL_VARS + SMTP_VARS)
 
 
 def push_configured(cfg):
@@ -50,6 +53,17 @@ def autofill(cfg):
     key = (cfg.get("GROQ_API_KEY") or "").strip() or None
     return {"mode": asked if key or asked == "rules" else "rules", "asked": asked, "key": key,
             "model": (cfg.get("CENTRAL_GROQ_MODEL") or "").strip() or GROQ_DEFAULT_MODEL}
+
+
+def smtp(cfg):
+    """The mail server for invite links (decision record 0019) -> {"host", "port", "user", "password", "sender"}, or None
+    when mail is off: host, user, password or PUBLIC_URL is missing. The sender defaults to the user, the port to 587."""
+    host, user, sender = ((cfg.get("CENTRAL_SMTP_" + name) or "").strip() for name in ("HOST", "USER", "FROM"))
+    password = cfg.get("CENTRAL_SMTP_PASSWORD") or ""
+    if not (host and user and password.strip() and (cfg.get("PUBLIC_URL") or "").strip()):
+        return None
+    return {"host": host, "port": _positive_int(cfg.get("CENTRAL_SMTP_PORT"), SMTP_DEFAULT_PORT), "user": user,
+            "password": password, "sender": sender or user}
 
 
 MIN_SECRET_KEY_LENGTH = 32

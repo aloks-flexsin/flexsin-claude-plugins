@@ -7,7 +7,8 @@
 - A link is 32 random bytes (urlsafe), shown once to the person who made it and stored only as its SHA-256. It works
   **once**, **expires after LIFETIME**, and making a new link for an account ends that account's unused links. Setting a
   password with it follows the password policy, clears any lockout, ends every session and signs the person in.
-- Nothing here sends email: the person who made the link passes it on. The link is never written to the audit log.
+- The person who made the link passes it on; `mailer` also mails an invite when SMTP is set up (decision record 0019).
+  The link is never written to the audit log.
 """
 import datetime
 import hashlib

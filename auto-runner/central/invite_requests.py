@@ -39,6 +39,7 @@ import unicodedata
 from flask import (Blueprint, abort, current_app, g, make_response, redirect, render_template, request, url_for)
 
 from . import accounts, admin, audit, auth, ingest, invites, org, ratelimit, sessions, ui, workspaces
+from . import mailer
 from .db import get_db
 
 bp = Blueprint("invite_requests", __name__)
@@ -380,8 +381,9 @@ def approve_post(request_id):
     except RequestError as exc:
         return _admin_page(status=404 if get(db, request_id) is None else 400, error=str(exc))
     link = invites.link(done["link"]) if done["link"] else None
+    mailed = mailer.send_invite(done["account"]["email"], done["link"]) if link else mailer.OFF
     return _admin_page(result={"email": done["account"]["email"], "created": done["created"], "added": done["added"],
-                               "workspace": done["workspace"], "link": link})
+                               "workspace": done["workspace"], "link": link, "mailed": mailed})
 
 
 @bp.post("/admin/invite-requests/<request_id>/decline")
