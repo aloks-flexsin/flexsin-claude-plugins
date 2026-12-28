@@ -2,6 +2,7 @@
 
     python autohook.py prompt     # UserPromptSubmit: reads the hook input (JSON) on stdin
     python autohook.py guard      # PreToolUse (Edit, Write, MultiEdit, NotebookEdit)
+    python autohook.py git        # PreToolUse (Bash, PowerShell, Monitor): no force push, branch deletion or ruleset change
     python autohook.py allow      # writes .auto/run/allow-<session_id> for the hook input's session
     python autohook.py usage      # PreToolUse (the central service's post_plan and finish_task MCP tools)
 
@@ -21,6 +22,9 @@ linked git worktree (`.git` is a file, as in the runner's worktree), and a sessi
 `allow` writes `.auto/run/allow-<session_id>` holding the time; it lets that one session edit until the file is deleted
 or ALLOW_HOURS pass. When the config or the hook input cannot be read the guard allows: it is opt-in and a parse error
 must never lock a person out of their own checkout.
+`git` (on in every project with a `.claude/auto.json`; `"safety": {"git_guard": false}` turns it off): blocks a shell
+command that force-pushes, deletes a branch or changes a ruleset (exit 2; `autogitguard.py` decides, decision record 0020).
+An auto.json that cannot be read does not turn it off.
 `usage` (the timesheet): before a session calls the central service's `post_plan` or `finish_task` tool, it adds a
 `usage` argument to the call: `{input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, seconds}` spent
 since the session's previous `claim_next`, `post_plan` or `finish_task` call, read from the session transcript
@@ -198,6 +202,27 @@ def guard(hook_input, env=None, now=None):
     return BLOCKED.format(path=target.relative_to(root).as_posix())
 
 
+GIT_BLOCKED = ('auto-runner: this command is blocked because {why}. Do not look for another way to do it. If it is really '
+               'needed, stop and ask the person to run it themselves in their own terminal.')
+
+
+def git_guard(hook_input, env=None):
+    """-> '' to allow the shell command, or the message to block it with."""
+    env = os.environ if env is None else env
+    tool_input = hook_input.get('tool_input') if isinstance(hook_input, dict) else None
+    why = _load('autorunner_gitguard', 'autogitguard.py').reason(
+        tool_input.get('command') if isinstance(tool_input, dict) else None)
+    if not why:
+        return ''
+    project = project_dir(hook_input, env)
+    if not (project / '.claude' / 'auto.json').is_file():
+        return ''
+    safety = (load_cfg(project) or {}).get('safety')      # unreadable config: the guard stays on
+    if isinstance(safety, dict) and safety.get('git_guard') is False:
+        return ''
+    return GIT_BLOCKED.format(why=why)
+
+
 def is_allow_prompt(hook_input):
     text = hook_input.get('prompt') if isinstance(hook_input, dict) else None
     words = text.strip().split() if isinstance(text, str) else []
@@ -307,7 +332,7 @@ def main(argv=None, stdin=None, stdout=None, env=None, stderr=None, now=None):
     stderr = sys.stderr if stderr is None else stderr
     try:
         cmd = argv[:1]
-        if cmd not in (['prompt'], ['guard'], ['allow'], ['usage']):
+        if cmd not in (['prompt'], ['guard'], ['git'], ['allow'], ['usage']):
             return 0
         hook_input = _read_input(stdin)
         if hook_input is None:
@@ -317,8 +342,8 @@ def main(argv=None, stdin=None, stdout=None, env=None, stderr=None, now=None):
             if out:
                 stdout.write(json.dumps(out) + '\n')
             return 0
-        if cmd == ['guard']:
-            message = guard(hook_input, env, now)
+        if cmd in (['guard'], ['git']):
+            message = guard(hook_input, env, now) if cmd == ['guard'] else git_guard(hook_input, env)
             if message:
                 stderr.write(message + '\n')
                 return 2                                  # PreToolUse exit 2: the tool call is blocked
