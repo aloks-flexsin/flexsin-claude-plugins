@@ -2314,7 +2314,10 @@ def run(project, max_iterations=8, max_budget_usd=5.0, enqueue='', dry_run=False
             if wf['why']:
                 friction(item, 'gate_stop', f'workflow_{wf["why"]}')
                 say(f'item {item}: its plan asks for a workflow but it runs without one ({wf["why"].replace("_", " ")})')
-            item_budget = wf['budget'] if wf['enabled'] else max_budget_usd
+            item_budget = max_budget_usd        # the plan's Budget is an estimate for the gate: it never sets the spend
+            if wf['enabled']:
+                item_budget = min(max_budget_usd, wcfg['max_usd'])
+                wf = {**wf, 'budget': item_budget}
             item_allowed = agent_allowed_tools(cfg, wf['rules'])
             if wf['enabled']:
                 autoworkflows.hide_worktrees(wt)

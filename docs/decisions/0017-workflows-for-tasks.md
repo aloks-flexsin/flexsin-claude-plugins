@@ -40,6 +40,16 @@ fit, but nothing tells the session when to use one, what it may do, or lets a pl
    - The usual safety rules hold inside a workflow: no secrets, no deploys, no production data.
    - When the session cannot run workflows, it builds as before and says so in the `finish_task` note.
 
+## Amended (2026-12-28, decided by a person)
+
+- Workflows and ultracode mode are not needed for most of this team's work and use tokens fast. The guidance no longer says
+  when one is "warranted" or names the shipped scripts: a session never starts or suggests one, and a plan carries the
+  section only when the person asked for a workflow in their own words. The gate and the shipped scripts stay. The
+  CLAUDE.md block already only restricts, so its version stays 3.
+- The gate read `1,000` as 1. A figure with a thousands separator or a `k` now counts in full, and an ambiguous one reads high.
+  Agents and Budget are one total each; a list per stage is still read as its largest number.
+- The shipped scripts start at most 40 agents per run and check that before the first one starts.
+
 ## Assumed (decided by Claude, a person can reverse)
 
 - The caps of 40 agents and 15 USD are a first guess at what a person would let run unattended in auto mode; they are

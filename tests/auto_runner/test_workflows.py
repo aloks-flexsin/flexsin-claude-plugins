@@ -108,8 +108,65 @@ def test_readme_lists_the_workflows():
         assert "/auto-runner:" + name in readme
 
 
-def test_guidance_names_the_workflows():
-    for rel in ("commands/auto.md", "central/work-rules.md"):
-        text = read(PLUGIN / rel)
-        for name in NAMES:
-            assert "auto-runner:" + name in text, (rel, name)
+GUIDANCE = ("commands/auto.md", "central/work-rules.md", "central/plan-template.md", "docs/planner-prompt.md")
+
+
+@pytest.mark.parametrize("rel", GUIDANCE)
+def test_guidance_never_encourages_a_workflow(rel):
+    """Workflows cost many tokens: what Claude reads may only allow one the person asked for (0017, amended)."""
+    text = " ".join(read(PLUGIN / rel).split())
+    assert "in their own words" in text and re.search(r"[Nn]ever (propose|start or suggest)", text)
+    for name in NAMES:
+        assert "auto-runner:" + name not in text, name
+    for phrase in ("Warranted", "Prefer them"):
+        assert phrase not in text
+
+
+def run_script(name, args, tmp_path):
+    """Run a shipped script in node with fake hooks -> {"started", "error", "result"}; every fake agent returns null."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    body = read(WORKFLOWS / (name + ".js")).replace("export const meta", "const meta", 1)
+    js = tmp_path / "run.js"
+    js.write_text("""
+let started = 0
+const args = JSON.parse(process.argv[2])
+const agent = async (_t, o) => { started++; return o.label.startsWith('read ') ? { area: 'a' } : null }
+const log = () => {}, phase = () => {}
+const pipeline = (items, ...stages) => Promise.all(items.map(async (item, i) => {
+  let r = item
+  for (const s of stages) r = await s(r, item, i)
+  return r
+}))
+;(async function () {
+""" + body + """
+})().then((result) => ({ result }), (e) => ({ error: e.message })).then((o) => console.log(JSON.stringify({ started, ...o })))
+""", encoding="utf-8")
+    out = subprocess.run([node, str(js), json.dumps(args)], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def script_args(name, n):
+    return {"understand": {"goal": "g", "areas": [{"name": "a%d" % i} for i in range(n)]},
+            "implement": {"goal": "g", "slices": [{"name": "s%d" % i, "files": ["f%d" % i], "acceptance": "ok"} for i in range(n)]},
+            "verify": {"goal": "g", "dimensions": [{"name": "d%d" % i, "focus": "x"} for i in range(n)]}}[name]
+
+
+@pytest.mark.parametrize("name,most", [("understand", 39), ("implement", 40), ("verify", 20)])
+def test_a_run_over_its_agent_cap_starts_no_agent(name, most, tmp_path):
+    got = run_script(name, script_args(name, most), tmp_path)
+    assert "error" not in got and got["started"] >= most
+    got = run_script(name, script_args(name, most + 1), tmp_path)
+    assert got["started"] == 0 and "over its cap of 40" in got["error"]
+    got = run_script(name, {**script_args(name, most + 1), "max_agents": 1000}, tmp_path)       # cannot be raised
+    assert got["started"] == 0 and "over its cap of 40" in got["error"]
+    got = run_script(name, {**script_args(name, 5), "max_agents": 4}, tmp_path)                 # can be lowered
+    assert got["started"] == 0 and "over its cap of 4;" in got["error"]
+    assert "whole number" in run_script(name, {**script_args(name, 1), "max_agents": "4"}, tmp_path)["error"]
+
+
+def test_understand_returns_the_notes_when_the_merge_fails(tmp_path):
+    got = run_script("understand", script_args("understand", 2), tmp_path)["result"]
+    assert got["map"] is None and len(got["notes"]) == 2

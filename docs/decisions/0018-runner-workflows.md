@@ -19,7 +19,7 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
    approved plan (`.auto/applied/*/plan.md` or `.auto/pending/*/plan.md` of the newest request holding the item) has a real `## Workflow plan`. It re-reads the
    plan with the plan gate's own parser (`autogates.workflow_parse` and `workflow_numbers`, the same code the gate runs). A plan above
    `max_agents` or `max_usd` is not run with workflows: the item runs the old way and a `gate_stop` friction
-   (`workflow_over_cap`) says why. The item's `--max-budget-usd` is the lower of the plan's Budget and `max_usd`. The plan
+   (`workflow_over_cap`) says why. The item's `--max-budget-usd` is the run's own, never above `max_usd` (see "Amended"). The plan
    text supplies two numbers and nothing else: it never decides a permission.
 3. **Permissions.** `--allowedTools` gains only `Workflow(auto-runner:<name>)` for each allowed, shipped workflow (the syntax
    verified by trial, below). `--disallowedTools Bash(git push:*)` stays. The child gets
@@ -42,6 +42,13 @@ a task whose plan says so. This record lets the runner do the same, safely, and 
    counts that path as leftovers or commits it (`set_aside`), adds it to the worktree's `info/exclude`, and after the run
    removes the agent worktrees whose branch is merged (and the branches); worktrees holding unmerged work stay and are
    reported.
+
+## Amended (2026-12-28)
+
+- `enabled` stays false. A proposal to turn it on by default (pull request 192) was dropped: see 0017, "Amended".
+- The plan's Budget used to become the item's `--max-budget-usd`, so a plan could raise the run's ceiling or starve an item.
+  It is now only an estimate the gate and the caps check.
+- The prompt block passes `max_agents`, which the shipped scripts enforce per run.
 
 ## Probe facts (claude 2.1.347, 4 paid calls; trusted over guesses)
 

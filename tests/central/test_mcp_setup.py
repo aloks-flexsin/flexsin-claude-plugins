@@ -316,5 +316,6 @@ def test_the_work_rules_have_the_workflow_block_and_the_template_the_section():
     root = Path(__file__).resolve().parents[2] / 'auto-runner'
     rules = (root / 'central' / 'work-rules.md').read_text(encoding='utf-8')
     assert '## Workflows' in rules and 'Never approve or merge' in rules and 'isolation: \'worktree\'' in rules
+    assert 'Never start or suggest one yourself' in rules
     for name in ('central/plan-template.md', 'docs/planner-prompt.md'):
         assert '## Workflow plan' in (root / name).read_text(encoding='utf-8'), name

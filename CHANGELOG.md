@@ -3,7 +3,11 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- Workflows and ultracode mode are never suggested any more (decision records 0017 and 0018, amended): the work rules, plan template, planner prompt and `/auto-runner:auto` tell a session to use one only when the person asked for it in their own words, and the shipped workflows refuse to start when a run needs more than 40 agents.
 ### Fixed
+- The plan gate read `1,000` agents as 1 and let the plan under the auto-mode cap; figures with a thousands separator or a `k` now count in full.
+- The unattended runner: a plan's workflow Budget no longer raises or lowers what an item may spend; the run's own `--max-budget-usd` applies, never above `workflows.max_usd`.
 - Central: a note (such as a pasted requirements document) was invisible on the project's Knowledge page, in "Brief as markdown" and in `project_brief`; they now show a Notes section with each note's title and a one-line snippet, newest first, and `get_knowledge` or the entry page still gives the whole text.
 - Central: `whoami` (and `list_workspaces`, the workspace admin pages) failed with "internal error" for site admins on Postgres, because the workspace project count put a placeholder inside `GROUP BY`; the count now groups by the column.
 ### Added

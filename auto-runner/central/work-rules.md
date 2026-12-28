@@ -97,26 +97,12 @@ session's model.
 
 ## Workflows (decision record 0017)
 
-Claude Code's Workflow tool runs a JavaScript script of subagents (`agent()`, `pipeline()`, `parallel()`, `phase()`).
-Use one only when the plan says so (`## Workflow plan`).
-- **Warranted:** a wide, read-only understanding of a large codebase; many independent slices to build or migrate;
-  adversarial verification, where independent agents review each other's findings. **Not warranted:** a small or narrow
-  task, one slice, anything one subagent finishes in a sitting. Then write `No workflow.` (or leave the section out).
-- **One workflow per stage** (understand, change, verify): a workflow cannot ask a question mid-run, and the plan gate,
-  your review of its result and a person (manual mode) sit between stages. A run holds at most 1,000 `agent()` calls and
-  16 agents at a time by default; the plan states its own cap, and in auto mode a plan above 40 agents or 15 USD waits
-  for a person.
-- **Only you commit.** Subagents never push, merge or call central's tools. You merge the branches of agents that write
-  (a stage that writes uses `isolation: 'worktree'` for each), make one commit with the usual trailers, run the tests
-  yourself and call `finish_task`.
-- **Renew the claim** (`renew_claim`) between stages and while a workflow runs: a claim lasts 2 hours.
-- **Never approve or merge.** A workflow does not approve a plan or merge a pull request; in manual mode a person does
-  both. The safety rules below hold inside it: no secrets, no deploys, no production data.
-- **Shipped scripts**, one per stage, each with the guard rails in its prompts: `/auto-runner:understand` (read-only map of the
-  areas you pass), `/auto-runner:implement` (each approved slice in its own worktree; you merge, test and commit) and
-  `/auto-runner:verify` (read-only adversarial review of the diff). Prefer them over writing a new script; read the result,
-  call `renew_claim`, then start the next.
-- When your client cannot run workflows, build as before and say so in the `finish_task` note.
+Build without them. A workflow starts many agents and spends tokens fast, and this team's work rarely needs one.
+- **Never start or suggest one yourself** (Claude Code's Workflow tool, or ultracode mode), and do not put one in a plan.
+  The only reason to use one is that the person asked for it in their own words for this task. A large task is not a reason.
+- If they did ask, the plan carries a `## Workflow plan` with its agent and USD totals. Subagents never push, merge or
+  call central's tools; agents that write use `isolation: 'worktree'`; you make the one commit, run the tests and renew
+  the claim between stages. Never approve or merge from inside one.
 
 ## Project memory
 

@@ -114,7 +114,7 @@ def decide(wcfg, plan_text, gates, blocked_by=''):
     names = allowed_names(wcfg)
     if not names:
         return {**off, 'why': 'none_allowed'}
-    return {'enabled': True, 'why': '', 'agents': int(min(numbers['agents'], wcfg['max_agents'])),
+    return {'enabled': True, 'why': '', 'agents': max(1, int(min(numbers['agents'], wcfg['max_agents']))),
             'budget': min(numbers['budget'], float(wcfg['max_usd'])), 'stages': numbers['stages'],
             'allow': names, 'rules': allow_rules(wcfg), 'env': child_env(wcfg)}
 
@@ -126,7 +126,8 @@ def prompt_block(wf, wcfg):
         'Workflows are enabled for this item: its approved plan has a "Workflow plan". Run the stages that plan lists '
         f'by calling the Workflow tool with one of these names: {names}. The `ultracode` keyword does nothing here, so '
         'name the workflow in the tool call. Run ONE stage at a time: wait for it to finish and read its result before '
-        'the next (a workflow cannot ask a question while it runs).\n'
+        'the next (a workflow cannot ask a question while it runs). Pass '
+        f'`max_agents: {wf["agents"]}` in its args: the script refuses to start when it would need more.\n'
         f'Limits for the whole item: at most {wf["agents"]} agent() calls in total, {wcfg["max_concurrent"]} agents at a '
         f'time, ${wf["budget"]:g} spent; stop launching stages when you are near them.\n'
         'Guard rails: you, this session, merge the slice branches the implement stage returns, run the tests yourself and '

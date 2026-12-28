@@ -1,6 +1,6 @@
 export const meta = {
   name: 'verify',
-  description: 'Read-only adversarial review of the current diff in batches; every finding must survive an attempt to refute it',
+  description: 'Read-only adversarial review of the current diff in batches; every finding must survive an attempt to refute it. Only when the person asked for a workflow',
   phases: [
     { title: 'Find', detail: 'one reviewer per dimension reads the diff' },
     { title: 'Refute', detail: 'one skeptic per dimension tries to refute that batch' },
@@ -8,7 +8,7 @@ export const meta = {
 }
 
 // Stage 3 of 3 (understand, implement, verify) for a central task, run from the claimed session (decision record 0017).
-// args: { goal: string, base?: string (git ref the diff is against, default origin/main), dimensions?: [{ name: string, focus: string }] }
+// args: { goal: string, base?: string (git ref the diff is against, default origin/main), dimensions?: [{ name: string, focus: string }], max_agents?: number }
 // Nothing here edits a file. Unsure means refuted; a batch the skeptic did not answer is reported as unverified, not as confirmed.
 
 const GUARD = [
@@ -32,6 +32,15 @@ const dimensions = Array.isArray(args.dimensions) && args.dimensions.length ? ar
   { name: 'rules', focus: 'violations of CLAUDE.md and the architecture rules: secrets, tenancy, ownership, docs and changelog that must change with the code' },
   { name: 'scope', focus: 'changes outside the task goal, unrelated refactors, files the task did not name' },
 ]
+
+// The most agents one run may start. args.max_agents can lower it, never raise it. Checked before the first agent starts.
+const MAX_AGENTS = 40
+if (args.max_agents !== undefined && !(Number.isInteger(args.max_agents) && args.max_agents >= 1)) {
+  throw new Error('verify: max_agents must be a whole number of at least 1')
+}
+const cap = Math.min(MAX_AGENTS, args.max_agents || MAX_AGENTS)
+const planned = dimensions.length * 2
+if (planned > cap) throw new Error('verify: this run needs ' + planned + ' agents, over its cap of ' + cap + '; pass fewer dimensions')
 
 const FINDINGS = {
   type: 'object',
