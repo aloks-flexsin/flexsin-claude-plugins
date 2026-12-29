@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+
+## [0.51.0] - 2026-12-29
 ### Changed
 - Workflows and ultracode mode are never suggested any more (decision records 0017 and 0018, amended): the work rules, plan template, planner prompt and `/auto-runner:auto` tell a session to use one only when the person asked for it in their own words, and the shipped workflows refuse to start when a run needs more than 40 agents.
 ### Fixed
