@@ -1,5 +1,5 @@
 {
-  "description": "auto-runner: remind sessions in projects connected to the central service to use /auto-runner for new work; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner allow edits lets one session edit for 12 hours). Before the central service's post_plan and finish_task tools, it adds the tokens and time the session spent on the task (the timesheet).",
+  "description": "auto-runner: remind sessions in projects connected to the central service to use /auto-runner for new work; with \"enforce_runner\": true, block edits in the main checkout (/auto-runner allow edits lets one session edit for 12 hours). In a project with .claude/auto.json, block shell commands that force-push, delete a branch or change a GitHub ruleset. Before the central service's post_plan and finish_task tools, it adds the tokens and time the session spent on the task (the timesheet).",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -29,6 +29,16 @@
           {
             "type": "command",
             "command": "python \"${CLAUDE_PLUGIN_ROOT}/bin/autohook.py\" usage",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/bin/autohook.py\" git",
             "timeout": 10
           }
         ]

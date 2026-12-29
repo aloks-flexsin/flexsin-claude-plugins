@@ -37,7 +37,8 @@ config with only the old keys loads exactly as before. Read them with `section(c
              request with `gh`; merging stays with a person (auto_run.publish, autosafe.publish_problems)
     principles  enabled (default true), file (default: the plugin's docs/engineering-principles.md), require_slices
              (default true while enabled: every new queue item needs a `*Slice:*` line). Read them with `principles(cfg)`.
-    safety   allow_env_read (true drops the `.env` read rules from what init writes and preflight demands; default false)
+    safety   allow_env_read (true drops the `.env` read rules from what init writes and preflight demands; default false);
+             git_guard (false turns off the hook that blocks force pushes, branch deletion and ruleset changes; default on)
     env_files (top level) gitignored files such as `.env` copied into the worktree at the start of a run, so tests and the
              app use the real configuration; their values are redacted from logs and events (autosafe.env_file_problems)
     locks    path, stale_after_minutes
@@ -101,7 +102,7 @@ SECTIONS = {
                    'journeys': {'enabled': 'flag', 'start_command': 'text', 'ready_timeout_s': 'count',
                                 'max_fix_rounds': 'count', 'max_budget_usd': 'amount'}},
     'changelog': {'enabled': 'flag', 'file': 'text', 'versioning': ('semver',)},
-    'safety': {'allow_env_read': 'flag'},
+    'safety': {'allow_env_read': 'flag', 'git_guard': 'flag'},
     'publish': {'push': 'flag', 'pull_request': 'flag', 'remote': 'text'},
     'principles': {'enabled': 'flag', 'file': 'text', 'require_slices': 'flag'},
     'watch': {'poll_seconds': 'count', 'plan_budget_usd': 'amount', 'daily_budget_usd': 'amount',

@@ -250,10 +250,12 @@ def test_guard_runs_as_a_real_process(tmp_path):
 def test_hooks_json_registers_the_guard():
     data = json.loads((PLUGIN / 'hooks' / 'hooks.json').read_text(encoding='utf-8'))
     groups = data['hooks']['PreToolUse']
-    assert [g['matcher'] for g in groups] == ['Edit|Write|MultiEdit|NotebookEdit', 'mcp__.*__(post_plan|finish_task)']
+    assert [g['matcher'] for g in groups] == ['Edit|Write|MultiEdit|NotebookEdit', 'mcp__.*__(post_plan|finish_task)',
+                                              'Bash|PowerShell|Monitor']
     cmds = [h['command'] for h in groups[0]['hooks']]
     assert cmds == ['python "${CLAUDE_PLUGIN_ROOT}/bin/autohook.py" guard']
     assert [h['command'] for h in groups[1]['hooks']] == ['python "${CLAUDE_PLUGIN_ROOT}/bin/autohook.py" usage']
+    assert [h['command'] for h in groups[2]['hooks']] == ['python "${CLAUDE_PLUGIN_ROOT}/bin/autohook.py" git']
     assert (PLUGIN / 'commands' / 'allow-edits.md').is_file()
 
 
