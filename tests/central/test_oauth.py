@@ -94,6 +94,15 @@ def test_a_public_client_registers_with_safe_redirects_only(app, conn):
 
 # ---------- authorization ----------
 
+def test_a_client_may_register_the_six_redirects_the_gemini_app_sends(app):
+    six = ['https://oauth-redirect%s.googleusercontent.com/%s/user_bound_custom-mcp-0123456789abcdef01234567' % (host, path)
+           for host in ('', '-sandbox', '-test') for path in 'ra']
+    r = register(app, client_name='Gemini', redirect_uris=six)
+    assert r.status_code == 201 and r.get_json()['redirect_uris'] == six
+    r = register(app, redirect_uris=['https://a.test/%d' % n for n in range(oauth.MAX_REDIRECTS + 1)])
+    assert r.status_code == 400 and r.get_json()['error'] == 'invalid_redirect_uri'
+
+
 def test_signed_out_people_sign_in_first_and_come_back(team, app):
     client_id = register(app).get_json()['client_id']
     path = '/oauth/authorize?' + urllib.parse.urlencode(params(client_id))
