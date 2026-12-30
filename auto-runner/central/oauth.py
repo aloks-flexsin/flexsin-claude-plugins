@@ -201,10 +201,26 @@ def read_request(db, args):
     return client, req
 
 
-def redirect_with(uri, **params):
+def _callback(uri, params):
     params = {k: v for k, v in params.items() if v}
     sep = "&" if urllib.parse.urlsplit(uri).query else "?"
-    return redirect(uri + sep + urllib.parse.urlencode(params), code=302)
+    return uri + sep + urllib.parse.urlencode(params)
+
+
+def redirect_with(uri, **params):
+    return redirect(_callback(uri, params), code=302)
+
+
+def go_back(uri, **params):
+    """The answer to the consent form: a page that takes the browser to the client's callback at once.
+
+    Not a 302: browsers apply the CSP's `form-action` to every redirect that follows a form POST, also the ones the client
+    makes afterwards. The Gemini app's callback (oauth-redirect.googleusercontent.com) redirects on to another Google
+    host, so the Allow button was blocked. A page that navigates is not part of the form's submission."""
+    response = make_response(render_template("oauth_return.html", url=_callback(uri, params),
+                                             back_to=urllib.parse.urlsplit(uri).netloc))
+    response.headers["Cache-Control"] = "no-store"          # it holds the one-time code
+    return response
 
 
 def issue_code(db, client, req, account, access, moment):
@@ -386,20 +402,6 @@ def token_post():
         return _error(exc)
 
 
-_ORIGIN_SAFE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
-
-
-def consent_csp(redirect_uri):
-    """The site's CSP with the client's callback origin added to `form-action`. Browsers apply `form-action` to the
-    redirect that follows a form POST too, so with `'self'` alone the Allow (and Deny) answer's 302 to the client's
-    callback (for example https://claude.ai/api/mcp/auth_callback) is blocked and the button seems to do nothing."""
-    from . import CSP
-    parts = urllib.parse.urlsplit(redirect_uri)
-    if parts.scheme not in ("https", "http") or not _ORIGIN_SAFE.match(parts.netloc or ""):
-        return CSP
-    return CSP.replace("form-action 'self'", "form-action 'self' %s://%s" % (parts.scheme, parts.netloc))
-
-
 def _page_error(exc):
     return render_template("oauth_error.html", message=exc.description), 400
 
@@ -416,11 +418,9 @@ def authorize():
                              state=exc.req["state"])
     if g.get("account") is None:
         return redirect(url_for("auth.signin", next=request.full_path))
-    response = make_response(render_template(
+    return render_template(
         "oauth_consent.html", client=client, req=req, back_to=urllib.parse.urlsplit(req["redirect_uri"]).netloc,
-        access_words=mcp.ACCESS_WORDS, days=ACCESS_DAYS, refresh_days=REFRESH_DAYS))
-    response.headers["Content-Security-Policy"] = consent_csp(req["redirect_uri"])
-    return response
+        access_words=mcp.ACCESS_WORDS, days=ACCESS_DAYS, refresh_days=REFRESH_DAYS)
 
 
 @bp.post("/oauth/authorize")
@@ -436,15 +436,15 @@ def authorize_post():
         audit.record(db, "oauth.authorize", _iso(moment), account_id=g.account["id"],
                      detail={"client_id": client["id"], "client": client["name"], "decision": "deny"})
         db.commit()
-        return redirect_with(req["redirect_uri"], error="access_denied", error_description="the person said no",
-                             state=req["state"])
+        return go_back(req["redirect_uri"], error="access_denied", error_description="the person said no",
+                       state=req["state"])
     access = request.form.get("access")
     if access not in mcp.ACCESS or (req["max_access"] == "read" and access == "full"):
         access = "read"
     if g.account["role"] == accounts.SUPERVISOR:
         return _page_error(OAuthError("access_denied", "a supervisor account cannot connect an MCP app"))
     code = issue_code(db, client, req, g.account, access, moment)
-    return redirect_with(req["redirect_uri"], code=code, state=req["state"])
+    return go_back(req["redirect_uri"], code=code, state=req["state"])
 
 
 def challenge_header():
