@@ -1335,7 +1335,7 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
 - **Discovery.** `POST /mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`
   (RFC 9728); `/.well-known/oauth-authorization-server` (RFC 8414) lists the endpoints. Both answer CORS.
 - **Registration** (`POST /oauth/clients`, RFC 7591): public clients only (no secret; PKCE is the proof). Redirect URIs
-  are https, or http to localhost, 127.0.0.1 or ::1; no fragment, no user name; at most 5. 10 per address per minute.
+  are https, or http to localhost, 127.0.0.1 or ::1; no fragment, no user name; at most 10 (the Gemini app sends six). 10 registrations per address per minute.
 - **Consent** (`GET /oauth/authorize`): a signed-out person signs in and comes back (`/signin?next=`, same-site paths
   only). The page names the app (its own, unverified, name) and the host it sends the person back to, offers full or
   read-only access (read only when the app asked for `mcp:read`), and Allow or Deny (a form with the CSRF token). PKCE
