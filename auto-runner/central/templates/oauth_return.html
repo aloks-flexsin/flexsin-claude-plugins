@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Going back{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="0;url={{ url }}">
+{% endblock %}
+{% block content %}
+<h1>Going back to {{ back_to }}</h1>
+<div class="form-card">
+  <p>If nothing happens, <a href="{{ url }}">continue to {{ back_to }}</a>.</p>
+</div>
+{% endblock %}
