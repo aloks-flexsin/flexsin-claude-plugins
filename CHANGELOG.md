@@ -5,6 +5,7 @@ All notable changes to this project are written here (Keep a Changelog).
 ## [Unreleased]
 ### Fixed
 - Central: the Gemini app could not connect to the MCP server ("The Google redirect URL was rejected"), because it registers six redirect addresses at once and central took at most five; it now takes ten.
+- Central: Allow on the "Connect an app" page did nothing for the Gemini app, because the browser blocked the second redirect after the form; the answer is now a page that goes back to the app.
 
 ## [0.51.0] - 2026-12-29
 ### Changed

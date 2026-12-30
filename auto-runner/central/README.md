@@ -1340,9 +1340,10 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   only). The page names the app (its own, unverified, name) and the host it sends the person back to, offers full or
   read-only access (read only when the app asked for `mcp:read`), and Allow or Deny (a form with the CSRF token). PKCE
   S256 is required and `resource`, when sent, must be this `/mcp`. An unknown client or a redirect URI that is not
-  registered gets an error page, never a redirect. The consent page's own `Content-Security-Policy` adds the redirect
-  URI's origin to `form-action` (`oauth.consent_csp`): browsers apply `form-action` to the 302 that follows a form
-  POST, so with `'self'` alone Allow was blocked and seemed stuck. Every other page keeps `form-action 'self'`.
+  registered gets an error page, never a redirect. The answer to Allow or
+  Deny is a page that takes the browser to the redirect URI at once (`oauth.go_back`, `no-store`), not a 302: browsers apply
+  the CSP's `form-action` to every redirect after a form POST, also the client's own next ones (the Gemini app has one), and
+  blocked them. Every page keeps `form-action 'self'`.
 - **Tokens** (`POST /oauth/token`): the code (10 minutes, once, same redirect URI, PKCE verifier) gives an ordinary `arm_`
   MCP token named "<app> (connected app)" for 30 days and an `amr_` refresh token for 90. A refresh retires the old pair
   and makes a new one; a refresh token used twice revokes every token of that sign-in. Revoking the token on My tokens,

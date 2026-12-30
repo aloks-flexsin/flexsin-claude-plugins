@@ -3,6 +3,8 @@ in and allows it, and the code becomes an `arm_` MCP token with a rotating refre
 codes work once; a refresh token used twice ends the whole sign-in."""
 import base64
 import hashlib
+import html
+import re
 import urllib.parse
 
 from central import audit, oauth
@@ -49,11 +51,18 @@ def refresh(app, client_id, token):
                                                      'client_id': client_id})
 
 
+def sent_to(resp):
+    """The address the answer to the consent form takes the browser to."""
+    page = resp.get_data(as_text=True)
+    assert resp.status_code == 200 and resp.headers['Cache-Control'] == 'no-store', page
+    return html.unescape(re.search(r'<meta http-equiv="refresh" content="0;url=([^"]+)">', page).group(1))
+
+
 def connect(app, team, who='owner', access='full'):
     client_id = register(app).get_json()['client_id']
     resp = allow(team['clients'][who], client_id, access=access)
-    assert resp.status_code == 302 and resp.headers['Location'].startswith(CALLBACK), resp.get_data(as_text=True)
-    got = query(resp.headers['Location'])
+    assert sent_to(resp).startswith(CALLBACK)
+    got = query(sent_to(resp))
     assert got['state'] == 'xyz'
     out = exchange(app, client_id, got['code'])
     assert out.status_code == 200, out.get_json()
@@ -147,23 +156,23 @@ def test_a_request_without_pkce_goes_back_with_an_error(team, app):
 def test_deny_goes_back_with_access_denied(team, app, conn):
     client_id = register(app).get_json()['client_id']
     resp = allow(team['clients']['owner'], client_id, decision='deny')
-    assert query(resp.headers['Location']) == {'error': 'access_denied', 'error_description': 'the person said no',
+    assert query(sent_to(resp)) == {'error': 'access_denied', 'error_description': 'the person said no',
                                                'state': 'xyz'}
     assert audit.rows(conn, 'oauth.authorize')[-1]['detail']['decision'] == 'deny'
 
 
-def test_the_consent_page_lets_its_form_go_back_to_the_clients_callback(team, app):
-    # Browsers apply CSP form-action to the redirect after a form POST: with 'self' alone, Allow's 302 to the
-    # client's callback is blocked and the button seems stuck.
-    client_id = register(app).get_json()['client_id']
-    page = team['clients']['owner'].get('/oauth/authorize?' + urllib.parse.urlencode(params(client_id)))
-    assert page.status_code == 200
-    csp = page.headers['Content-Security-Policy']
-    assert "form-action 'self' https://claude.ai;" in csp and "frame-ancestors 'none'" in csp
-    other = team['clients']['owner'].get('/my').headers['Content-Security-Policy']
-    assert "form-action 'self';" in other and 'claude.ai' not in other          # every other page keeps 'self' only
-    assert oauth.consent_csp('http://localhost:8765/cb').count("form-action 'self' http://localhost:8765;") == 1
-    assert "form-action 'self';" in oauth.consent_csp('https://evil.example;script-src *')    # odd origins add nothing
+def test_the_answer_is_a_page_that_goes_back_and_no_page_loosens_form_action(team, app):
+    # Browsers apply CSP form-action to every redirect after a form POST, also the client's own next one (the Gemini
+    # app's callback redirects again), so the answer is not a 302.
+    back = 'https://oauth-redirect.googleusercontent.com/r/x?a=1'
+    client_id = register(app, redirect_uris=[back]).get_json()['client_id']
+    owner = team['clients']['owner']
+    page = owner.get('/oauth/authorize?' + urllib.parse.urlencode(params(client_id, redirect_uri=back)))
+    assert page.status_code == 200 and "form-action 'self';" in page.headers['Content-Security-Policy']
+    resp = allow(owner, client_id, redirect_uri=back, state='a"><script>&b')
+    assert 'Location' not in resp.headers and "form-action 'self';" in resp.headers['Content-Security-Policy']
+    assert sent_to(resp).startswith(back + '&code=') and query(sent_to(resp))['state'] == 'a"><script>&b'
+    assert '<script>&b' not in resp.get_data(as_text=True)
 
 
 def test_allowing_needs_the_pages_csrf_token(team, app):
@@ -189,20 +198,20 @@ def test_the_code_becomes_a_working_mcp_token_once(team, app, conn):
 
 def test_a_code_works_once_and_needs_the_verifier(team, app):
     client_id = register(app).get_json()['client_id']
-    code = query(allow(team['clients']['owner'], client_id).headers['Location'])['code']
+    code = query(sent_to(allow(team['clients']['owner'], client_id)))['code']
     bad = exchange(app, client_id, code, verifier='w' * 50)
     assert bad.status_code == 400 and bad.get_json()['error'] == 'invalid_grant'
     again = exchange(app, client_id, code)                          # the failed try used it up
     assert again.get_json()['error'] == 'invalid_grant'
     other = register(app).get_json()['client_id']
-    code2 = query(allow(team['clients']['owner'], client_id).headers['Location'])['code']
+    code2 = query(sent_to(allow(team['clients']['owner'], client_id)))['code']
     assert exchange(app, other, code2).get_json()['error'] == 'invalid_grant'
 
 
 def test_a_code_expires(team, app, clock):
     import datetime
     client_id = register(app).get_json()['client_id']
-    code = query(allow(team['clients']['owner'], client_id).headers['Location'])['code']
+    code = query(sent_to(allow(team['clients']['owner'], client_id)))['code']
     clock.now = START + datetime.timedelta(minutes=oauth.CODE_MINUTES + 1)
     assert exchange(app, client_id, code).get_json()['error'] == 'invalid_grant'
 
@@ -213,7 +222,7 @@ def test_read_scope_gives_a_read_only_token(team, app):
     page = owner.get('/oauth/authorize?' + urllib.parse.urlencode(params(client_id, scope='mcp:read')))
     assert 'value="full"' not in page.get_data(as_text=True)
     resp = allow(owner, client_id, access='full', scope='mcp:read')       # asking for more is cut down to read
-    out = exchange(app, client_id, query(resp.headers['Location'])['code']).get_json()
+    out = exchange(app, client_id, query(sent_to(resp))['code']).get_json()
     assert out['scope'] == 'mcp:read'
 
 
