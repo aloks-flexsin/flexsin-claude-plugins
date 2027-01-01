@@ -1,13 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>Cairnwright</title>
-  <rect width="512" height="512" rx="112" fill="#0b0d26"/>
-  <path d="M80 430H432" fill="none" stroke="#6fa8ff" stroke-width="7" stroke-linecap="round" opacity=".9"/>
-  <path d="M84 352C83 311 172 275 277 271C382 267 422 299 424 340C425 371 337 399 243 402C150 405 85 382 84 352Z" fill="#e8dfcc"/>
-  <path d="M110 330C109 309 178 290 254 287C329 285 361 301 362 322C363 340 291 358 228 361C165 363 111 350 110 330Z" fill="#ffffff" opacity=".28"/>
-  <path d="M144 252C146 217 172 193 245 197C318 201 390 231 388 264C386 291 339 310 276 307C212 303 143 279 144 252Z" fill="#d9cfba"/>
-  <path d="M160 239C161 223 180 210 234 213C288 216 341 233 340 249C339 263 303 274 258 271C213 269 159 254 160 239Z" fill="#ffffff" opacity=".28"/>
-  <path d="M166 192C164 166 216 141 266 138C316 134 336 154 338 180C339 202 293 223 246 226C200 230 168 214 166 192Z" fill="#ffb02e"/>
-  <path d="M174 178C173 166 210 154 247 151C284 149 297 158 298 170C299 180 262 192 231 194C200 196 175 189 174 178Z" fill="#fff3d6" opacity=".28"/>
-  <path d="M210 119C212 100 229 86 260 89C291 91 316 109 314 129C312 146 290 158 262 156C234 153 209 137 210 119Z" fill="#efe7d6"/>
-  <path d="M214 111C215 102 226 96 248 98C269 100 287 109 286 117C285 125 268 130 251 129C233 127 213 119 214 111Z" fill="#ffffff" opacity=".28"/>
+  <title>Central: Auto-Runner</title>
+  <rect width="512" height="512" rx="112" fill="#102A43"/>
+  <path d="M92 138H156L250 256M92 256H250M92 374H156L250 256" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="296" y="192" width="128" height="128" rx="28" fill="#F97316"/>
 </svg>

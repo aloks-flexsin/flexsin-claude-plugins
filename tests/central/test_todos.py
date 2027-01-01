@@ -599,6 +599,7 @@ def test_cards_carry_status_and_shade_classes(world, conn):
     shades = {r['title']: r['shade'] for r in todos.all_of(conn, me, NOW + datetime.timedelta(hours=1))}
     assert [shades['P%s' % p] for p in (1, 2, 3, 4, None)] == ['p1', 'p2', 'p3', 'p4', 'p0']
     assert [shades['Wait %d' % a] for a in (0, 2, 5)] == ['w0', 'w1', 'w2']
+    world['clients']['owner'].application.config['CLOCK'] = lambda: NOW + datetime.timedelta(hours=1)      # else the done card is archived once 30 days pass
     page = world['clients']['owner'].get('/todos').get_data(as_text=True)
     assert 'todo-card s-todo p1' in page and 'todo-card s-doing' in page and 'todo-card s-done' in page
     assert 'todo-card s-waiting w' in page and 'todo-col col-waiting' in page

@@ -1,9 +1,9 @@
-Third-party code in static/site/cairnwright.js
-==============================================
+Third-party code in static/site/scene.js
+========================================
 
 three.js 0.170.0 (r170), https://threejs.org, MIT licence. The bundle contains the parts of three.js the scene uses,
 minified and with three's built-in shader library (ShaderChunk, UniformsLib, ShaderLib) trimmed away: the scene uses
-only its own shaders, kept in site-src/src/shaders.js. Everything else in the bundle is the Cairnwright scene,
+only its own shaders, kept in site-src/src/shaders.js. Everything else in the bundle is the scene itself,
 written for this service (site-src/src/*.js).
 
 Built with esbuild 0.28.2 (build tool only; no esbuild code is in the bundle). Rebuild: see site-src/ and the

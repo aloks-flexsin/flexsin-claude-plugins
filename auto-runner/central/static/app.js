@@ -1,4 +1,4 @@
-/* Cairnwright (auto-runner central): small enhancements. Every page works without this file (CSP: script-src 'self'). */
+/* Central: Auto-Runner: small enhancements. Every page works without this file (CSP: script-src 'self'). */
 (function () {
   "use strict";
 

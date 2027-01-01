@@ -1,6 +1,6 @@
-# Using Cairnwright (the central service)
+# Using Central: Auto-Runner (the central service)
 
-Cairnwright, the central service, is a small website where an unattended run's **blockers** (questions the runner cannot decide alone)
+Central: Auto-Runner, the central service, is a small website where an unattended run's **blockers** (questions the runner cannot decide alone)
 show up and are answered away from the terminal. The runner picks the answer up and carries on with that item.
 
 **Status: unverified against the live service.** Every step below is tested only against the real app on SQLite through

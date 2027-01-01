@@ -18,7 +18,7 @@ def test_frontmatter_names_the_skill_and_leaves_chat_invocation_on():
     head, _ = parts()
     assert re.search(r'^name: auto-runner$', head, re.M) and 'argument-hint:' in head
     assert 'disable-model-invocation' not in head and 'user-invocable' not in head
-    description = re.search(r'^description: (.*)$', head, re.M).group(1)
+    description = re.search(r'^description: (.*)$', head, re.M).group(1).strip('"')
     assert description.startswith('Pick up a task') and 'T-12' in description
 
 
@@ -88,8 +88,8 @@ def test_the_hook_points_to_the_one_command():
 
 def test_command_frontmatter_values_with_a_colon_are_quoted_so_the_file_still_parses():
     # an unparseable header makes Claude Code drop every field of the file, user-invocable: false included
-    for f in sorted((ROOT / 'commands').glob('*.md')):
+    for f in sorted((ROOT / 'commands').glob('*.md')) + sorted((ROOT / 'skills').glob('*/SKILL.md')):
         head = f.read_text(encoding='utf-8').split('---', 2)[1]
-        for line in head.strip().splitlines():
+        for line in re.findall(r'^[\w-]+: .*$', head, re.M):
             value = line.split(': ', 1)[1]
             assert not (': ' in value or value.startswith(('[', '(', '<'))) or value.startswith('"'), (f.name, line)

@@ -1,378 +1,229 @@
-// The trail as a three.js scene. Everything is procedural: instanced stones, a few thousand star points, line
-// frames, one 2D-canvas texture for the ground. `update(u, t)` is a pure function of the scroll position `u`
-// (0..1, station k sits at k/6) and the clock `t`, so a still frame at a station is the same every time.
+// The production line as a three.js scene: tasks wait in a queue, each is built in its own bay, all pass one test gate,
+// one waits for a person's answer, and finished work is stacked at the end. Everything is procedural: rounded boxes,
+// soft shadow quads and a floor. `update(u, t)` is a pure function of the scroll position `u` (0..1, stop k sits at k/6)
+// and the clock `t`, so a still frame at a stop is the same every time.
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, ConeGeometry, DoubleSide,
-  Euler, Float32BufferAttribute, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineSegments,
-  LinearFilter, Matrix4, Mesh, Object3D, PerspectiveCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial,
-  SphereGeometry, Vector3,
+  CatmullRomCurve3, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry,
+  Quaternion, Scene, ShaderMaterial, Vector3,
 } from "three";
-import { clamp, lerp, rng, smooth } from "./util.js";
-import { CAIRN, RIDGE_Z, X_MAX, X_MIN, Z_MAX, Z_MIN, terrainH, trailX } from "./terrain.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { clamp, lerp, smooth } from "./util.js";
 import * as S from "./shaders.js";
 
-export const STOPS = 6;                                  // keyframes 0..6: hero, five stations, the wide shot
-const LANES = [-9, 0, 9];
-const LANTERN_Z = -48;
-const CHAMBER_Z0 = -57, CHAMBER_Z1 = -96;
+export const STOPS = 6;                                  // keyframes 0..6: hero, five steps, the whole line
+const LANES = [-4.4, 0, 4.4];
+const BLOCK = [2.2, 0.8, 1.6];
+const TRAY = 0.3;                                        // height of a bay's and the stack's base
+const BAY_X = -4, GATE_X = 7.5, STACK_X = 20, QUEUE_X = -17, QUEUE_STEP = 3.1;
+const FLOOR = [0.969, 0.976, 0.988];                     // #F7F9FC, the page's background (site.css --ground)
+const IDLE = [0.855, 0.894, 0.933], DONE = [0.090, 0.420, 0.604], WAIT = [0.976, 0.451, 0.086];
+const NAVY = [0.063, 0.165, 0.263], WHITE = [1, 1, 1];
 
 // camera position and the point it looks at, per keyframe
 const KEYS = [
-  { p: [7, 7.5, 20], t: [-3, 6.5, -30] },                // 0 hero: the field above the lantern line
-  { p: [9, 6.0, -10], t: [0, 4.0, -44] },                // 1 queue
-  { p: [-20, 7.5, -48], t: [0, 1.6, -78] },              // 2 worktree: three chambers from above and aside
-  { p: [-17, 3.1, -64], t: [-9, 1.8, -75] },             // 3 tests: lane 0 close
-  { p: [22, 4.4, -57], t: [9, 1.9, -72] },               // 4 blocker: lane 2
-  { p: [-10, CAIRN.y + 3.4, -139], t: [CAIRN.x, CAIRN.y + 4.2, CAIRN.z] },   // 5 cairn
-  { p: [36, 21, -108], t: [CAIRN.x - 4, CAIRN.y + 8, CAIRN.z - 6] },   // 6 the wide shot
+  { p: [34, 22, 42], t: [10.5, 0, 0] },                    // 0 hero: bays, gate and stack at work
+  { p: [-9, 12, 25], t: [-20, 0, 0] },                   // 1 queue
+  { p: [7, 14, 24], t: [-4, 0, 0] },                     // 2 worktree: three bays
+  { p: [22, 9.5, 20], t: [7.5, 1, 0] },                  // 3 tests: the gate
+  { p: [5, 9, 20], t: [-4, 0.4, 3.4] },                  // 4 question: the bay that waits
+  { p: [32, 10, 20], t: [19, 1, 0] },                    // 5 merge: the stack
+  { p: [35, 26, 42], t: [11, 0, 0] },                    // 6 the whole line, done
 ];
 const camCurve = new CatmullRomCurve3(KEYS.map(k => new Vector3(...k.p)), false, "centripetal");
 const lookCurve = new CatmullRomCurve3(KEYS.map(k => new Vector3(...k.t)), false, "centripetal");
 
-const V3 = (x, y, z) => new Vector3(x, y, z);
-const MAP_W = 1024, MAP_H = 1408;
+// When each task moves: [leaves the queue, in its bay, leaves the bay, at the gate, over the stack, set down].
+// Row = wave, column = lane. The first task of the last lane stops at WAIT_FROM and goes on at WAIT_TO; the other lanes
+// keep working meanwhile.
+const WAIT_FROM = 0.57, WAIT_TO = 0.735;
+const TIMES = [
+  [[0.185, 0.27, 0.43, 0.49, 0.57, 0.60], [0.20, 0.285, 0.455, 0.515, 0.59, 0.62], [0.215, 0.30, 0.745, 0.79, 0.845, 0.865]],
+  [[0.50, 0.58, 0.68, 0.72, 0.765, 0.785], [0.52, 0.60, 0.70, 0.74, 0.785, 0.805], [0.80, 0.84, 0.875, 0.90, 0.93, 0.945]],
+  [[0.72, 0.775, 0.84, 0.865, 0.895, 0.91], [0.74, 0.795, 0.86, 0.885, 0.91, 0.925], [0.88, 0.91, 0.925, 0.94, 0.965, 0.98]],
+];
 
-function groundTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = MAP_W; canvas.height = MAP_H;
-  const g = canvas.getContext("2d");
-  const rnd = rng(7);
-  const px = x => ((x - X_MIN) / (X_MAX - X_MIN)) * MAP_W;
-  const py = z => ((Z_MAX - z) / (Z_MAX - Z_MIN)) * MAP_H;
-  g.fillStyle = "#0b0d26"; g.fillRect(0, 0, MAP_W, MAP_H);
-  for (let i = 0; i < 36000; i++) {                      // fine grit
-    const a = 0.04 + rnd() * 0.08, l = rnd();           // one lightness per speck: the hue stays that of the ground
-    g.fillStyle = "rgba(" + (90 + l * 70 | 0) + "," + (96 + l * 70 | 0) + "," + (140 + l * 70 | 0) + "," + a + ")";
-    g.fillRect(rnd() * MAP_W, rnd() * MAP_H, 1 + rnd() * 2.4, 1 + rnd() * 2);
-  }
-  const trail = [];
-  for (let z = Z_MAX; z >= Z_MIN; z -= 2) trail.push([px(trailX(z)), py(z)]);
-  const stroke = (w, a) => {
-    g.strokeStyle = "rgba(196,188,168," + a + ")"; g.lineWidth = w; g.lineCap = "round"; g.lineJoin = "round";
-    g.beginPath(); trail.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
-  };
-  stroke(26, 0.05); stroke(16, 0.08); stroke(8, 0.14);     // worn limestone path, soft edges
-  for (let i = 0; i < 2600; i++) {                         // pebbles along it, all the same warm bone, only lightness varies
-    const p = trail[rnd() * trail.length | 0];
-    const x = p[0] + (rnd() - 0.5) * 40, y = p[1] + (rnd() - 0.5) * 10;
-    const l = 0.55 + rnd() * 0.45;
-    g.fillStyle = "rgba(" + (190 * l | 0) + "," + (180 * l | 0) + "," + (155 * l | 0) + "," + (0.1 + rnd() * 0.16) + ")";
-    g.beginPath(); g.ellipse(x, y, 0.8 + rnd() * 1.5, 0.6 + rnd() * 0.9, rnd() * 3, 0, 6.3); g.fill();
-  }
-  const tex = new CanvasTexture(canvas);
-  tex.minFilter = LinearFilter; tex.magFilter = LinearFilter; tex.generateMipmaps = false;
-  return tex;
+// What the hero shows before the journey starts: work already in the bays, at the gate and on the stack. It fades while
+// the camera turns to the queue. [x, layer or -1 on the floor, z, done]
+const EARLIER = [[BAY_X, 0, 0, 0], [BAY_X, 0, 1, 0], [BAY_X, 0, 2, 0], [GATE_X + 4.2, -1, 0, 1], [GATE_X - 4.2, -1, 2, 0],
+  [STACK_X, 0, 3, 1], [STACK_X, 0, 4, 1], [STACK_X, 0, 5, 1], [STACK_X, 1, 3, 1]];
+const EARLIER_GONE = 0.15;
+
+const mixed = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
+// position along [[u, x, y, z], ...]: eased between the points
+function along(points, u, out) {
+  const last = points[points.length - 1];
+  if (u >= last[0]) return out.set(last[1], last[2], last[3]);
+  let i = 1;
+  while (i < points.length && u > points[i][0]) i++;
+  const a = points[i - 1], b = points[i], t = clamp((u - a[0]) / (b[0] - a[0])), e = lerp(t, t * t * (3 - 2 * t), 0.7);
+  return out.set(lerp(a[1], b[1], e), lerp(a[2], b[2], e), lerp(a[3], b[3], e));
 }
 
-// segments of a chamber's light frame: four long edges and a rib every few metres
-function frameSegments(w, h, len, ribs) {
-  const a = [];
-  const seg = (x0, y0, z0, x1, y1, z1) => a.push(x0, y0, z0, x1, y1, z1);
-  const hw = w / 2, hl = len / 2;
-  for (const x of [-hw, hw]) for (const y of [0, h]) seg(x, y, -hl, x, y, hl);
-  for (let i = 0; i <= ribs; i++) {
-    const z = -hl + (len * i) / ribs;
-    seg(-hw, 0, z, hw, 0, z); seg(hw, 0, z, hw, h, z); seg(hw, h, z, -hw, h, z); seg(-hw, h, z, -hw, 0, z);
-  }
-  return new Float32BufferAttribute(a, 3);
-}
-
-// piecewise smooth progress along a stone's path: anchors [[u, param], ...]
-function along(anchors, u) {
-  if (u <= anchors[0][0]) return anchors[0][1];
-  for (let i = 1; i < anchors.length; i++) {
-    const [u1, p1] = anchors[i], [u0, p0] = anchors[i - 1];
-    if (u <= u1) {
-      const t = clamp((u - u0) / (u1 - u0));
-      return lerp(p0, p1, lerp(t, t * t * (3 - 2 * t), 0.55));
-    }
-  }
-  return anchors[anchors.length - 1][1];
-}
-
-export function createWorld({ lite, narrow, dpr }) {
+export function createWorld({ lite }) {
   const disposables = [];
   const own = o => (disposables.push(o), o);
   const scene = new Scene();
-  const camera = new PerspectiveCamera(50, 1, 0.3, 700);
-
-  // uniforms every material shares (one object each, so one assignment updates them all)
-  const U = {
-    uTime: { value: 0 }, uFog: { value: 0.0105 }, uFogColor: { value: V3(0.07, 0.085, 0.225) },
-    uMoon: { value: V3(-0.4, 0.7, 0.5).normalize() }, uMoonSky: { value: V3(-0.5, 0.42, -0.75).normalize() },
-    uLantern: { value: V3(0, 0.6, LANTERN_Z) }, uPulse: { value: 0.8 }, uGlow: { value: 0 },
-  };
+  const camera = new PerspectiveCamera(30, 1, 1, 300);
+  const U = { uFloor: { value: new Vector3(...FLOOR) }, uTime: { value: 0 } };
   const mat = (vertexShader, fragmentShader, uniforms = {}, extra = {}) =>
     own(new ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...U, ...uniforms }, ...extra }));
-  const additive = { transparent: true, depthWrite: false, blending: AdditiveBlending, premultipliedAlpha: true };
+  const glass = { transparent: true, depthWrite: false };
+  const m4 = new Matrix4(), q = new Quaternion(), pos = new Vector3(), scl = new Vector3(), one = new Vector3(1, 1, 1);
 
-  // ---- sky and stars
-  const sky = new Mesh(own(new SphereGeometry(400, 32, 16)), mat(S.SKY_VERT, S.SKY_FRAG, {}, { side: BackSide, depthWrite: false }));
-  sky.renderOrder = -10; sky.frustumCulled = false;
-  scene.add(sky);
+  // ---- the floor and its three lanes
+  const fg = own(new PlaneGeometry(400, 300)); fg.rotateX(-Math.PI / 2);
+  const floor = new Mesh(fg, mat(S.FLOOR_VERT, S.FLOOR_FRAG,
+    { uLanes: { value: new Vector3(...LANES) }, uEnds: { value: { x: -54, y: STACK_X - 4 } } }));
+  floor.renderOrder = -3;
+  scene.add(floor);
 
-  const starCount = lite ? 650 : 1700;
-  const rs = rng(99), sp = [], ss = [], sd = [];
-  for (let i = 0; i < starCount; i++) {
-    const y = Math.pow(rs(), 0.7), a = rs() * 6.2832, r = Math.sqrt(1 - y * y);
-    sp.push(Math.cos(a) * r * 330, y * 330 - 8, Math.sin(a) * r * 330);
-    ss.push(0.9 + Math.pow(rs(), 3) * 2.4); sd.push(rs());
-  }
-  const starGeo = own(new BufferGeometry());
-  starGeo.setAttribute("position", new Float32BufferAttribute(sp, 3));
-  starGeo.setAttribute("aSize", new Float32BufferAttribute(ss, 1));
-  starGeo.setAttribute("aSeed", new Float32BufferAttribute(sd, 1));
-  const starAmount = { value: 0.4 };
-  const stars = new Points(starGeo, mat(S.POINTS_VERT, S.POINTS_FRAG, { uPx: { value: dpr }, uStar: { value: 1 }, uColor: { value: V3(0.95, 0.96, 1) }, uAmount: starAmount }, additive));
-  stars.frustumCulled = false; stars.renderOrder = -9;
-  scene.add(stars);
+  // ---- solid boxes, one instanced mesh per shape: `set` places one and gives it a colour and a mark
+  const solids = (geometry, n) => {
+    own(geometry);
+    const color = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    const mark = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    geometry.setAttribute("aColor", color); geometry.setAttribute("aMark", mark);
+    const mesh = own(new InstancedMesh(geometry, solidMat, n));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return {
+      set(i, p, c, marks, alpha = 1, s = one) {
+        mesh.setMatrixAt(i, m4.compose(p, q, s));
+        color.setXYZ(i, ...c); mark.setXYZW(i, ...marks, alpha);
+      },
+      flush() { mesh.instanceMatrix.needsUpdate = true; color.needsUpdate = true; mark.needsUpdate = true; },
+    };
+  };
+  const solidMat = mat(S.SOLID_VERT, S.SOLID_FRAG);
+  const round = lite ? 2 : 4;
 
-  // ---- the ground
-  const groundMap = own(groundTexture());
-  const tg = own(new PlaneGeometry(X_MAX - X_MIN, Z_MAX - Z_MIN, lite ? 60 : 110, lite ? 90 : 160));
-  tg.rotateX(-Math.PI / 2); tg.translate(0, 0, (Z_MIN + Z_MAX) / 2);
-  const terrain = new Mesh(tg, mat(S.TERRAIN_VERT, S.TERRAIN_FRAG, { uMap: { value: groundMap } }));
-  terrain.frustumCulled = false;
-  scene.add(terrain);
+  // ---- soft shadows
+  const WAITING = lite ? 9 : 18, TASKS = 9;
+  const E0 = TASKS + WAITING, shadowN = E0 + EARLIER.length + 7;
+  const sg = own(new PlaneGeometry(1, 1)); sg.rotateX(-Math.PI / 2);
+  const shadowData = new InstancedBufferAttribute(new Float32Array(shadowN * 4), 4);
+  sg.setAttribute("aShadow", shadowData);
+  const shadows = own(new InstancedMesh(sg, mat(S.SHADOW_VERT, S.SHADOW_FRAG, {}, glass), shadowN));
+  shadows.frustumCulled = false; shadows.renderOrder = 1;
+  scene.add(shadows);
+  const shadow = (i, x, y, z, hw, hd, blur, strength) => {
+    shadows.setMatrixAt(i, m4.makeTranslation(x, y, z)); shadowData.setXYZW(i, hw, hd, blur, strength);
+  };
 
-  // ---- the lantern line
-  const lanternXs = [];
-  for (let x = -16; x <= 16.01; x += 2.2) lanternXs.push(x);
-  const lg = own(new BufferGeometry());
-  lg.setAttribute("position", new Float32BufferAttribute(lanternXs.flatMap(x => [x, 0.55, LANTERN_Z]), 3));
-  lg.setAttribute("aSize", new Float32BufferAttribute(lanternXs.map(() => 2.1), 1));
-  lg.setAttribute("aSeed", new Float32BufferAttribute(lanternXs.map((_, i) => i * 0.37), 1));
-  const pointScale = { value: 600 };
-  const lanterns = new Points(lg, mat(S.POINTS_VERT, S.POINTS_FRAG, { uPx: pointScale, uStar: { value: 0 }, uColor: { value: V3(1, 0.86, 0.6) }, uAmount: { value: 1 } }, additive));
-  lanterns.frustumCulled = false;
-  scene.add(lanterns);
-  const pg = own(new PlaneGeometry(38, 6)); pg.rotateX(-Math.PI / 2);
-  const pool = new Mesh(pg, mat(S.POOL_VERT, S.POOL_FRAG, { uAmount: { value: 1 } }, additive));
-  pool.position.set(0, 0.1, LANTERN_Z); pool.renderOrder = 1;
-  scene.add(pool);
-
-  // ---- the queue: rough stones falling toward the lantern line
-  const fieldN = lite ? 190 : 470;
-  const stoneGeo = own(new IcosahedronGeometry(1, lite ? 1 : 2));
-  const heroGeo = own(new IcosahedronGeometry(1, lite ? 2 : 3));
-  const fieldMat = mat(S.STONE_VERT, S.STONE_FRAG, { uDrift: { value: 1 } });
-  const field = new InstancedMesh(stoneGeo, fieldMat, fieldN);
-  field.frustumCulled = false;
-  {
-    const r = rng(2024), m = new Matrix4(), q = new Quaternion(), e = new Euler(), pos = new Vector3(), sc = new Vector3();
-    const data = new Float32Array(fieldN * 4);
-    for (let i = 0; i < fieldN; i++) {
-      const s = 0.22 + Math.pow(r(), 2.2) * 0.85;
-      pos.set((r() - 0.5) * 64, r() * 26, -8 - r() * 56);
-      e.set(r() * 6, r() * 6, r() * 6); q.setFromEuler(e); sc.setScalar(s);
-      m.compose(pos, q, sc); field.setMatrixAt(i, m);
-      data.set([r() * 10, 0.35 + r() * 0.8, 0.82 + r() * 0.18, 0], i * 4);
-    }
-    stoneGeo.setAttribute("aData", new InstancedBufferAttribute(data, 4));
-  }
-  scene.add(field);
-
-  // ---- three chambers, each its own lane
-  const chambers = LANES.map((x, lane) => {
-    const g = new Object3D();
-    const len = CHAMBER_Z0 - CHAMBER_Z1, midZ = (CHAMBER_Z0 + CHAMBER_Z1) / 2;
-    g.position.set(x, 0, midZ);
-    const hot = { value: 0 };
-    const eg = own(new BufferGeometry()); eg.setAttribute("position", frameSegments(7, 5, len, 6));
-    const edges = new LineSegments(eg, mat(S.EDGE_VERT, S.EDGE_FRAG, { uHot: hot }, additive));
-    edges.frustumCulled = false;
-    const bg = own(new BoxGeometry(7, 5, len)); bg.translate(0, 2.5, 0);
-    bg.setIndex(Array.from(bg.index.array).slice(0, 18));      // two walls and the roof: the ends stay open
-    const glass = new Mesh(bg, mat(S.GLASS_VERT, S.GLASS_FRAG, { uHot: hot }, { ...additive, side: DoubleSide }));
-    glass.frustumCulled = false; glass.renderOrder = 2;
-    const sg = own(new PlaneGeometry(6.8, 4.9));
-    const sweepAlpha = { value: 0 };
-    const sweep = new Mesh(sg, mat(S.GLASS_VERT, S.SWEEP_FRAG, { uAlpha: sweepAlpha }, { ...additive, side: DoubleSide }));
-    sweep.position.set(x, 2.5, midZ); sweep.renderOrder = 3; sweep.visible = false;
-    g.add(edges, glass);
-    scene.add(g, sweep);
-    return { hot, sweep, sweepAlpha };
+  // ---- the three bays, the base of the stack and the gate
+  const noMark = [0, 0, 0];
+  const bays = solids(new RoundedBoxGeometry(6.4, TRAY, 3.3, round, 0.14), 3);
+  const rims = solids(new RoundedBoxGeometry(6.4, 0.62, 0.16, 2, 0.07), 6);
+  LANES.forEach((z, i) => {
+    bays.set(i, pos.set(BAY_X, TRAY / 2, z), WHITE, noMark);
+    rims.set(i * 2, pos.set(BAY_X, 0.31, z - 1.6), [0.63, 0.78, 0.87], noMark);
+    rims.set(i * 2 + 1, pos.set(BAY_X, 0.31, z + 1.6), [0.63, 0.78, 0.87], noMark);
+    shadow(E0 + EARLIER.length + i, BAY_X + 0.2, 0.02, z + 0.2, 3.2, 1.65, 0.7, 0.2);
   });
+  bays.flush(); rims.flush();
+  const base = solids(new RoundedBoxGeometry(4.6, TRAY, 7.4, round, 0.14), 1);
+  base.set(0, pos.set(STACK_X, TRAY / 2, 0), WHITE, noMark); base.flush();
+  shadow(E0 + EARLIER.length + 3, STACK_X + 0.2, 0.02, 0.2, 2.3, 3.7, 0.9, 0.22);
+  const posts = solids(new RoundedBoxGeometry(0.5, 3.6, 0.5, round, 0.1), 2);
+  posts.set(0, pos.set(GATE_X, 1.8, -6.9), NAVY, noMark); posts.set(1, pos.set(GATE_X, 1.8, 6.9), NAVY, noMark); posts.flush();
+  shadow(E0 + EARLIER.length + 4, GATE_X + 0.1, 0.02, -6.8, 0.25, 0.25, 0.5, 0.3);
+  shadow(E0 + EARLIER.length + 5, GATE_X + 0.1, 0.02, 7.0, 0.25, 0.25, 0.5, 0.3);
+  const beam = solids(new RoundedBoxGeometry(0.5, 0.5, 14.3, round, 0.1), 1);
+  beam.set(0, pos.set(GATE_X, 3.6, 0), NAVY, noMark); beam.flush();
+  const sheetAmount = { value: 0 };
+  const sheetGeo = own(new PlaneGeometry(1, 1)); sheetGeo.rotateY(Math.PI / 2);
+  const sheet = new Mesh(sheetGeo, mat(S.LOCAL_VERT, S.SHEET_FRAG, { uAmount: sheetAmount }, { ...glass, side: 2 }));
+  sheet.position.set(GATE_X, 1.7, 0); sheet.scale.set(1, 3.4, 13.4); sheet.renderOrder = 3;
+  scene.add(sheet);
 
-  // ---- the stones that make the journey: lane L, wave w; their paths and timings
-  const HERO_N = 9;
-  const heroMat = mat(S.STONE_VERT, S.STONE_FRAG, { uDrift: { value: 0 } });
-  const heroes = new InstancedMesh(heroGeo, heroMat, HERO_N);
-  heroes.frustumCulled = false;
-  const heroData = new Float32Array(HERO_N * 4);
-  const dataAttr = new InstancedBufferAttribute(heroData, 4);
-  heroGeo.setAttribute("aData", dataAttr);
-  scene.add(heroes);
-
-  const P_T = 2 / 6;                                         // the curve parameter of the test zone
-  const BLOCKED = 2;                                         // lane 2, wave 0 is the stone that stops
-  const U_HOLD = 0.585, U_RESUME = 0.755;
-  const stones = [];
-  for (let w = 0; w < 3; w++) for (let L = 0; L < 3; L++) {
-    const i = w * 3 + L, x = LANES[L];
-    const start = 0.26 + 0.012 * L + 0.045 * w;
-    const mx = lerp(x, trailX(-130), 0.7);
-    const pts = [V3(x + (w - 1) * 2.2, 0.8, LANTERN_Z + 0.6), V3(x, 1.4, -59), V3(x, 1.5, -74), V3(x, 1.4, -95),
-      V3(mx, terrainH(mx, -130) + 1.2, -130), null, null];
-    let anchors = [[start, 0], [start + 0.08, 1 / 6], [start + 0.24, P_T], [start + 0.30, 3 / 6], [start + 0.36, 4 / 6], [start + 0.40, 5 / 6], [start + 0.44, 1]];
-    let hold = null;
-    if (L === 2) {                                           // the blocked lane: the first stone stops, the others queue behind it
-      const pH = 1 / 6 + (1 / 6) * [0.72, 0.42, 0.12][w];
-      const reach = U_HOLD + 0.015 * w, resume = U_RESUME + 0.014 * w;
-      hold = { p: pH };
-      anchors = [[start, 0], [start + 0.08, 1 / 6], [reach, pH], [resume, pH], [resume + 0.05, P_T], [resume + 0.10, 3 / 6],
-        [resume + 0.14, 4 / 6], [resume + 0.17, 5 / 6], [resume + 0.21, 1]];
-    }
-    stones.push({ i, L, w, pts, anchors, hold, seed: 0.13 + i * 0.173, curve: null, slot: null });
+  // ---- the tasks: nine that make the journey, and more that wait behind them
+  const tasks = solids(new RoundedBoxGeometry(...BLOCK, round, 0.13), E0 + EARLIER.length);
+  const onFloor = BLOCK[1] / 2 + 0.02, onTray = TRAY + BLOCK[1] / 2 + 0.01;
+  for (let i = 0; i < WAITING; i++) {
+    const row = 3 + Math.floor(i / 3), x = QUEUE_X - row * QUEUE_STEP, fade = 1 - smooth(4, 10, row);
+    tasks.set(TASKS + i, pos.set(x, onFloor, LANES[i % 3]), IDLE, [1, 0, 0], fade);
+    shadow(TASKS + i, x + 0.12, 0.03, LANES[i % 3] + 0.12, 1.1, 0.8, 0.5, 0.22 * fade);
   }
-  // the cairn: stones sorted by the time they arrive; the first to arrive is the biggest and lowest
-  const order = stones.slice().sort((a, b) => b.anchors[b.anchors.length - 1][0] - a.anchors[a.anchors.length - 1][0]).reverse();
-  let stackY = 0;
-  const slots = order.map((s, rank) => {
-    const r = 1.25 * Math.pow(0.88, rank), hh = r * 0.8;
-    const slot = { r, x: CAIRN.x + (rank % 2 ? 0.1 : -0.12) * r, y: CAIRN.y + stackY + hh + 0.05, z: CAIRN.z + ((rank % 3) - 1) * 0.07 * r };
-    stackY += hh * 1.85;
-    s.slot = slot;
-    return slot;
+  const line = [];
+  for (let w = 0; w < 3; w++) for (let L = 0; L < 3; L++) line.push({ i: w * 3 + L, L, w, at: TIMES[w][L] });
+  line.slice().sort((a, b) => a.at[5] - b.at[5]).forEach((s, rank) => {       // the stack fills from the bottom
+    const z = LANES[s.L], sx = STACK_X, sy = onTray + Math.floor(rank / 3) * (BLOCK[1] + 0.04), sz = ((rank % 3) - 1) * (BLOCK[2] + 0.14);
+    const x0 = QUEUE_X - s.w * QUEUE_STEP, [out, bay, leave, gate, over, down] = s.at;
+    s.layer = Math.floor(rank / 3);
+    s.points = [[0, x0, onFloor, z], [out, x0, onFloor, z], [lerp(out, bay, 0.55), BAY_X - 4.8, onTray + 0.1, z], [bay, BAY_X, onTray, z],
+      [leave, BAY_X, onTray, z], [lerp(leave, gate, 0.5), BAY_X + 5, onTray + 0.1, z], [gate, GATE_X, onFloor + 0.05, z],
+      [lerp(gate, over, 0.5), GATE_X + 5.5, onFloor + 1.1, lerp(z, sz, 0.45)], [over, sx, sy + 1.5, sz], [down, sx, sy, sz]];
   });
-  stones.forEach(s => {
-    s.pts[5] = V3(s.slot.x, s.slot.y + 3.4 + s.slot.r, s.slot.z + 2.2);
-    s.pts[6] = V3(s.slot.x, s.slot.y, s.slot.z);
-    s.pts[4].y = terrainH(s.pts[4].x, s.pts[4].z) + 1.2;
-    s.curve = new CatmullRomCurve3(s.pts, false, "centripetal");
-    heroData.set([s.seed, 0, 1, 0], s.i * 4);
-  });
-  const holdAt = stones[BLOCKED].curve.getPoint(stones[BLOCKED].hold.p);
+  const WAITER = 2;                                          // wave 0, last lane
 
-  // an amber glow behind the blocked stone, and the ember it leaves on the cairn
-  const gg = own(new BufferGeometry());
-  gg.setAttribute("position", new Float32BufferAttribute([0, 0, 0], 3));
-  gg.setAttribute("aSize", new Float32BufferAttribute([7], 1));
-  gg.setAttribute("aSeed", new Float32BufferAttribute([0.2], 1));
-  const glowAmount = { value: 0 };
-  const amberGlow = new Points(gg, mat(S.POINTS_VERT, S.POINTS_FRAG, { uPx: pointScale, uStar: { value: 0 }, uColor: { value: V3(1, 0.62, 0.14) }, uAmount: glowAmount }, additive));
-  amberGlow.frustumCulled = false; amberGlow.renderOrder = 4;
-  scene.add(amberGlow);
+  // the ring around the task that waits, and the answer: a small navy tile with a check that comes to it
+  const rg = own(new PlaneGeometry(6, 5)); rg.rotateX(-Math.PI / 2);
+  const ringAmount = { value: 0 };
+  const ring = new Mesh(rg, mat(S.LOCAL_VERT, S.RING_FRAG, { uAmount: ringAmount }, glass));
+  ring.position.set(BAY_X, TRAY + 0.02, LANES[2]); ring.renderOrder = 2;
+  scene.add(ring);
+  const answer = solids(new RoundedBoxGeometry(1.3, 0.34, 1.1, round, 0.1), 1);
 
-  // ---- the person who answers a blocker: a small figure with a lantern
-  const figure = new Object3D();
-  const figMat = mat(S.FIGURE_VERT, S.FIGURE_FRAG, { uColor: { value: V3(0.42, 0.44, 0.58) }, uGlowAmount: { value: 0 }, uMoonLit: { value: 1 } });
-  const lampMat = mat(S.FIGURE_VERT, S.FIGURE_FRAG, { uColor: { value: V3(1, 0.9, 0.7) }, uGlowAmount: { value: 0.9 }, uMoonLit: { value: 0 } });
-  const body = new Mesh(own(new ConeGeometry(0.5, 1.75, 10)), figMat); body.position.y = 0.88;
-  const head = new Mesh(own(new SphereGeometry(0.2, 12, 8)), figMat); head.position.y = 1.95;
-  const lamp = new Mesh(own(new SphereGeometry(0.11, 10, 8)), lampMat); lamp.position.set(0.62, 1.1, 0.12);
-  const lg2 = own(new BufferGeometry());
-  lg2.setAttribute("position", new Float32BufferAttribute([0.62, 1.1, 0.12], 3));
-  lg2.setAttribute("aSize", new Float32BufferAttribute([2.2], 1));
-  lg2.setAttribute("aSeed", new Float32BufferAttribute([0.5], 1));
-  const lampGlow = { value: 0.8 };
-  const lampPoint = new Points(lg2, mat(S.POINTS_VERT, S.POINTS_FRAG, { uPx: pointScale, uStar: { value: 0 }, uColor: { value: V3(1, 0.86, 0.6) }, uAmount: lampGlow }, additive));
-  lampPoint.frustumCulled = false;
-  figure.add(body, head, lamp, lampPoint);
-  figure.visible = false;
-  scene.add(figure);
-
-  // ---- per-frame state
-  const m4 = new Matrix4(), qt = new Quaternion(), eu = new Euler(), ps = new Vector3(), sc = new Vector3();
-  const look = new Vector3(), pos = new Vector3(), right = new Vector3(), upv = new Vector3();
   let sides = new Array(STOPS + 1).fill(1);
   let aspect = 1, width = 1, height = 1;
-
-  function updateStones(u, t) {
-    const tmp = new Vector3();
-    let ember = 0, emberPos = null;
-    for (const s of stones) {
-      const p = along(s.anchors, u);
-      s.curve.getPoint(clamp(p), tmp);
-      const settle = smooth(0.82, 1, p);
-      const bob = (1 - smooth(0, 0.02, p)) * Math.sin(t * 1.1 + s.i * 1.7) * 0.1;
-      ps.set(tmp.x, tmp.y + bob, tmp.z);
-      const r = s.slot.r;
-      eu.set(0.2 + s.seed * 2, s.seed * 6.2 + p * 3.2 * (1 - settle), 0.1 * s.seed * 4);
-      qt.setFromEuler(eu); sc.setScalar(lerp(0.78 + 0.18 * s.seed, r, smooth(0.4, 1, p)));
-      m4.compose(ps, qt, sc); heroes.setMatrixAt(s.i, m4);
-      const rough = 1 - smooth(P_T - 0.03, P_T + 0.03, p);
-      let amber = 0;
-      if (s.i === BLOCKED) {
-        amber = smooth(U_HOLD - 0.035, U_HOLD + 0.02, u) * (1 - smooth(U_RESUME, U_RESUME + 0.03, u));
-        ember = smooth(U_RESUME, U_RESUME + 0.05, u) * 0.3;
-        amber = Math.max(amber, ember);
-        emberPos = ps.clone();
-      }
-      heroData[s.i * 4 + 2] = rough; heroData[s.i * 4 + 3] = amber;
-      // the frame of light that sweeps the stone as it is tested
-      const sw = smooth(P_T - 0.045, P_T + 0.045, p);
-      const ch = chambers[s.L];
-      if (sw > 0 && sw < 1) {
-        ch.sweep.visible = true;
-        ch.sweep.position.z = tmp.z + 4.2 - 8.4 * sw;
-        ch.sweepAlpha.value = Math.sin(Math.PI * sw);
-      }
-    }
-    heroes.instanceMatrix.needsUpdate = true;
-    dataAttr.needsUpdate = true;
-    return { emberPos, amberNow: heroData[BLOCKED * 4 + 3] };
-  }
+  const at = new Vector3(), look = new Vector3(), eye = new Vector3(), right = new Vector3(), up = new Vector3();
 
   function update(u, t, pointer) {
     U.uTime.value = t;
+    let passing = 0;
+    const waiting = smooth(WAIT_FROM - 0.03, WAIT_FROM + 0.02, u) * (1 - smooth(WAIT_TO - 0.02, WAIT_TO + 0.005, u));
+    for (const s of line) {
+      along(s.points, u, at);
+      const gate = s.at[3], done = smooth(GATE_X - 1.1, GATE_X + 1.1, at.x), held = s.i === WAITER ? waiting : 0;
+      passing = Math.max(passing, 1 - smooth(0, 0.035, Math.abs(u - gate)));
+      const color = mixed(mixed(IDLE, DONE, done), WAIT, held);
+      tasks.set(s.i, at, color, [(1 - done) * (1 - held), held, done]);
+      const ground = at.x > STACK_X - 2.6 || Math.abs(at.x - BAY_X) < 3.4 ? TRAY + 0.015 : 0.03;
+      const lift = Math.max(0, at.y - BLOCK[1] / 2 - ground);
+      const buried = s.layer ? 1 - smooth(s.at[4], s.at[5], u) : 1;
+      shadow(s.i, at.x + 0.12 + lift * 0.2, ground, at.z + 0.12 + lift * 0.2, 1.1, 0.8, 0.5 + lift * 0.5, (0.24 / (1 + lift * 1.2)) * buried);
+    }
+    const early = 1 - smooth(0.05, EARLIER_GONE, u);
+    EARLIER.forEach(([x, layer, lane, done], i) => {
+      const z = lane < 3 ? LANES[lane] : (lane - 4) * (BLOCK[2] + 0.14), y = layer < 0 ? onFloor : onTray + layer * (BLOCK[1] + 0.04);
+      tasks.set(E0 + i, at.set(x, y, z), done ? DONE : IDLE, [1 - done, 0, done], 1, scl.setScalar(Math.max(0.0001, early)));
+      shadow(E0 + i, x + 0.12, layer < 0 ? 0.03 : TRAY + 0.015, z + 0.12, 1.1 * early, 0.8 * early, 0.5, layer > 0 ? 0 : 0.24 * early);
+    });
+    sheetAmount.value = passing;
+    ringAmount.value = waiting;
+    // the answer arrives while the task waits and is gone once it goes on
+    const come = smooth(WAIT_FROM + 0.02, WAIT_FROM + 0.10, u), gone = smooth(WAIT_TO - 0.015, WAIT_TO + 0.01, u);
+    const size = Math.max(0.0001, smooth(WAIT_FROM + 0.02, WAIT_FROM + 0.05, u) * (1 - gone));
+    at.set(BAY_X + lerp(5.2, 2.35, come), TRAY + 0.5, LANES[2] + lerp(4.6, 0.1, come));
+    answer.set(0, at, NAVY, [0, 0, 1], 1, scl.setScalar(size));
+    shadow(shadowN - 1, at.x + 0.15, TRAY + 0.016, at.z + 0.15, 0.65 * size, 0.55 * size, 0.45, 0.2 * size);
+    tasks.flush(); answer.flush();
+    shadows.instanceMatrix.needsUpdate = true; shadowData.needsUpdate = true;
+
+    // camera along the curve, a little parallax, the scene nudged to the side the text is not on (up, on a phone)
     const kk = u * STOPS, k0 = Math.floor(clamp(kk, 0, STOPS - 1e-6)), kf = kk - k0;
-    // fog thins and stars come out toward the wide shot
-    U.uFog.value = lerp(0.0105, 0.0058, smooth(0.8, 1, u));
-    starAmount.value = lerp(0.35, 1, smooth(0.45, 1, u));
-    U.uGlow.value = Math.min(1, smooth(0.1, 0.34, u) + 0.08) * (1 - 0.45 * smooth(0.8, 0.95, u));
-    chambers[0].hot.value = Math.exp(-Math.pow((u - 0.5) / 0.07, 2));
-    chambers[1].hot.value = Math.exp(-Math.pow((u - 0.58) / 0.07, 2)) * 0.6;
-    chambers[2].hot.value = Math.exp(-Math.pow((u - 0.665) / 0.07, 2));
-    for (const ch of chambers) { ch.sweep.visible = false; ch.sweepAlpha.value = 0; }
-
-    const { emberPos, amberNow } = updateStones(u, t);
-    const pulse = 0.5 + 0.5 * Math.sin(t * 1.55);
-    U.uPulse.value = pulse;
-    // the amber glow follows the blocked stone
-    if (emberPos) amberGlow.position.copy(emberPos);
-    glowAmount.value = amberNow * (0.35 + 0.65 * pulse) * 0.9;
-    lanterns.material.uniforms.uAmount.value = 1 - 0.35 * smooth(0.3, 0.6, u);
-    pool.material.uniforms.uAmount.value = 1 - 0.5 * smooth(0.3, 0.6, u);
-
-    // the answer: someone walks up with a lantern, the stone's amber goes out, they leave
-    const arrive = smooth(U_HOLD + 0.005, U_HOLD + 0.09, u), leave = smooth(U_RESUME + 0.02, U_RESUME + 0.09, u);
-    const presence = smooth(U_HOLD, U_HOLD + 0.03, u) * (1 - smooth(U_RESUME + 0.06, U_RESUME + 0.1, u));
-    figure.visible = presence > 0.01;
-    figure.position.set(holdAt.x + lerp(15, 3.3, arrive) + leave * 12, 0, holdAt.z + 0.7);
-    figure.scale.setScalar(Math.max(0.001, presence));
-    figure.rotation.y = -1.2;
-    lampMat.uniforms.uGlowAmount.value = 0.8 + 0.8 * Math.exp(-Math.pow((u - U_RESUME) / 0.012, 2));
-    lampGlow.value = 0.7 + 0.8 * Math.exp(-Math.pow((u - U_RESUME) / 0.015, 2));
-
-    // camera along the curve, a little parallax, the scene nudged to the side the text is not on
-    camCurve.getPoint(u, pos); lookCurve.getPoint(u, look);
-    camera.position.copy(pos);
+    camCurve.getPoint(u, eye); lookCurve.getPoint(u, look);
+    camera.position.copy(eye);
     camera.lookAt(look);
     if (pointer) {
-      right.setFromMatrixColumn(camera.matrixWorld, 0); upv.setFromMatrixColumn(camera.matrixWorld, 1);
-      camera.position.addScaledVector(right, pointer.x * 0.9).addScaledVector(upv, pointer.y * 0.5);
+      right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1);
+      camera.position.addScaledVector(right, pointer.x * 0.5).addScaledVector(up, pointer.y * 0.3);
       camera.lookAt(look);
     }
-    const shift = aspect > 1.2 ? 0.17 * lerp(sides[k0], sides[Math.min(STOPS, k0 + 1)], smooth(0, 1, kf)) : 0;
-    if (shift) camera.setViewOffset(width, height, -shift * width, 0, width, height); else camera.clearViewOffset();
-    sky.position.copy(camera.position);
+    const shift = aspect > 1.2 ? 0.2 * lerp(sides[k0], sides[Math.min(STOPS, k0 + 1)], smooth(0, 1, kf)) : 0;
+    const rise = aspect < 0.8 ? 0.24 : 0;
+    if (shift || rise) camera.setViewOffset(width, height, -shift * width, rise * height, width, height); else camera.clearViewOffset();
   }
 
-  function resize(w, h, pixelRatio) {
+  function resize(w, h) {
     width = w; height = h; aspect = w / h;
     camera.aspect = aspect;
-    camera.fov = aspect < 0.8 ? 66 : 50;
+    camera.fov = aspect < 0.8 ? 52 : aspect < 1.2 ? 40 : 30;
     camera.updateProjectionMatrix();
-    pointScale.value = (h * pixelRatio) / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    stars.material.uniforms.uPx.value = pixelRatio;
   }
 
-  function dispose() {
-    for (const o of disposables) o.dispose();
-    for (const m of [field, heroes]) m.dispose();
-  }
+  function dispose() { for (const o of disposables) o.dispose(); }
 
   return { scene, camera, update, resize, dispose, setSides: s => { sides = s; } };
 }
-

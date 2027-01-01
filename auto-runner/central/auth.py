@@ -233,7 +233,7 @@ def theme_post():
 @bp.get("/")
 def home():
     """Signed in, the first page is Now: what to do at this minute (decision record 0014). Anyone else sees the public
-    Cairnwright page (decision record 0016): no database work, no cookie read but the CSRF one the request form needs."""
+    landing page (decision record 0016): no database work, no cookie read but the CSRF one the request form needs."""
     if g.get("account") is not None:
         return redirect(url_for("now.now_page"))
     response = make_response(render_template("landing.html"))

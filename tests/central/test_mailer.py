@@ -82,8 +82,8 @@ def test_mail_is_off_until_everything_is_set():
         assert config.smtp({**SETTINGS, name: ' '}) is None, name
     got = config.smtp(SETTINGS)
     assert (got['port'], got['sender']) == (587, 'mailer@example.com')
-    got = config.smtp({**SETTINGS, 'CENTRAL_SMTP_PORT': '465', 'CENTRAL_SMTP_FROM': 'Cairnwright <hi@example.com>'})
-    assert (got['port'], got['sender']) == (465, 'Cairnwright <hi@example.com>')
+    got = config.smtp({**SETTINGS, 'CENTRAL_SMTP_PORT': '465', 'CENTRAL_SMTP_FROM': 'Auto-Runner <hi@example.com>'})
+    assert (got['port'], got['sender']) == (465, 'Auto-Runner <hi@example.com>')
 
 
 def test_without_smtp_the_page_shows_the_link_and_nothing_is_sent(app, root, smtp):
@@ -100,6 +100,17 @@ def test_an_invite_is_mailed_over_starttls_with_the_public_link(app, root, smtp)
     (to, message), = sent(smtp)
     assert to == ['new@example.com'] == [message['To']] and message['From'] == 'mailer@example.com'
     assert link in message.get_content() and '72 hours' in message.get_content()
+
+
+def test_the_product_name_works_as_the_sender_name(app, root, smtp):
+    # the name has a colon, which starts an address group in a mail header unless the name is in quotes
+    app.config.update(SETTINGS, CENTRAL_SMTP_FROM='"Central: Auto-Runner" <hi@example.com>')
+    add_account(app)
+    (_, message), = sent(smtp)
+    (sender,) = message['From'].addresses
+    assert (sender.display_name, sender.addr_spec) == ('Central: Auto-Runner', 'hi@example.com')
+    assert message['Subject'] == 'Your invite to Central: Auto-Runner'
+    assert 'invited to Central: Auto-Runner.' in message.get_content()
 
 
 def test_port_465_uses_tls_from_the_start(app, root, smtp):

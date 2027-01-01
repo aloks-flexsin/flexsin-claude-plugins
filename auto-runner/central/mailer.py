@@ -21,7 +21,7 @@ SENT, FAILED, OFF = "sent", "failed", ""
 
 BODY = """Hello,
 
-You have been invited to Cairnwright. Open this link to set your password and sign in:
+You have been invited to Central: Auto-Runner. Open this link to set your password and sign in:
 
 %s
 
@@ -36,7 +36,7 @@ def send_invite(email, raw):
         return OFF
     try:
         message = EmailMessage()
-        message["Subject"] = "Your invite to Cairnwright"
+        message["Subject"] = "Your invite to Central: Auto-Runner"
         message["From"] = settings["sender"]
         message["To"] = email
         message["Auto-Submitted"] = "auto-generated"

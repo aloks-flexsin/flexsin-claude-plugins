@@ -1,10 +1,10 @@
-// Boots the trail: finds out whether the page may and can draw the scene, then ties the scene to scrolling.
+// Boots the scene: finds out whether the page may and can draw the scene, then ties the scene to scrolling.
 //
 // - Decorative only: the canvas is aria-hidden and every word on the page is real HTML. The page works without this
 //   script (the drawn fallback shows) and without WebGL (this script adds `no-webgl` to <html>, or `webgl` once a
 //   context exists).
-// - One requestAnimationFrame loop, only while the tab is visible and the trail is on screen. With
-//   prefers-reduced-motion there is no loop at all: one still frame per station change.
+// - One requestAnimationFrame loop, only while the tab is visible and the scene is on screen. With
+//   prefers-reduced-motion there is no loop at all: one still frame per step.
 // - No WebGL context is made when the visitor asked to save data.
 import { ColorManagement, LinearSRGBColorSpace, WebGLRenderer } from "three";
 import { createWorld, STOPS } from "./world.js";
@@ -28,16 +28,16 @@ function wantsLess() {
 }
 
 function boot() {
-  const canvas = document.getElementById("trail-canvas");
-  const trailEl = document.querySelector("[data-trail]");
-  if (!canvas || !trailEl) return;
+  const canvas = document.getElementById("scene-canvas");
+  const sceneEl = document.querySelector("[data-scene]");
+  if (!canvas || !sceneEl) return;
   if (wantsLess()) return setMode(false);
 
   const narrow = window.innerWidth <= 700;
   const lite = narrow || (navigator.hardwareConcurrency || 4) <= 4;
   let gl = null;
   try {
-    gl = canvas.getContext("webgl2", { antialias: !narrow, alpha: false, powerPreference: "high-performance" });
+    gl = canvas.getContext("webgl2", { antialias: !narrow, alpha: false, powerPreference: "default" });
   } catch (err) {
     gl = null;
   }
@@ -48,8 +48,8 @@ function boot() {
   try {
     renderer = new WebGLRenderer({ canvas, context: gl, antialias: !narrow, alpha: false });
     renderer.outputColorSpace = LinearSRGBColorSpace;
-    renderer.setClearColor(0x07081a, 1);
-    world = createWorld({ lite, narrow, dpr: pr });
+    renderer.setClearColor(0xf7f9fc, 1);
+    world = createWorld({ lite });
   } catch (err) {
     if (renderer) renderer.dispose();
     return setMode(false);
@@ -83,7 +83,7 @@ function boot() {
     width = w; height = h;
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
-    world.resize(w, h, pr);
+    world.resize(w, h);
     measure();
   }
   function scrollU() {
@@ -155,9 +155,10 @@ function boot() {
   };
   const io = new IntersectionObserver(entries => {
     visible = entries.some(e => e.isIntersecting);
+    root.classList.toggle("past", !visible);      // below the steps the rail has nothing to mark
     if (visible) kick(); else if (raf) { cancelAnimationFrame(raf); raf = 0; }
   });
-  io.observe(trailEl);
+  io.observe(sceneEl);
 
   function stop(release) {
     alive = false;

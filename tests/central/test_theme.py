@@ -53,7 +53,7 @@ def test_stylesheet_no_longer_follows_the_system_setting():
     assert 'prefers-color-scheme' not in css
     start = css.index(':root[data-theme="dark"]{')
     block = css[start:css.index('}', start)]
-    assert '--bg:#10141b' in block
+    assert '--bg:#0a1624' in block
     assert css.count(':root[data-theme="dark"]') == 2      # both former dark blocks kept their token values
 
 
@@ -174,3 +174,15 @@ def test_pill_and_decision_bar_use_those_colours():
     css = CSS.read_text(encoding='utf-8')
     assert '.pill.attention{background:var(--attn-mark);color:var(--on-attn-mark)}' in css
     assert '--muted:var(--attn-muted)' in css
+
+
+# --- the brand colours (decision record 0021) ---------------------------------------------------------------------
+
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+@pytest.mark.parametrize('fg,bg', [
+    ('text', 'bg'), ('text', 'surface'), ('muted', 'bg'), ('muted', 'surface'), ('brand', 'bg'), ('brand', 'surface'),
+    ('brand', 'brand-soft'), ('brand-ink', 'brand'), ('info', 'info-soft'), ('bar-ink', 'bar'), ('bar-muted', 'bar'),
+    ('bar-ink', 'bar-hover'), ('bar-muted', 'bar-hover')])
+def test_brand_text_and_top_bar_colours_have_contrast(theme, fg, bg):
+    t = {'surface': '#ffffff', **_tokens(theme)}                 # light --surface is written #fff
+    assert _ratio(t[fg], t[bg]) >= 4.5, '%s on %s: %.2f' % (fg, bg, _ratio(t[fg], t[bg]))

@@ -33,9 +33,9 @@ def test_anonymous_home_is_the_landing_page(client):
     resp = client.get('/')
     html = resp.get_data(as_text=True)
     assert resp.status_code == 200 and resp.headers['Content-Type'].startswith('text/html')
-    assert '<title>Cairnwright' in html and 'name="description"' in html
-    assert re.match(r'<!doctype html>\s*<html lang="en" data-theme="dark"', html)
-    assert 'id="trail-canvas"' in html and 'aria-hidden="true"' in html
+    assert '<title>Central: Auto-Runner' in html and 'name="description"' in html
+    assert re.match(r'<!doctype html>\s*<html lang="en" data-theme="light"', html)
+    assert 'id="scene-canvas"' in html and 'aria-hidden="true"' in html
     assert resp.headers['Cache-Control'] == 'private, no-cache'
 
 
@@ -59,7 +59,7 @@ def test_every_in_page_link_has_a_target_and_every_link_and_button_a_name(client
     for target in re.findall(r'href="#([^"]+)"', html):
         assert target in ids, target
     assert unnamed(html) == []
-    assert {'queue', 'worktree', 'tests', 'blocker', 'cairn', 'keeps', 'teams', 'review', 'invite'} <= ids
+    assert {'queue', 'worktree', 'tests', 'blocker', 'merge', 'keeps', 'teams', 'review', 'invite'} <= ids
 
 
 def test_the_page_links_to_sign_in_and_to_the_invite_request(client):
@@ -103,9 +103,9 @@ def test_the_fallback_svgs_are_in_the_page_for_each_station(client):
 
 def test_the_page_does_not_depend_on_the_theme_cookie(client):
     plain = re.sub(r'name="csrf_token" value="[^"]+"', 'CSRF', page(client))
-    client.set_cookie('theme', 'light')
+    client.set_cookie('theme', 'dark')
     other = re.sub(r'name="csrf_token" value="[^"]+"', 'CSRF', page(client))
-    assert other == plain and 'data-theme="dark"' in other
+    assert other == plain and 'data-theme="light"' in other
 
 
 def test_an_anonymous_visit_opens_no_database_connection(app, monkeypatch):
@@ -125,10 +125,10 @@ def test_canonical_and_open_graph_image_need_public_url(app, client):
     html = page(client)
     assert 'rel="canonical"' not in html and 'og:image"' not in html          # no address known: nothing absolute is written
     assert 'property="og:title"' in html and 'property="og:description"' in html
-    app.config['PUBLIC_URL'] = 'https://cairn.example.test/'
+    app.config['PUBLIC_URL'] = 'https://www.example.test/'
     html = page(client)
-    assert '<link rel="canonical" href="https://cairn.example.test/">' in html
-    assert '<meta property="og:image" content="https://cairn.example.test/static/site/og.png">' in html
+    assert '<link rel="canonical" href="https://www.example.test/">' in html
+    assert '<meta property="og:image" content="https://www.example.test/static/site/og.png">' in html
     assert 'og:image:alt' in html
 
 
@@ -147,12 +147,12 @@ def test_the_script_is_same_origin_deferred_on_disk_and_served_with_a_long_cache
     tags = re.findall(r'<script\b[^>]*>', html)
     assert len(tags) == 1
     src = re.search(r'\ssrc="([^"]+)"', tags[0]).group(1)
-    assert re.match(r'^/static/site/cairnwright\.js\?v=[0-9a-f]{12}$', src) and ' defer' in tags[0]
-    assert (SITE / 'cairnwright.js').is_file()
+    assert re.match(r'^/static/site/scene\.js\?v=[0-9a-f]{12}$', src) and ' defer' in tags[0]
+    assert (SITE / 'scene.js').is_file()
     resp = client.get(src)
     assert resp.status_code == 200 and 'javascript' in resp.headers['Content-Type']
     assert resp.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
-    assert resp.get_data() == (SITE / 'cairnwright.js').read_bytes()
+    assert resp.get_data() == (SITE / 'scene.js').read_bytes()
 
 
 def test_the_stylesheet_is_linked_with_its_hash_and_cached_long(client):
@@ -194,7 +194,7 @@ def test_the_third_party_licence_is_served(client):
 
 
 def test_the_bundle_is_small_self_contained_and_pinned_to_the_licence_note():
-    data = (SITE / 'cairnwright.js').read_bytes()
+    data = (SITE / 'scene.js').read_bytes()
     text = data.decode('utf-8')
     size, zipped = len(data), len(gzip.compress(data, 9))
     assert size < BUNDLE_BUDGET, 'bundle is %d bytes (%d gzipped)' % (size, zipped)
@@ -224,46 +224,46 @@ def _site_tokens():
     return dict(re.findall(r'--([\w-]+):\s*(#[0-9a-fA-F]{6})', root)), css
 
 
-def _mix(top, bottom, share):
-    """`top` at `share` (0..1) opacity over `bottom`, as a #rrggbb."""
-    chans = [round(int(top[i:i + 2], 16) * share + int(bottom[i:i + 2], 16) * (1 - share)) for i in (1, 3, 5)]
-    return '#%02x%02x%02x' % tuple(chans)
+LIGHT, NAVY = ['ground', 'surface', 'pale'], 'navy'
+TEXT_ON_LIGHT = ['ink', 'muted', 'blue']
 
 
-def _backdrops(t, css):
-    mix = int(re.search(r'--panel-mix:\s*(\d+)%', css).group(1)) / 100
-    # the panel is translucent over the scene: take the brightest and the darkest colour the scene can put behind it
-    # (white is brighter than anything the shaders write)
-    return {'ground': t['ground'], 'ground-2': t['ground-2'], 'panel over white': _mix(t['panel'], '#ffffff', mix),
-            'panel over black': _mix(t['panel'], '#000000', mix)}
-
-
-TEXT_ON_DARK = ['bone', 'mist', 'blue', 'amber']
-
-
-@pytest.mark.parametrize('fg', TEXT_ON_DARK)
-@pytest.mark.parametrize('bg', ['ground', 'ground-2', 'panel over white', 'panel over black'])
+@pytest.mark.parametrize('fg', TEXT_ON_LIGHT)
+@pytest.mark.parametrize('bg', LIGHT)
 def test_site_text_colours_have_aa_contrast(fg, bg):
-    t, css = _site_tokens()
-    back = _backdrops(t, css)[bg]
-    assert _ratio(t[fg], back) >= 4.5, '%s on %s (%s): %.2f' % (fg, bg, back, _ratio(t[fg], back))
-
-
-@pytest.mark.parametrize('bg', ['bone', '#ffffff'])
-def test_dark_text_on_the_light_buttons_has_aa_contrast(bg):
     t, _ = _site_tokens()
-    assert _ratio(t['ink'], t.get(bg, bg)) >= 4.5
+    assert _ratio(t[fg], t[bg]) >= 4.5, '%s on %s: %.2f' % (fg, bg, _ratio(t[fg], t[bg]))
+
+
+@pytest.mark.parametrize('fg,bg', [('on-navy', 'navy'), ('on-navy-muted', 'navy'), ('on-navy', 'blue')])
+def test_text_on_the_footer_and_the_main_button_has_aa_contrast(fg, bg):
+    t, _ = _site_tokens()
+    assert _ratio(t[fg], t[bg]) >= 4.5
+
+
+@pytest.mark.parametrize('bg', ['ground', 'surface'])
+def test_field_borders_can_be_seen(bg):
+    t, _ = _site_tokens()
+    assert _ratio(t['field'], t[bg]) >= 3
 
 
 def test_every_text_colour_in_site_css_is_one_the_tests_cover():
     t, css = _site_tokens()
     used = set(re.findall(r'(?<![-\w])color:\s*var\(--([\w-]+)\)', css))
-    assert used <= set(TEXT_ON_DARK) | {'ink'}, used - set(TEXT_ON_DARK)
+    assert used <= set(TEXT_ON_LIGHT) | {'on-navy', 'on-navy-muted'}, used           # orange is for shapes, never text
     assert not re.findall(r'(?<![-\w])color:\s*(?!var\(|inherit|currentColor|transparent)[^;}]+', css)    # no literal text colour
-    # backgrounds a text colour can sit on: only tokens (and the white hover of the light buttons)
-    for value in re.findall(r'(?<![-\w])background:\s*(#[0-9a-fA-F]{3,8})\b', css):
-        assert value.lower() == '#fff', value
-    assert all(_lum(v) < 0.2 for k, v in t.items() if k in ('ground', 'ground-2', 'panel'))
+    # backgrounds a text colour can sit on: only tokens the tests above cover
+    assert not re.findall(r'(?<![-\w])background:\s*#[0-9a-fA-F]{3,8}\b', css)
+    assert set(re.findall(r'(?<![-\w])background:\s*var\(--([\w-]+)\)', css)) <= set(LIGHT) | {NAVY, 'blue'}
+    assert all(_lum(t[k]) > 0.85 for k in LIGHT) and _lum(t[NAVY]) < 0.2
+
+
+def test_the_scene_is_drawn_on_the_page_colour():
+    t, _ = _site_tokens()
+    world = (CENTRAL / 'site-src' / 'src' / 'world.js').read_text(encoding='utf-8')
+    floor = [float(x) for x in re.search(r'const FLOOR = \[([^\]]+)\]', world).group(1).split(',')]
+    assert '#%02x%02x%02x' % tuple(round(x * 255) for x in floor) == t['ground']
+    assert '0x' + t['ground'][1:] in (CENTRAL / 'site-src' / 'src' / 'main.js').read_text(encoding='utf-8')
 
 
 # --- the logo -------------------------------------------------------------------------------------------------
@@ -271,7 +271,7 @@ def test_every_text_colour_in_site_css_is_one_the_tests_cover():
 def test_the_icon_has_a_title_and_its_shapes_are_the_inline_marks():
     from central import ui
     svg = (CENTRAL / 'static' / 'brand' / 'icon.svg').read_text(encoding='utf-8')
-    assert '<title>Cairnwright</title>' in svg
+    assert '<title>Central: Auto-Runner</title>' in svg
     inner = svg.split('</title>', 1)[1].rsplit('</svg>', 1)[0]
     assert re.sub(r'>\s+<', '><', inner.strip()) == ui.BRAND_MARK_SHAPES
     mark = ui.brand_mark(28)
@@ -281,3 +281,13 @@ def test_the_icon_has_a_title_and_its_shapes_are_the_inline_marks():
 def test_the_icon_is_served_with_the_site_files(client):
     resp = client.get('/icon.svg')
     assert resp.status_code == 200 and resp.headers['Content-Type'].startswith('image/svg+xml')
+
+
+# --- the name -------------------------------------------------------------------------------------------------
+
+def test_the_old_name_is_only_in_the_history():
+    import subprocess
+    root = CENTRAL.parents[1]
+    out = subprocess.run(['git', 'grep', '-il', 'cairn' + 'wright'], cwd=root, capture_output=True, text=True, encoding='utf-8')
+    assert set(out.stdout.split()) <= {'CHANGELOG.md', 'docs/decisions/0016-cairn' + 'wright-workspaces-and-invite-requests.md',
+                                       'docs/decisions/0021-central-auto-runner-brand.md'}

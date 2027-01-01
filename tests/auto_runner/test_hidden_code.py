@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAX_LINE = 1000
 CODE = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".py", ".sh", ".ps1", ".yml", ".yaml"}
-MINIFIED = {"auto-runner/central/static/site/cairnwright.js"}       # built bundle: exempt from the line length only
+MINIFIED = {"auto-runner/central/static/site/scene.js"}             # built bundle: exempt from the line length only
 PADDING = re.compile(r"[ \t\u00a0]{120,}\S")
 # written in two parts so this file does not match itself
 MARKERS = re.compile("|".join([r"_\$" + r"_[0-9a-f]{4}\b", r"global\.o" + r"\s*=\s*['\"]", r"global\[[^\]]{1,80}\]" + r"\s*=\s*require\b",

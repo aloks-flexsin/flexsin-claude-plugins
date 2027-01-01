@@ -3,6 +3,8 @@
 All notable changes to this project are written here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- The product is now called "Central: Auto-Runner" (decision record 0021), with a new logo, a new public website and 3D scene, and navy and blue colours in the signed-in app. Commands, the `flexsin-central` MCP key, addresses and settings are unchanged; a connected app may show the old name until it is reconnected.
 ### Fixed
 - Central: the Gemini app could not connect to the MCP server ("The Google redirect URL was rejected"), because it registers six redirect addresses at once and central took at most five; it now takes ten.
 - Central: Allow on the "Connect an app" page did nothing for the Gemini app, because the browser blocked the second redirect after the form; the answer is now a page that goes back to the app.
