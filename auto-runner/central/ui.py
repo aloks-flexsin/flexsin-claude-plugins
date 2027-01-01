@@ -376,8 +376,8 @@ BRAND_TAGLINE = "Unattended Claude Code work, tested and on the record."
 # inline instead of loading a file.
 BRAND_MARK_SHAPES = (
     '<rect width="512" height="512" rx="112" fill="#102A43"/>'
-    '<path d="M96 144H176L272 240M96 256H272M96 368H176L272 272" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>'
-    '<rect x="292" y="192" width="128" height="128" rx="28" fill="#F97316"/>')
+    '<path d="M92 138H156L250 256M92 256H250M92 374H156L250 256" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<rect x="296" y="192" width="128" height="128" rx="28" fill="#F97316"/>')
 
 
 def brand_mark(size=32):
