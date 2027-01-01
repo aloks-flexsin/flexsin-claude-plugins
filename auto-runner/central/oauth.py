@@ -30,7 +30,7 @@ import urllib.parse
 from flask import (Blueprint, abort, current_app, g, jsonify, make_response, redirect, render_template, request,
                    url_for)
 
-from . import accounts, audit, auth, ingest, mcp, ratelimit, sessions
+from . import accounts, audit, auth, ingest, mcp, ratelimit, sessions, ui
 from .db import get_db
 
 bp = Blueprint("oauth", __name__)
@@ -345,7 +345,7 @@ def _metadata_server():
 
 def _metadata_resource():
     return {"resource": resource_url(), "authorization_servers": [base_url()], "bearer_methods_supported": ["header"],
-            "scopes_supported": sorted(SCOPES), "resource_name": "Cairnwright"}
+            "scopes_supported": sorted(SCOPES), "resource_name": ui.BRAND_NAME}
 
 
 @bp.route("/.well-known/oauth-authorization-server", methods=["GET", "OPTIONS"])

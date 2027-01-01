@@ -1,6 +1,6 @@
-# Cairnwright: Flexsin Claude plugins
+# Central: Auto-Runner (Flexsin Claude plugins)
 
-A private Claude Code plugin marketplace for Flexsin. Its one plugin, `auto-runner`, is the plugin of **Cairnwright** (decision record 0016). Only the display name changed: the plugin id, the `/auto-runner:*` commands, the marketplace slug and the `flexsin-central` MCP key stay. It currently holds one plugin:
+A private Claude Code plugin marketplace for Flexsin. Its one plugin, `auto-runner`, is the plugin of **Central: Auto-Runner** (decision record 0021). Only the display name changed: the plugin id, the `/auto-runner:*` commands, the marketplace slug and the `flexsin-central` MCP key stay. It currently holds one plugin:
 
 | Plugin | What it does | Status |
 |---|---|---|

@@ -1,8 +1,8 @@
 {
-  "name": "cairnwright-site",
+  "name": "central-site",
   "version": "1.0.0",
   "private": true,
-  "description": "Build of the Cairnwright landing page scene (three.js bundled with esbuild into ../static/site/cairnwright.js)",
+  "description": "Build of the Central: Auto-Runner landing page scene (three.js bundled with esbuild into ../static/site/scene.js)",
   "type": "module",
   "scripts": {
     "build": "node build.mjs"

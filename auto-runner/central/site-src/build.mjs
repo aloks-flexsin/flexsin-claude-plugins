@@ -1,4 +1,4 @@
-// Builds ../static/site/cairnwright.js from src/main.js: three.js (only what the scene imports) and the scene code,
+// Builds ../static/site/scene.js from src/main.js: three.js (only what the scene imports) and the scene code,
 // one minified browser script (IIFE, ES2020). Deterministic: the same lockfile and sources give the same bytes.
 // Run: npm ci && npm run build
 import { build } from "esbuild";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, "..", "static", "site", "cairnwright.js");
+const out = join(here, "..", "static", "site", "scene.js");
 // three.js ships its whole built-in shader library (about 145 KB minified) and keeps it alive even when nothing uses it.
 // This scene draws only with its own ShaderMaterial shaders, which contain no #include, so the library is cut out
 // while three.module.js is read (colorspace_pars_fragment stays: every program prefix calls it). A different three.js version must be checked by hand: the markers below fail the
@@ -44,9 +44,9 @@ await build({
   treeShaking: true,
   plugins: [trimShaderLibrary],
   legalComments: "none",            // three.js's MIT notice ships in static/site/THIRD-PARTY.txt
-  banner: { js: "/* Cairnwright scene. three.js r" + three.split(".")[1] + " (MIT), see THIRD-PARTY.txt */" },
+  banner: { js: "/* Central: Auto-Runner scene. three.js r" + three.split(".")[1] + " (MIT), see THIRD-PARTY.txt */" },
   logLevel: "warning",
 });
 
 const bytes = readFileSync(out);
-console.log("cairnwright.js: %d bytes, %d gzipped (three %s)", statSync(out).size, gzipSync(bytes, { level: 9 }).length, three);
+console.log("scene.js: %d bytes, %d gzipped (three %s)", statSync(out).size, gzipSync(bytes, { level: 9 }).length, three);

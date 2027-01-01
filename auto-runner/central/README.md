@@ -1,6 +1,6 @@
-# Cairnwright: the auto-runner central service
+# Central: Auto-Runner (the central service)
 
-Cairnwright is the product name (decision record 0016): the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker prefix `<!-- flexsin-central setup v` (the version is 3 since decision record 0017 added the workflow bullet; a repository set up earlier is offered the newer block), the cookies and the deploy host.
+Central: Auto-Runner is the product name (decision record 0021; before that it was called something else, see 0016), "Central" for short: the page titles, the top-bar wordmark, the OAuth consent page, the MCP `serverInfo.title` and the push default title say it. Only display strings changed. These stay, because installed plugins, permission lists and client configs depend on them: the plugin id `auto-runner` and the `/auto-runner:*` commands, the `AUTO_RUNNER_*` and `CENTRAL_*` variables, the Python package `central`, the MCP server key and `serverInfo.name` `flexsin-central`, the `central://` resource scheme, the CLAUDE.md setup marker prefix `<!-- flexsin-central setup v` (the version is 3 since decision record 0017 added the workflow bullet; a repository set up earlier is offered the newer block), the cookies and the deploy host.
 
 A small Flask service where an unattended run's blockers can be seen and answered away from the terminal, and where the
 runner picks up the answers. It implements `auto-runner/docs/delivery-contract.md` over HTTP; the runner's side is
@@ -54,9 +54,9 @@ and an owner, manager or admin answers it there.
 | `oauth.py` | OAuth 2.1 for hosted MCP connectors (MCP pivot, phase 4): discovery metadata, client registration, the consent page and the token endpoint, so claude.ai and Claude Desktop connect without a pasted token |
 | `ratelimit.py` | Rate limits shared by every instance: counts per scope, key and minute in the `rate_hit` table |
 | `mcpsmoke.py` | `python -m central mcp-smoke`: the end-to-end check of a deployed `/mcp` with a real token |
-| `brand.py`, `static/brand/` | The Cairnwright logo (a small cairn, `icon.svg`; the public page's header shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
-| `site.py`, `templates/site_base.html`, `templates/landing.html` | The public website (decision record 0016, section 5): `/` (`auth.home`) shows the Cairnwright page to someone who is not signed in and redirects a signed-in person to Now; the anonymous page reads no database. `site_asset(name)` is a file of `static/site/` with `?v=<hash of its bytes>`; `/static/site/*` is cached for a year when asked for with `v` and revalidated without it; `GET /robots.txt`; canonical and Open Graph links only when `PUBLIC_URL` is set |
-| `static/site/`, `site-src/` | The page's own stylesheet (`site.css`, its own colour tokens, WCAG AA checked by `tests/central/test_site.py`), the built scene `cairnwright.js` (three.js 0.170.0, procedural geometry only, no textures, models, workers or WASM), the licence note `THIRD-PARTY.txt` and the social card `og.png`; the scene's source and build are in `site-src/` (see "The website scene" below) |
+| `brand.py`, `static/brand/` | The logo (lanes that meet in one orange tile, `icon.svg`; the public page's header shows it through the `brand_mark` global, and `BRAND_NAME` and `BRAND_TAGLINE` are globals of every template, `ui.py`): `/favicon.ico`, `/icon.png`, `/icon.svg`, `/apple-touch-icon.png` and the MCP `serverInfo.icons` |
+| `site.py`, `templates/site_base.html`, `templates/landing.html` | The public website (decision record 0016, section 5): `/` (`auth.home`) shows the landing page to someone who is not signed in and redirects a signed-in person to Now; the anonymous page reads no database. `site_asset(name)` is a file of `static/site/` with `?v=<hash of its bytes>`; `/static/site/*` is cached for a year when asked for with `v` and revalidated without it; `GET /robots.txt`; canonical and Open Graph links only when `PUBLIC_URL` is set |
+| `static/site/`, `site-src/` | The page's own stylesheet (`site.css`, its own colour tokens, WCAG AA checked by `tests/central/test_site.py`), the built scene `scene.js` (three.js 0.170.0, procedural geometry only, no textures, models, workers or WASM), the licence note `THIRD-PARTY.txt` and the social card `og.png`; the scene's source and build are in `site-src/` (see "The website scene" below) |
 | `retirement.py` | Watcher retirement readiness (MCP pivot, phase 3): the admin page and the `watcher_retirement` tool measure whether every active developer works through MCP |
 | `cli.py` | `python -m central init-db`, `create-admin --email X`, `supervisor-create X`, `knowledge-backfill [--project slug]`, `mcp-smoke --url U [--write]` and `brand --logo PNG` |
 | `api/index.py`, `vercel.json` | Vercel entry point; every route is rewritten to it |
@@ -106,14 +106,14 @@ may not stick over plain http. The API endpoints do not use the cookie.
 
 ## The website scene (decision record 0016, section 5; `site-src/`)
 
-The landing page tells one story over five stations (queue, worktree, tests, blocker, cairn) and ends on a calm wide shot.
+The landing page tells one story over five steps (queue, worktree, tests, questions, merge) and ends on a wide view of the whole line.
 All of it is real HTML; the three.js scene behind it is decoration (`aria-hidden`) and only follows the scroll position.
 It needs no CSP change: one same-origin script, no inline code, no `data:` or `blob:` images.
 
-- **Build.** The committed bundle `static/site/cairnwright.js` is built from `site-src/` (Node 20 or newer):
+- **Build.** The committed bundle `static/site/scene.js` is built from `site-src/` (Node 20 or newer):
   `cd auto-runner/central/site-src && npm ci && npm run build`. The versions are pinned (`three` 0.170.0, `esbuild` 0.28.2,
   `package-lock.json` committed, `node_modules/` never committed). The build is deterministic: one `iife`, `es2020`,
-  minified, no `eval`, no dynamic import. It prints the size (about 375 KB, 108 KB gzipped). The Python tests do not need
+  minified, no `eval`, no dynamic import. It prints the size (about 354 KB, 102 KB gzipped). The Python tests do not need
   Node; they check the committed bundle.
 - **Trimmed shader library.** The scene uses only its own shaders (`src/shaders.js`, no `#include`), so the build drops three's
   built-in `ShaderChunk`, `UniformsLib` and `ShaderLib` except the colour-space chunk every program needs. Adding a three
@@ -121,12 +121,12 @@ It needs no CSP change: one same-origin script, no inline code, no `data:` or `b
 - **Cache.** The page links `site.css` and the bundle through `site_asset`, so a changed file has a new `?v=` and the
   one-year `immutable` cache can never serve an old one. Rebuild, commit the bundle, done.
 - **Fallbacks.** `<html>` gets the class `webgl` or `no-webgl`. With no WebGL, with the `Save-Data` hint, or with JavaScript
-  off, the inline-SVG figures of each station show instead (`.fb-art`). `prefers-reduced-motion` draws one still frame per
-  station and runs no animation loop. The loop is one `requestAnimationFrame`, paused while the tab is hidden or the scene is
-  off screen; the pixel ratio is capped at 2 (1.5 on narrow screens) and phones get fewer instances.
+  off, the inline-SVG figures of each step show instead (`.fb-art`). `prefers-reduced-motion` draws one still frame per
+  step and runs no animation loop. The loop is one `requestAnimationFrame`, paused while the tab is hidden or the scene is
+  off screen; the pixel ratio is capped at 2 (1.5 on narrow screens) and phones get fewer waiting blocks and simpler shapes.
 - **Look at it.** Run the service locally (above) and open `/` signed out. `tests/central/test_site.py` covers the markup,
   headers, cache rule, licence file, bundle contents and contrast; a real-browser check (frame times, screenshots per
-  station, reduced motion, no WebGL, no JavaScript, keyboard) is not part of the suite and needs a browser with WebGL.
+  step, reduced motion, no WebGL, no JavaScript, keyboard) is not part of the suite and needs a browser with WebGL.
 
 ## Sign-in and access
 
@@ -1370,9 +1370,9 @@ Claude Desktop, add a custom connector with central's `/mcp` address (My tokens 
   with the token `initialize`, `tools/list`, `whoami` and `list_projects`; `--write` also adds a to-do "MCP smoke check
   <time>" and marks it done. It prints PASS or FAIL per step and exits 1 on any failure. It needs no `DATABASE_URL`.
   Connecting claude.ai, Claude Desktop and Claude Code by hand is still a person's check.
-- **Logo.** The Cairnwright logo (a cairn of four stones, one amber, on a dark rounded square) is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
+- **Logo.** The logo (white lanes meeting in one orange tile, on a navy rounded square) is served at `/favicon.ico`, `/icon.png` (512 px), `/icon.svg` and
   `/apple-touch-icon.png` (cached a day), linked from every page, and listed in the MCP `initialize` answer as
-  `serverInfo.icons` with `serverInfo.title` "Cairnwright" (`serverInfo.name` stays `flexsin-central`), so clients that show a connector icon can use it.
+  `serverInfo.icons` with `serverInfo.title` "Central: Auto-Runner" (`serverInfo.name` stays `flexsin-central`), so clients that show a connector icon can use it.
   `python -m central brand --logo logo.png` remakes the PNG and ICO files from a square logo; replace `icon.svg` by
   hand. A client may cache the old icon until the connector is removed and added again.
 - **Tests:** `tests/central/test_production.py`.

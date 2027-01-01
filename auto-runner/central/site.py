@@ -1,4 +1,4 @@
-"""The public website (decision record 0016, section 5): `/` shows the Cairnwright page to someone who is not signed in.
+"""The public website (decision record 0016, section 5): `/` shows the landing page to someone who is not signed in.
 
 - `auth.home` (endpoint unchanged) renders `landing.html` for an anonymous visitor and redirects a signed-in person to
   Now. The page reads no database: it is plain templates, one stylesheet and one script from `static/site/`.

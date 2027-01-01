@@ -48,7 +48,7 @@ def ago(ts, now=None):
         return "yesterday"
     if s < 7 * 86400:
         return _span(s) + " ago"
-    return when_abs(t)
+    return when_abs(t, now)
 
 
 def _span(s):
@@ -59,13 +59,13 @@ def _span(s):
     return "%d days" % round(s / 86400)
 
 
-def when_abs(ts):
+def when_abs(ts, now=None):
     """'24 Nov, 09:58' (UTC); the year is added when it is not this year."""
     t = _parse(ts)
     if t is None:
         return ""
     t = t.astimezone(datetime.timezone.utc)
-    fmt = "%d %b, %H:%M" if t.year == auth.now().year else "%d %b %Y, %H:%M"
+    fmt = "%d %b, %H:%M" if t.year == (now or auth.now()).year else "%d %b %Y, %H:%M"
     return t.strftime(fmt).lstrip("0")
 
 
@@ -368,28 +368,21 @@ def role_label(role):
     return projects.ROLE_LABELS.get(role) or accounts.ROLE_LABELS.get(role) or (role or "")
 
 
-BRAND_NAME = "Cairnwright"
+BRAND_NAME = "Central: Auto-Runner"
 BRAND_TAGLINE = "Unattended Claude Code work, tested and on the record."
 
 
 # The logo's shapes (the same as static/brand/icon.svg; tests/central/test_site.py compares them), for pages that draw it
 # inline instead of loading a file.
 BRAND_MARK_SHAPES = (
-    '<rect width="512" height="512" rx="112" fill="#0b0d26"/>'
-    '<path d="M80 430H432" fill="none" stroke="#6fa8ff" stroke-width="7" stroke-linecap="round" opacity=".9"/>'
-    '<path d="M84 352C83 311 172 275 277 271C382 267 422 299 424 340C425 371 337 399 243 402C150 405 85 382 84 352Z" fill="#e8dfcc"/>'
-    '<path d="M110 330C109 309 178 290 254 287C329 285 361 301 362 322C363 340 291 358 228 361C165 363 111 350 110 330Z" fill="#ffffff" opacity=".28"/>'
-    '<path d="M144 252C146 217 172 193 245 197C318 201 390 231 388 264C386 291 339 310 276 307C212 303 143 279 144 252Z" fill="#d9cfba"/>'
-    '<path d="M160 239C161 223 180 210 234 213C288 216 341 233 340 249C339 263 303 274 258 271C213 269 159 254 160 239Z" fill="#ffffff" opacity=".28"/>'
-    '<path d="M166 192C164 166 216 141 266 138C316 134 336 154 338 180C339 202 293 223 246 226C200 230 168 214 166 192Z" fill="#ffb02e"/>'
-    '<path d="M174 178C173 166 210 154 247 151C284 149 297 158 298 170C299 180 262 192 231 194C200 196 175 189 174 178Z" fill="#fff3d6" opacity=".28"/>'
-    '<path d="M210 119C212 100 229 86 260 89C291 91 316 109 314 129C312 146 290 158 262 156C234 153 209 137 210 119Z" fill="#efe7d6"/>'
-    '<path d="M214 111C215 102 226 96 248 98C269 100 287 109 286 117C285 125 268 130 251 129C233 127 213 119 214 111Z" fill="#ffffff" opacity=".28"/>')
+    '<rect width="512" height="512" rx="112" fill="#102A43"/>'
+    '<path d="M96 144H176L272 240M96 256H272M96 368H176L272 272" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<rect x="292" y="192" width="128" height="128" rx="28" fill="#F97316"/>')
 
 
 def brand_mark(size=32):
     """The logo as an inline, decorative SVG of `size` px (the name beside it is the label). Jinja global `brand_mark`,
-    with `BRAND_NAME` and `BRAND_TAGLINE` (decision 0016). It has no ids, so it can appear more than once on a page."""
+    with `BRAND_NAME` and `BRAND_TAGLINE` (decisions 0016, 0021). It has no ids, so it can appear more than once on a page."""
     from markupsafe import Markup
     return Markup('<svg class="brand-mark" viewBox="0 0 512 512" width="%d" height="%d" aria-hidden="true" focusable="false">%s</svg>'
                   % (int(size), int(size), BRAND_MARK_SHAPES))

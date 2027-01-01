@@ -1,4 +1,4 @@
-/* Cairnwright (auto-runner central): service worker for browser push (queue item N4). Served at /sw.js with scope "/".
+/* Central: Auto-Runner: service worker for browser push (queue item N4). Served at /sw.js with scope "/".
    The push payload is JSON: {"title": "...", "body": "...", "link": "/path"}. Links are same-origin only: anything
    pointing elsewhere opens /notifications instead. */
 "use strict";
@@ -22,7 +22,7 @@ self.addEventListener("push", function (event) {
   if (event.data) {
     try { data = event.data.json() || {}; } catch (err) { data = {body: event.data.text()}; }
   }
-  var title = typeof data.title === "string" && data.title ? data.title : "Cairnwright";
+  var title = typeof data.title === "string" && data.title ? data.title : "Central: Auto-Runner";
   var options = {
     body: typeof data.body === "string" ? data.body : "",
     data: {link: sameOrigin(typeof data.link === "string" ? data.link : FALLBACK)},
